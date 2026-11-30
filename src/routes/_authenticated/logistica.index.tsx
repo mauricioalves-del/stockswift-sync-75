@@ -1,6 +1,8 @@
 // Pilar Controle Logístico — Painel Logístico no padrão do Dashboard de Disponibilidade (cabeçalho escuro, blocos A, B, C…).
 import { createFileRoute } from "@tanstack/react-router";
 import { ImportarMelhorEnvio } from "@/components/logistica/MelhorEnvio";
+import { EditarEnvio, destinoDe } from "@/components/logistica/EditarEnvio";
+import { Pencil } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -105,7 +107,7 @@ function MapaEntregas({ envios }: { envios: Envio[] }) {
 }
 
 function LogisticaPage() {
-  const { isAdmin } = useRole();
+  const { isAdmin } = useRole(); const [editando, setEditando] = useState<any | null>(null);
   // Módulo restrito: somente Administrador.
   const pode = isAdmin;
   const qc = useQueryClient(); const hoje = hojeBrt();
@@ -213,10 +215,11 @@ function LogisticaPage() {
           <p className="mt-2 text-[11px] text-muted-foreground">Contrato atual (como está): R$ 4.000 fixos/mês (Facilities R$ 1.000 · Ativação R$ 1.500 · Operação R$ 1.500) + R$ 4/km em ativações e R$ 2/km nas demais. Linhas em destaque saem ou chegam na residência do PJ.</p>
         </Secao>}
 
+        <EditarEnvio envio={editando} onFechar={() => setEditando(null)} onSalvo={() => qc.invalidateQueries({ queryKey: ["logistica"] })} />
         <Secao letra={soEnvios ? "E" : "F"} titulo="Detalhe dos envios">
           <TabelaRolavel titulo={`${detalhe.length} envio(s) · ${brl(detalhe.reduce((a, e) => a + e.frete + e.isopor + e.gelox + e.seguro, 0))}`}>
-            <table className="w-full text-xs"><thead className="sticky top-0"><tr><Th c="Data" /><Th c="Pedido / NF" /><Th c="Cliente" /><Th c="Natureza" /><Th c="CC" /><Th c="Modal" /><Th c="UF" /><Th c="kg" d /><Th c="Frete" d /><Th c="Isopor + gelox" d /><Th c="Cobrado" d /><Th c="Observação" /></tr></thead>
-              <tbody>{detalhe.map((e) => <tr key={e.chave} className="border-t"><td className="px-2 py-1 whitespace-nowrap">{dm(e.data)}</td><td className="px-2 py-1">{e.pedido ?? "—"}</td><td className="px-2 py-1">{e.cliente ?? "—"}</td><td className="px-2 py-1"><span className="rounded-full px-2 py-0.5 text-[10px] font-semibold text-white" style={{ background: COR_NAT[e.natureza] }}>{e.natureza}</span></td><td className="px-2 py-1">{e.cc ?? "—"}</td><td className="px-2 py-1">{e.modal}</td><td className="px-2 py-1">{e.uf ?? "—"}</td><td className="px-2 py-1 text-right tabular-nums">{nf(e.kg, 1)}</td><td className="px-2 py-1 text-right tabular-nums">{brl(e.frete, 2)}</td><td className="px-2 py-1 text-right tabular-nums">{brl(e.isopor + e.gelox, 2)}</td><td className="px-2 py-1 text-right tabular-nums">{brl(e.cobrado, 2)}</td><td className="px-2 py-1">{e.observacao ?? ""}</td></tr>)}</tbody></table>
+            <table className="w-full text-xs"><thead className="sticky top-0"><tr><Th c="Data" /><Th c="Pedido / NF" /><Th c="Cliente" /><Th c="Endereço de entrega" /><Th c="Natureza" /><Th c="CC" /><Th c="Modal" /><Th c="UF" /><Th c="kg" d /><Th c="Frete" d /><Th c="Isopor + gelox" d /><Th c="Cobrado" d /><Th c="Observação" /><Th c="" /></tr></thead>
+              <tbody>{detalhe.map((e) => <tr key={e.chave} className="border-t"><td className="px-2 py-1 whitespace-nowrap">{dm(e.data)}</td><td className="px-2 py-1">{e.pedido ?? "—"}</td><td className="px-2 py-1">{e.cliente ?? "—"}</td><td className="max-w-[260px] truncate px-2 py-1" title={destinoDe(e)}>{destinoDe(e) || "—"}</td><td className="px-2 py-1"><span className="rounded-full px-2 py-0.5 text-[10px] font-semibold text-white" style={{ background: COR_NAT[e.natureza] }}>{e.natureza}</span></td><td className="px-2 py-1">{e.cc ?? "—"}</td><td className="px-2 py-1">{e.modal}</td><td className="px-2 py-1">{e.uf ?? "—"}</td><td className="px-2 py-1 text-right tabular-nums">{nf(e.kg, 1)}</td><td className="px-2 py-1 text-right tabular-nums">{brl(e.frete, 2)}</td><td className="px-2 py-1 text-right tabular-nums">{brl(e.isopor + e.gelox, 2)}</td><td className="px-2 py-1 text-right tabular-nums">{brl(e.cobrado, 2)}</td><td className="px-2 py-1">{e.observacao ?? ""}</td><td className="px-1 py-1"><button type="button" title="Editar envio" onClick={() => setEditando(e)} className="text-muted-foreground hover:text-foreground"><Pencil className="size-3.5" /></button></td></tr>)}</tbody></table>
           </TabelaRolavel>
         </Secao>
       </>)}
