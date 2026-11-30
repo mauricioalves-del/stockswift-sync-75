@@ -1,5 +1,6 @@
 // Pilar Controle Logístico — Painel Logístico no padrão do Dashboard de Disponibilidade (cabeçalho escuro, blocos A, B, C…).
 import { createFileRoute } from "@tanstack/react-router";
+import { ImportarMelhorEnvio } from "@/components/logistica/MelhorEnvio";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -144,7 +145,7 @@ function LogisticaPage() {
       <div className="flex flex-wrap items-end justify-between gap-2 rounded-xl bg-slate-900 px-5 py-4 text-white">
         <div><h1 className="text-xl font-bold">Painel Logístico <span className="ml-2 text-sm font-normal text-slate-300">Fretes · PJ · Transferências Pará ↔ SP</span></h1>
           <p className="mt-1 text-xs text-slate-300">Custos de transporte por natureza (venda, compra, interno), modal e centro de custo.</p></div>
-        <div className="flex items-center gap-3"><Importador onFim={() => qc.invalidateQueries({ queryKey: ["logistica"] })} /><div className="text-xs text-slate-300">Último lançamento: {ultimoDado.split("-").reverse().join("/")}</div></div>
+        <div className="flex items-center gap-3"><Importador onFim={() => qc.invalidateQueries({ queryKey: ["logistica"] })} /><ImportarMelhorEnvio de={f.de} ate={f.ate} onFim={() => qc.invalidateQueries({ queryKey: ["logistica"] })} /><div className="text-xs text-slate-300">Último lançamento: {ultimoDado.split("-").reverse().join("/")}</div></div>
       </div>
 
       <Secao letra="A" titulo="Filtros">
