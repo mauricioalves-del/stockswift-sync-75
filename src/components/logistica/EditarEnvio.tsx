@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
+import { geocodificarEnvios } from "@/lib/geo-envios.functions";
 
 const CAMPOS_NUM = ["valor_pedido", "kg", "km", "frete", "isopor", "gelox", "seguro", "cobrado"] as const;
 const CAMPOS_TXT = ["pedido", "cliente", "operacao", "cc", "uf", "cidade", "cep", "origem_destino", "observacao"] as const;
@@ -28,11 +29,15 @@ export function EditarEnvio({ envio, onFechar, onSalvo }: { envio: any | null; o
     if (dados.uf) dados.uf = String(dados.uf).toUpperCase().slice(0, 2);
     if (dados.cep) dados.cep = String(dados.cep).replace(/\D/g, "").slice(0, 8);
     dados.fora_sp = dados.uf ? dados.uf !== "SP" : envio.fora_sp;
+    const mudouEndereco = ["origem_destino", "cidade", "uf", "cep"].some((k) => (dados[k] ?? null) !== (envio[k] ?? null));
+    if (mudouEndereco) { dados.lat = null; dados.lng = null; }
     setSalvando(true);
     const r = await (supabase as any).from("log_envios").update(dados).eq("chave", envio.chave);
     setSalvando(false);
     if (r.error) return toast.error(r.error.message.includes("row-level") ? "Somente a gestão edita o histórico de fretes." : r.error.message);
-    toast.success("Envio atualizado."); onSalvo(); onFechar();
+    if (mudouEndereco && dados.origem_destino) { try { const g = await geocodificarEnvios({ data: { chave: envio.chave, lote: 1 } }); toast.success(g.localizados ? "Envio atualizado e localizado no mapa." : "Envio atualizado; endereço não encontrado no mapa — confira rua, cidade e CEP."); } catch { toast.success("Envio atualizado."); } }
+    else toast.success("Envio atualizado.");
+    onSalvo(); onFechar();
   }
   return (
     <Dialog open={!!envio} onOpenChange={(o) => !o && onFechar()}><DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
@@ -62,4 +67,21 @@ export function EditarEnvio({ envio, onFechar, onSalvo }: { envio: any | null; o
       <div className="flex justify-end gap-2"><Button variant="outline" onClick={onFechar}>Cancelar</Button><Button onClick={salvar} disabled={salvando}>{salvando ? "Salvando…" : "Salvar"}</Button></div>
     </DialogContent></Dialog>
   );
+}
+
+/** Botão do Painel: localiza no mapa os envios do período ainda sem coordenada (lotes até concluir). */
+export function LocalizarEnvios({ de, ate, onFim }: { de: string; ate: string; onFim: () => void }) {
+  const [rodando, setRodando] = useState<string | null>(null);
+  async function rodar() {
+    let total = 0, ok = 0; setRodando("localizando…");
+    try {
+      for (let i = 0; i < 20; i++) {
+        const r = await geocodificarEnvios({ data: { de, ate, lote: 15 } }); total += r.processados; ok += r.localizados;
+        setRodando(`${ok}/${total} localizados…`);
+        if (!r.processados || r.processados < 15) break;
+      }
+      toast.success(`Mapa de entregas: ${ok} de ${total} envio(s) localizados pelo endereço.${total - ok ? " Os demais precisam de endereço mais completo (lápis)." : ""}`, { duration: 8000 }); onFim();
+    } catch (e: any) { toast.error(e?.message ?? String(e)); } finally { setRodando(null); }
+  }
+  return <button type="button" onClick={rodar} disabled={!!rodando} className="flex h-8 items-center gap-1 rounded-md border border-slate-600 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60">{rodando ?? "Localizar no mapa"}</button>;
 }
