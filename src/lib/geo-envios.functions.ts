@@ -30,8 +30,11 @@ export function escolherFaixa(lista: any[], numero: number | null): any | null {
   return lista[0];
 }
 async function cepPorEndereco(rua: string, cidade: string, uf: string): Promise<{ cep: string; cidade: string } | null> {
-  const m = rua.match(/^(.*?)(?:,\s*(?:n[ºo°]?\s*)?(\d+))?\s*$/i); if (!m) return null;
-  const nome = m[1].replace(/^(rua|r\.|avenida|av\.?|alameda|al\.|travessa|tv\.|pra[çc]a|estrada|largo)\s+/i, "").replace(/[^\p{L}\p{N} ]/gu, " ").trim();
+  const m = rua.match(/^(.*?)(?:[,\s]+(?:n[ºo°]?\s*)?(\d+)\b.*)?$/i); if (!m) return null;
+  const abrev: [RegExp, string][] = [[/\bbrig\.?\s/i, "Brigadeiro "], [/\bdes\.?\s/i, "Desembargador "], [/\bprof\.?\s/i, "Professor "], [/\bdr\.?\s/i, "Doutor "], [/\bcel\.?\s/i, "Coronel "], [/\bpres\.?\s/i, "Presidente "], [/\beng\.?\s/i, "Engenheiro "]];
+  let base = m[1].replace(/^(rua|r\.|avenida|av\.?|alameda|al\.|travessa|tv\.|pra[çc]a|estrada|largo)\s+/i, "");
+  for (const [re, t] of abrev) base = base.replace(re, t);
+  const nome = base.replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
   if (nome.length < 3) return null;
   try {
     const r = await fetch(`https://viacep.com.br/ws/${encodeURIComponent(uf)}/${encodeURIComponent(cidade)}/${encodeURIComponent(nome)}/json/`);
