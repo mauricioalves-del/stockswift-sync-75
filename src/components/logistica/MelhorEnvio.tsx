@@ -46,7 +46,7 @@ export function ImportarMelhorEnvio({ de, ate, onFim }: { de: string; ate: strin
   async function importar() {
     if (!confirm(`Importar os fretes do Melhor Envio de ${de.split("-").reverse().join("/")} a ${ate.split("-").reverse().join("/")}? Lançamentos da planilha com o mesmo valor (até 3 dias de diferença) serão substituídos pelo registro oficial, mantendo cliente e CC.`)) return;
     setRodando(true);
-    try { const r = await importarHistoricoMelhorEnvio({ data: { de, ate } }); toast.success(`Melhor Envio: ${r.encontrados} etiqueta(s) no período, ${r.inseridos} nova(s) importada(s), ${r.conciliados} conciliada(s) com a planilha · total ${brl(r.total)}${r.planilhaSemPar ? ` · ${r.planilhaSemPar} lançamento(s) da planilha sem par` : ""}.`, { duration: 9000 }); onFim(); }
+    try { const r = await importarHistoricoMelhorEnvio({ data: { de, ate } }); toast.success(`Melhor Envio: ${r.encontrados} etiqueta(s) no período, ${r.inseridos} nova(s) importada(s), ${r.conciliados} conciliada(s) com a planilha${r.atualizados ? `, ${r.atualizados} com endereço completado` : ""} · total ${brl(r.total)}${r.planilhaSemPar ? ` · ${r.planilhaSemPar} lançamento(s) da planilha sem par` : ""}.`, { duration: 9000 }); onFim(); }
     catch (e: any) { toast.error(e?.message ?? String(e)); } finally { setRodando(false); }
   }
   return <button type="button" onClick={importar} disabled={rodando} className="flex h-8 items-center gap-1 rounded-md border border-slate-600 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60">{rodando ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}Importar Melhor Envio</button>;
