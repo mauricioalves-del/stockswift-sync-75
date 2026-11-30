@@ -87,8 +87,8 @@ export const importarHistoricoMelhorEnvio = createServerFn({ method: "POST" })
       return {
         data: d, modal: "MELHOR ENVIOS", frete: v, cobrado: pl?.cobrado ?? 0, natureza: pl?.natureza ?? "venda", operacao: pl?.operacao ?? "Venda",
         cliente: pl?.cliente ?? (to.name || null), cc: pl?.cc ?? null, pedido: pl?.pedido ?? null, valor_pedido: pl?.valor_pedido ?? null, km: pl?.km ?? null,
-        uf: to.state_abbr || null, fora_sp: !!to.state_abbr && to.state_abbr !== "SP",
-        origem_destino: [p.from?.city, [to.city, to.state_abbr].filter(Boolean).join("/")].filter(Boolean).join(" > ") || null,
+        uf: to.state_abbr || null, fora_sp: !!to.state_abbr && to.state_abbr !== "SP", cidade: to.city || null, cep: cep(to.postal_code) || null,
+        origem_destino: [p.from?.city || "São Paulo", [[to.address, to.number].filter(Boolean).join(", "), to.complement, to.district].filter(Boolean).join(" - ") || [to.city, to.state_abbr].filter(Boolean).join("/")].join(" > "),
         observacao: [p.service?.company?.name, p.service?.name, p.tracking ? `rastreio ${p.tracking}` : null, p.protocol, pl ? null : "cliente/CC a revisar"].filter(Boolean).join(" · "),
         fonte: `Melhor Envio (API) · ${data.de} a ${data.ate}`, chave: `melhorenvio:${p.id}`,
       };
@@ -102,7 +102,13 @@ export const importarHistoricoMelhorEnvio = createServerFn({ method: "POST" })
       const r = await supabaseAdmin.from("log_envios").upsert(linhas.slice(i, i + 300) as any, { onConflict: "chave", ignoreDuplicates: true }).select("id");
       if (r.error) throw new Error(r.error.message); inseridos += r.data?.length ?? 0;
     }
-    return { encontrados: noPeriodo.length, inseridos, conciliados: usados.length, total: Math.round(linhas.reduce((s, l) => s + l.frete, 0) * 100) / 100, planilhaSemPar: livres.filter((x: any) => x.data >= data.de && x.data <= data.ate).length };
+    // Completa endereço de entrega (rua, CEP, cidade) dos envios já importados antes
+    let atualizados = 0;
+    for (const l of linhas) {
+      const u = await supabaseAdmin.from("log_envios").update({ origem_destino: l.origem_destino, cidade: l.cidade, cep: l.cep, uf: l.uf } as any).eq("chave", l.chave).is("cep", null).select("id");
+      atualizados += u.data?.length ?? 0;
+    }
+    return { atualizados, encontrados: noPeriodo.length, inseridos, conciliados: usados.length, total: Math.round(linhas.reduce((s, l) => s + l.frete, 0) * 100) / 100, planilhaSemPar: livres.filter((x: any) => x.data >= data.de && x.data <= data.ate).length };
   });
 
 function addDias(d: string, n: number) { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
