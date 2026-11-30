@@ -76,11 +76,11 @@ export function LocalizarEnvios({ de, ate, onFim }: { de: string; ate: string; o
     let total = 0, ok = 0; setRodando("localizando…");
     try {
       for (let i = 0; i < 20; i++) {
-        const r = await geocodificarEnvios({ data: { de, ate, lote: 15 } }); total += r.processados; ok += r.localizados;
+        const r = await geocodificarEnvios({ data: { de, ate, lote: 15, pular: total - ok } }); total += r.processados; ok += r.localizados;
         setRodando(`${ok}/${total} localizados…`);
         if (!r.processados || r.processados < 15) break;
       }
-      toast.success(`Mapa de entregas: ${ok} de ${total} envio(s) localizados pelo endereço.${total - ok ? " Os demais precisam de endereço mais completo (lápis)." : ""}`, { duration: 8000 }); onFim();
+      toast.success(`Mapa de entregas: ${ok} de ${total} envio(s) com CEP e posição no mapa.${total - ok ? " Os demais precisam de endereço mais completo (lápis)." : ""}`, { duration: 8000 }); onFim();
     } catch (e: any) { toast.error(e?.message ?? String(e)); } finally { setRodando(null); }
   }
   return <button type="button" onClick={rodar} disabled={!!rodando} className="flex h-8 items-center gap-1 rounded-md border border-slate-600 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60">{rodando ?? "Localizar no mapa"}</button>;
