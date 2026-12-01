@@ -47,7 +47,7 @@ export async function coletarSinais(d: DivAnalise, descricao: string | null) {
   const seguro = async (p: Promise<any>) => { try { const r = await p; return r?.data ?? []; } catch { return []; } };
   const palavras = chaveSemelhanca(descricao);
   const [baixas, notas, transf, invAtual, invArq, outras, ops, fat, fatSem, itensMissao] = await Promise.all([
-    seguro(sb.from("baixa_operacional").select("id, codigo_produto, origem, lote, quantidade, status_fluxo, motivo_baixa_id, data_solicitacao, responsavel_nome").in("codigo_produto", ids).in("status_fluxo", ["PENDENTE", "APROVADA"]).limit(50)),
+    seguro(sb.from("baixa_operacional").select("id, codigo_produto, origem, id_local, lote, quantidade, status_fluxo, motivo_baixa_id, data_solicitacao, responsavel_nome").in("codigo_produto", ids).in("status_fluxo", ["PENDENTE", "ANALISE", "AJUSTE_SOLICITADO", "AGUARDANDO_ADMIN"]).limit(50)),
     seguro(sb.from("notas_transferencia_recebimento").select("nr_nf, cod_prod, almox, qtd, lote, dt_emissao, recebimento, dt_recebimento, nota_cancelada").in("cod_prod", ids).gte("dt_emissao", ini60).limit(50)),
     seguro(sb.from("atlas_transferencias").select("sku, almoxarifado_origem, almoxarifado_destino, quantidade, data_saida, data_entrada, documento").in("sku", ids).is("data_entrada", null).limit(50)),
     seguro(sb.from("inventario").select("origem, data_contagem, saldo_sistemico, quantidade_contada, divergencia, lote").in("id_produto", ids).gte("data_contagem", ini60).limit(100)),
@@ -63,12 +63,14 @@ export async function coletarSinais(d: DivAnalise, descricao: string | null) {
   const missoes: any[] = idsMissao.length ? await seguro(sb.from("missoes").select("id, titulo, id_local, origem, data_execucao, status").in("id", idsMissao)) : [];
   const porMissao = new Map(missoes.map((m: any) => [m.id, m]));
   const sinais: Sinal[] = [];
-  // 1) Baixas pendentes do SKU / lote / almox
+  // 1) Baixas na Fila de Aprovação do SKU / lote / almox (somente o que ainda está em aprovação)
+  const ROT_FILA: Record<string, string> = { PENDENTE: "aguardando 1ª assinatura", ANALISE: "em análise", AJUSTE_SOLICITADO: "com ajuste solicitado", AGUARDANDO_ADMIN: "aguardando 2ª assinatura" };
   for (const b of baixas) {
-    const mesmoAlmox = b.origem === almoxSS || ALMOX_SS_PARA_ATLAS[b.origem] === d.almoxarifado;
+    const local = b.id_local ?? b.origem ?? null;
+    const mesmoAlmox = local === almoxSS || ALMOX_SS_PARA_ATLAS[local] === d.almoxarifado;
     const hip = MOTIVO_PARA_HIPOTESE[b.motivo_baixa_id]?.[0] ?? "Avaria_Perda";
     const c = div < 0 ? compatibilidade(Number(b.quantidade), div) : "presenca";
-    sinais.push({ fonte: "Baixas", titulo: `Baixa ${b.status_fluxo === "PENDENTE" ? "pendente de aprovação" : "aprovada e não executada"}${mesmoAlmox ? " no mesmo almoxarifado" : ` em ${b.origem}`}`, detalhe: `${Number(b.quantidade).toLocaleString("pt-BR")} un${b.lote ? ` · lote ${b.lote}` : ""}${b.responsavel_nome ? ` · ${b.responsavel_nome}` : ""}${b.data_solicitacao ? ` · ${String(b.data_solicitacao).slice(0, 10)}` : ""}`, hipotese: hip, compat: mesmoAlmox ? c : "presenca", qtd: Number(b.quantidade), data: b.data_solicitacao, link: b.id ? { tipo: "baixa", id: String(b.id), aba: b.status_fluxo === "PENDENTE" ? "fila" : "historico" } : undefined });
+    sinais.push({ fonte: "Baixas", titulo: `Baixa na fila de aprovação (${ROT_FILA[b.status_fluxo] ?? b.status_fluxo})${mesmoAlmox ? " no mesmo almoxarifado" : local ? ` em ${local}` : ""}`, detalhe: `${Number(b.quantidade).toLocaleString("pt-BR")} un${b.lote ? ` · lote ${b.lote}` : ""}${b.responsavel_nome ? ` · ${b.responsavel_nome}` : ""}${b.data_solicitacao ? ` · ${String(b.data_solicitacao).slice(0, 10)}` : ""}`, hipotese: hip, compat: mesmoAlmox ? c : "presenca", qtd: Number(b.quantidade), data: b.data_solicitacao, link: b.id ? { tipo: "baixa", id: String(b.id), aba: "fila" } : undefined });
   }
   // 2) Estoque em trânsito (notas sem recebimento e transferências sem entrada)
   for (const n of notas.filter((x: any) => !x.nota_cancelada && (x.recebimento === "Pendente" || !x.dt_recebimento)))
