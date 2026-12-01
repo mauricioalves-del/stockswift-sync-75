@@ -147,7 +147,7 @@ function LogisticaPage() {
       <div className="flex flex-wrap items-end justify-between gap-2 rounded-xl bg-slate-900 px-5 py-4 text-white">
         <div><h1 className="text-xl font-bold">Painel Logístico <span className="ml-2 text-sm font-normal text-slate-300">Fretes · PJ · Transferências Pará ↔ SP</span></h1>
           <p className="mt-1 text-xs text-slate-300">Custos de transporte por natureza (venda, compra, interno), modal e centro de custo.</p></div>
-        <div className="flex items-center gap-3"><Importador onFim={() => qc.invalidateQueries({ queryKey: ["logistica"] })} /><ImportarMelhorEnvio de={f.de} ate={f.ate} onFim={() => qc.invalidateQueries({ queryKey: ["logistica"] })} /><LocalizarEnvios de={f.de} ate={f.ate} onFim={() => qc.invalidateQueries({ queryKey: ["logistica"] })} /><div className="text-xs text-slate-300">Último lançamento: {ultimoDado.split("-").reverse().join("/")}</div></div>
+        <div className="flex items-center gap-3"><Importador onFim={() => qc.invalidateQueries({ queryKey: ["logistica"] })} /><ImportarMelhorEnvio de={f.de} ate={f.ate} onFim={() => qc.invalidateQueries({ queryKey: ["logistica"] })} /><button type="button" onClick={() => setEditando({ data: new Date().toISOString().slice(0, 10), natureza: "venda", operacao: "Venda", modal: "", frete: "", isopor: 0, gelox: 0, seguro: 0, cobrado: 0 })} className="flex h-8 items-center gap-1 rounded-md bg-white px-3 text-xs font-semibold text-slate-900 hover:bg-slate-100">+ Novo frete</button><LocalizarEnvios de={f.de} ate={f.ate} onFim={() => qc.invalidateQueries({ queryKey: ["logistica"] })} /><div className="text-xs text-slate-300">Último lançamento: {ultimoDado.split("-").reverse().join("/")}</div></div>
       </div>
 
       <Secao letra="A" titulo="Filtros">
@@ -215,7 +215,7 @@ function LogisticaPage() {
           <p className="mt-2 text-[11px] text-muted-foreground">Contrato atual (como está): R$ 4.000 fixos/mês (Facilities R$ 1.000 · Ativação R$ 1.500 · Operação R$ 1.500) + R$ 4/km em ativações e R$ 2/km nas demais. Linhas em destaque saem ou chegam na residência do PJ.</p>
         </Secao>}
 
-        <EditarEnvio envio={editando} onFechar={() => setEditando(null)} onSalvo={() => qc.invalidateQueries({ queryKey: ["logistica"] })} />
+        <EditarEnvio envio={editando} modais={[...new Set((q.data?.envios ?? []).map((e: any) => e.modal).filter(Boolean))].sort() as string[]} onFechar={() => setEditando(null)} onSalvo={() => qc.invalidateQueries({ queryKey: ["logistica"] })} />
         <Secao letra={soEnvios ? "E" : "F"} titulo="Detalhe dos envios">
           <TabelaRolavel titulo={`${detalhe.length} envio(s) · ${brl(detalhe.reduce((a, e) => a + e.frete + e.isopor + e.gelox + e.seguro, 0))}`}>
             <table className="w-full text-xs"><thead className="sticky top-0"><tr><Th c="Data" /><Th c="Pedido / NF" /><Th c="Cliente" /><Th c="Endereço de entrega" /><Th c="Natureza" /><Th c="CC" /><Th c="Modal" /><Th c="UF" /><Th c="kg" d /><Th c="Frete" d /><Th c="Isopor + gelox" d /><Th c="Cobrado" d /><Th c="Observação" /><Th c="" /></tr></thead>
