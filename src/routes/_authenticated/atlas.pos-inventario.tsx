@@ -1,8 +1,9 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
+import { MOTIVOS } from "@/components/inventario-geral/AcoesPosInventario";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ClipboardList, Loader2, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { ClipboardList, Loader2, Plus, RefreshCw, Search, Trash2, Pencil } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useRole } from "@/hooks/useRole";
 import { Button } from "@/components/ui/button";
@@ -103,7 +104,7 @@ export function PosInventario({ embutido = false }: { embutido?: boolean }) {
       </CardContent></Card>
       <div className="overflow-x-auto rounded-md border bg-card">
         <table className="w-full text-sm">
-          <thead><tr className="border-b text-left text-xs text-muted-foreground">{pode && <th className="w-8 p-2"><input type="checkbox" checked={lista.length > 0 && lista.every((a) => sel.has(a.id))} onChange={(e) => setSel(e.target.checked ? new Set(lista.map((a) => a.id)) : new Set())} /></th>}<th className="p-2">SKU / Produto</th><th className="p-2">Almox.</th><th className="p-2">Ação</th><th className="p-2">Responsável</th><th className="p-2">Prazo</th><th className="p-2">Checklist</th><th className="p-2">Status</th></tr></thead>
+          <thead><tr className="border-b text-left text-xs text-muted-foreground">{pode && <th className="w-8 p-2"><input type="checkbox" checked={lista.length > 0 && lista.every((a) => sel.has(a.id))} onChange={(e) => setSel(e.target.checked ? new Set(lista.map((a) => a.id)) : new Set())} /></th>}<th className="p-2">SKU / Produto</th><th className="p-2">Almox.</th><th className="p-2">Ação</th><th className="p-2">Responsável</th><th className="p-2">Prazo</th><th className="p-2">Checklist</th><th className="p-2">Status</th>{pode && <th className="p-2" />}</tr></thead>
           <tbody>
             {q.isLoading && <tr><td colSpan={8} className="p-6 text-center"><Loader2 className="mx-auto size-5 animate-spin" /></td></tr>}
             {lista.slice(0, 500).map((a) => {
@@ -118,7 +119,7 @@ export function PosInventario({ embutido = false }: { embutido?: boolean }) {
                   <td className={`p-2 text-xs ${atr ? "font-medium text-destructive" : ""}`}>{dt(a.prazo)}</td>
                   <td className="p-2 text-xs">{ck.length ? `${ck.filter((c) => c.concluido).length}/${ck.length}` : "—"}</td>
                   <td className="p-2"><span className={`rounded px-1.5 py-0.5 text-[11px] ${ROT[a.status]?.cls ?? "bg-muted"}`}>{ROT[a.status]?.rot ?? a.status}</span></td>
-                </tr>
+                {pode && <td className="p-2" onClick={(e) => e.stopPropagation()}><Button size="sm" variant="outline" className="h-7 gap-1" onClick={() => setEditar(a)}><Pencil className="size-3.5" />Editar</Button></td>}</tr>
               );
             })}
             {!q.isLoading && !lista.length && <tr><td colSpan={8} className="p-6 text-center text-xs text-muted-foreground">Nenhuma ação com esses filtros.</td></tr>}
@@ -134,6 +135,15 @@ export function PosInventario({ embutido = false }: { embutido?: boolean }) {
 function EditarAcao({ acao, onClose, onOk }: { acao: Acao | null; onClose: () => void; onOk: () => void }) {
   const [v, setV] = useState({ sku: acao?.sku ?? "", descricao_produto: acao?.descricao_produto ?? "", almoxarifado: acao?.almoxarifado ?? "", acao_descricao: acao?.acao_descricao ?? "", responsavel: acao?.responsavel ?? "", prazo: acao?.prazo ?? "", status: acao?.status ?? "Pendente", observacao_conclusao: acao?.observacao_conclusao ?? "" });
   const [ck, setCk] = useState<Check[]>(acao?.checklist ?? []);
+  // Causa / motivo da ação: troca o motivo no início da descrição e ajusta o checklist
+  const motivoAtual = Object.entries(MOTIVOS).find(([, m]) => (v.acao_descricao ?? "").startsWith(m.rotulo))?.[0] ?? "";
+  function trocarMotivo(novo: string) {
+    const ant = MOTIVOS[motivoAtual]?.rotulo; const nv = MOTIVOS[novo]; if (!nv) return;
+    const resto = ant ? v.acao_descricao.slice(ant.length).replace(/^\s*[—.-]?\s*/, "") : v.acao_descricao;
+    setV({ ...v, acao_descricao: `${nv.rotulo}${resto ? (resto.startsWith("Inventário") ? ". " : " — ") + resto : ""}` });
+    const feitos = ck.filter((c) => c.concluido);
+    setCk([...feitos, ...nv.passos.filter((p) => !feitos.some((c) => c.descricao === p)).map((p) => ({ descricao: p, concluido: false }))]);
+  }
   const [novoItem, setNovoItem] = useState(""); const [ocupado, setOcupado] = useState(false);
   async function salvar() {
     if (!v.sku.trim() || !v.acao_descricao.trim()) { toast.error("Informe o SKU e a ação."); return; }
@@ -160,7 +170,8 @@ function EditarAcao({ acao, onClose, onOk }: { acao: Acao | null; onClose: () =>
           <div><Label className="text-xs">SKU</Label><Input value={v.sku} disabled={!!acao} onChange={(e) => setV({ ...v, sku: e.target.value })} /></div>
           <div><Label className="text-xs">Almoxarifado</Label><Input value={v.almoxarifado} onChange={(e) => setV({ ...v, almoxarifado: e.target.value })} placeholder="Almox_SP_Fabrica" /></div>
           <div className="md:col-span-2"><Label className="text-xs">Produto</Label><Input value={v.descricao_produto} onChange={(e) => setV({ ...v, descricao_produto: e.target.value })} /></div>
-          <div className="md:col-span-2"><Label className="text-xs">Ação</Label><Textarea rows={2} value={v.acao_descricao} onChange={(e) => setV({ ...v, acao_descricao: e.target.value })} /></div>
+          <div className="md:col-span-2"><Label className="text-xs">Causa real / motivo</Label><select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={motivoAtual} onChange={(e) => trocarMotivo(e.target.value)}><option value="">— selecione a causa —</option>{Object.entries(MOTIVOS).map(([k, m]) => <option key={k} value={k}>{m.rotulo}</option>)}</select><p className="mt-0.5 text-[11px] text-muted-foreground">Ao trocar a causa, a descrição e os passos do checklist ainda não concluídos são atualizados.</p></div>
+          <div className="md:col-span-2"><Label className="text-xs">Ação</Label><Textarea rows={3} value={v.acao_descricao} onChange={(e) => setV({ ...v, acao_descricao: e.target.value })} /></div>
           <div><Label className="text-xs">Responsável</Label><Input value={v.responsavel} onChange={(e) => setV({ ...v, responsavel: e.target.value })} /></div>
           <div><Label className="text-xs">Prazo</Label><Input type="date" value={v.prazo ?? ""} onChange={(e) => setV({ ...v, prazo: e.target.value })} /></div>
           {acao && <div><Label className="text-xs">Status</Label><Select value={v.status} onValueChange={(s) => setV({ ...v, status: s })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{STATUS_ACAO.map((s) => <SelectItem key={s} value={s}>{ROT[s].rot}</SelectItem>)}</SelectContent></Select></div>}
