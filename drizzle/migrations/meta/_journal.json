@@ -659,6 +659,20 @@
       "when": 1795200000000,
       "tag": "0093_lista_movimentados_22h",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1795210000000,
+      "tag": "0094_atlas_divergencia_baixas",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1795220000000,
+      "tag": "0095_log_prestadores_perfil",
+      "breakpoints": true
     }
   ]
 }
