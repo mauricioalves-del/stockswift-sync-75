@@ -50,10 +50,11 @@ Regras:
 - Prefira opções que cumpram o prazo pedido e sejam adequadas a produto perecível; se uma opção não cumprir o prazo, diga isso na observação.
 - observacao: uma frase curta, objetiva, em português, com a premissa principal (ex.: tipo de veículo, serviço, limite de peso).
 - resumo: uma frase com a recomendação geral.
+- Carga de chocolate: NUNCA sugira transportadoras que só transportam carga seca ou que não atendem o perfil da empresa (veja "Transportadoras que NÃO atendem" no pedido).
 - Exatamente 3 opções, cada uma de uma plataforma/transportadora diferente.`;
 
 /** Texto do pedido enviado à IA (somente dados operacionais, sem identificar cliente). */
-export function montarPedidoIA(s: SolicitacaoIA, p: PremissasIA, hojeISO: string): string {
+export function montarPedidoIA(s: SolicitacaoIA, p: PremissasIA, hojeISO: string, naoAtendem: { nome: string; motivo: string }[] = []): string {
   const destino = [s.destino_endereco, s.destino_cidade, s.destino_uf, s.destino_cep].filter(Boolean).join(", ") || "não informado";
   const linhas = [
     `Data de hoje: ${hojeISO}`,
@@ -69,6 +70,7 @@ export function montarPedidoIA(s: SolicitacaoIA, p: PremissasIA, hojeISO: string
   ];
   if (s.valor_pedido) linhas.push(`Valor da mercadoria: R$ ${s.valor_pedido}`);
   if (s.observacao) linhas.push(`Observação: ${String(s.observacao).slice(0, 300)}`);
+  if (naoAtendem.length) linhas.push(`Transportadoras que NÃO atendem o perfil de entrega da empresa (não sugerir): ${naoAtendem.map((x) => `${x.nome} (${x.motivo})`).join("; ")}`);
   return linhas.join("\n");
 }
 
