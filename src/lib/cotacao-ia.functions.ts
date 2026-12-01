@@ -45,8 +45,12 @@ export const estimarMercadoIA = createServerFn({ method: "POST" })
 
     const { estimarComIA, MODELO_IA } = await import("./cotacao-ia.server");
     let signal: AbortSignal | undefined; try { signal = getRequest()?.signal; } catch { /* sem request */ }
-    const { bruto, runId } = await estimarComIA(montarPedidoIA(s, premissas, hoje), signal);
-    const opcoes = normalizarOpcoesIA(bruto);
+    const { motivosPerfil } = await import("./tms");
+    const pres = ((await sb.from("log_prestadores").select("nome, perfil_carga, peso_min_kg, peso_max_kg, atende_magio, perfil_obs")).data ?? []) as any[];
+    const naoAtendem = pres.map((p) => ({ nome: String(p.nome), motivo: motivosPerfil(p, { peso_kg: peso }).join("; ") })).filter((x) => x.motivo);
+    const { bruto, runId } = await estimarComIA(montarPedidoIA(s, premissas, hoje, naoAtendem), signal);
+    const chave = (t: string) => t.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
+    const opcoes = normalizarOpcoesIA(bruto).filter((o) => !naoAtendem.some((x) => { const a = chave(x.nome), b = chave(o.plataforma); return a.length >= 4 && (b.includes(a) || a.includes(b)); }));
     if (!opcoes.length) throw new Error("A IA não trouxe opções válidas para esta solicitação. Revise peso, destino e prazo e tente de novo.");
     const resumo = String((bruto as any)?.resumo ?? "").trim().slice(0, 400) || null;
 
