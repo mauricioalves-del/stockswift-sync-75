@@ -1,7 +1,8 @@
 // Análise assistida da divergência: IA (sinais de todo o sistema × motor × histórico), evidências por fonte e
 // gráficos do histórico do SKU (divergências, falta × sobra, motivos e acurácia dos apontamentos).
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { Link } from "@tanstack/react-router";
 import { Brain, Loader2, PackageSearch, Truck, ClipboardList, Factory, Receipt, History, Boxes, ExternalLink } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -34,6 +35,17 @@ function LinkEvidencia({ l }: { l: LinkSinal }) {
 export function AnaliseDivergencia({ d, motor, nomeHip, descricao, onUsar }: { d: DivAnalise; motor: { hipotese: string; confianca: number }[]; nomeHip: (c?: string | null) => string; descricao: string | null; onUsar?: (hipotese: string) => void }) {
   const [aba, setAba] = useState<"ia" | "sinais" | "graficos">("ia");
   const sinaisQ = useQuery({ queryKey: ["atlas-analise-sinais", d.id], queryFn: () => coletarSinais(d, descricao), staleTime: 60_000 });
+  // Baixas vinculadas: quando faturada (NF de baixa) ou executada, a divergência é resolvida automaticamente
+  const qc = useQueryClient();
+  const vincQ = useQuery({ queryKey: ["atlas-div-baixas", d.id], queryFn: async () => { const r = await (supabase as any).from("atlas_divergencia_baixas").select("baixa_id, vinculado_em, baixa:baixa_operacional(id, quantidade, status_fluxo, nfe_baixa_numero, lote)").eq("divergencia_id", d.id); return (r.data ?? []) as any[]; } });
+  const vinculadas = new Set((vincQ.data ?? []).map((v) => String(v.baixa_id)));
+  async function alternarVinculo(baixaId: string) {
+    const sb = supabase as any;
+    const r = vinculadas.has(baixaId) ? await sb.from("atlas_divergencia_baixas").delete().eq("divergencia_id", d.id).eq("baixa_id", baixaId) : await sb.from("atlas_divergencia_baixas").insert({ divergencia_id: d.id, baixa_id: baixaId });
+    if (r.error) return toast.error(r.error.message);
+    toast.success(vinculadas.has(baixaId) ? "Baixa desvinculada." : "Baixa vinculada: a divergência será resolvida automaticamente quando a baixa for faturada.");
+    qc.invalidateQueries({ queryKey: ["atlas-div-baixas", d.id] }); qc.invalidateQueries({ queryKey: ["atlas"] });
+  }
   const histQ = useQuery({
     queryKey: ["atlas-analise-hist", d.sku], staleTime: 60_000,
     queryFn: async () => {
@@ -108,13 +120,14 @@ export function AnaliseDivergencia({ d, motor, nomeHip, descricao, onUsar }: { d
         </div>
       </div>}
 
+      {aba === "sinais" && (vincQ.data ?? []).length > 0 && <div className="mb-3 rounded-lg border border-emerald-300 bg-emerald-50/60 p-2 text-xs dark:bg-emerald-950/30"><b>Baixas vinculadas:</b> {(vincQ.data ?? []).map((v) => `${Number(v.baixa?.quantidade ?? 0).toLocaleString("pt-BR")} un${v.baixa?.lote ? ` · lote ${v.baixa.lote}` : ""} (${v.baixa?.nfe_baixa_numero ? `faturada NF ${v.baixa.nfe_baixa_numero}` : v.baixa?.status_fluxo === "EXECUTADA" ? "executada" : "em aprovação"})`).join(" · ")} — a divergência é resolvida automaticamente quando a baixa for faturada.</div>}
       {aba === "sinais" && <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{FONTES.map((f) => { const ss = porFonte.find(([k]) => k === f)?.[1] ?? []; const Ic = ICONE[f] ?? History; return (
         <div key={f} className={`rounded-lg border bg-background p-3 ${ss.some((s) => s.compat === "exata" || s.compat === "compativel") ? "ring-1 ring-violet-400" : ""}`}>
           <div className="mb-1 flex items-center gap-2 text-sm font-semibold"><Ic className="size-4 text-violet-600" />{f}<span className="ml-auto text-xs font-normal text-muted-foreground">{ss.length ? `${ss.length} achado(s)` : "nada encontrado"}</span></div>
           {ss.length === 0 ? <p className="text-xs text-muted-foreground">Sem registro na janela da divergência.</p> : <ul className="space-y-1.5">{ss.slice(0, 6).map((s, i) => <li key={i} className="text-xs">
             <div className="flex items-start gap-1.5"><span className={`shrink-0 rounded px-1.5 text-[10px] font-semibold ${COMPAT[s.compat].cls}`}>{COMPAT[s.compat].rot}</span><span className="font-medium">{s.titulo}</span></div>
             <div className="pl-1 text-muted-foreground">{s.detalhe} → <span className="text-foreground">{nomeHip(s.hipotese)}</span></div>
-            {s.link && <div className="mt-0.5 pl-1"><LinkEvidencia l={s.link} /></div>}</li>)}</ul>}
+            {s.link && <div className="mt-0.5 flex flex-wrap gap-1 pl-1"><LinkEvidencia l={s.link} />{s.link.tipo === "baixa" && <button type="button" onClick={() => alternarVinculo(String((s.link as any).id))} className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium ${vinculadas.has(String((s.link as any).id)) ? "border-emerald-400 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200" : "border-slate-300 hover:bg-muted"}`} title="Ao faturar a baixa, a divergência é resolvida automaticamente">{vinculadas.has(String((s.link as any).id)) ? "✓ Vinculada a esta divergência" : "Vincular a esta divergência"}</button>}</div>}</li>)}</ul>}
         </div>); })}</div>}
 
       {aba === "graficos" && <div className="grid gap-4 lg:grid-cols-2">
