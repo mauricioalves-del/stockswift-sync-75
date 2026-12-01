@@ -37,7 +37,19 @@ export function embalagemTermica(pesoKg: number, emb: Embalagem[]) {
   return { custo: Math.round(custo * 100) / 100, itens: [`${caixas.length}× ${caixas[0].nome}`, ...(ng ? [`${ng}× ${gel!.nome}`] : [])] };
 }
 
-export type Prestador = { id: string; nome: string; tipo: string; ativo: boolean };
+export type Prestador = { id: string; nome: string; tipo: string; ativo: boolean; perfil_carga?: string | null; peso_min_kg?: number | null; peso_max_kg?: number | null; atende_magio?: boolean | null; perfil_obs?: string | null };
+
+/** Perfil de entrega: motivos pelos quais o prestador não atende a carga (chocolate é sempre carga sensível à temperatura). */
+export function motivosPerfil(pr: Partial<Prestador> | null | undefined, carga: { peso_kg?: number | null }): string[] {
+  if (!pr) return [];
+  const m: string[] = [];
+  if (pr.atende_magio === false) m.push(pr.perfil_obs?.trim() || "Não atende o perfil de entrega da Mágio");
+  if (pr.perfil_carga === "seca" && !m.some((x) => /seca/i.test(x))) m.push("Só transporta carga seca — não atende chocolate");
+  const kg = Number(carga.peso_kg ?? 0);
+  if (kg && pr.peso_max_kg != null && kg > Number(pr.peso_max_kg)) m.push(`Peso acima do limite da transportadora (${pr.peso_max_kg} kg)`);
+  if (kg && pr.peso_min_kg != null && kg < Number(pr.peso_min_kg)) m.push(`Peso abaixo do mínimo da transportadora (${pr.peso_min_kg} kg)`);
+  return m;
+}
 export type TabelaFrete = { id: string; prestador_id: string; modal: string; zona: Zona; valor_fixo: number; valor_km: number; valor_kg: number; minimo: number; prazo_dias: number | null; termico: boolean; ativo: boolean; observacao?: string | null };
 export type Pedido = { zona: Zona; peso_kg: number; km_estimado: number | null; termico: boolean; tipo?: string; dias_ate_limite?: number | null };
 export type Opcao = { prestador_id: string; prestador: string; modal: string; frete: number; embalagem: number; total: number; prazo_dias: number | null; detalhe: string[]; atendePrazo: boolean };
@@ -52,6 +64,7 @@ export function cotarPorTabelas(p: Pedido, tabelas: TabelaFrete[], prestadores: 
   const out: Opcao[] = [];
   for (const t of tabelas) {
     const pr = nome.get(t.prestador_id); if (!t.ativo || t.zona !== p.zona || !pr || pr.tipo === "motorista") continue;
+    if (motivosPerfil(pr, { peso_kg: p.peso_kg }).length) continue; // não atende o perfil de entrega
     const km = p.km_estimado ?? 0;
     if (t.valor_km > 0 && !km) continue; // sem distância não dá para cotar tabela por km
     let frete = t.valor_fixo + t.valor_km * km + t.valor_kg * p.peso_kg; frete = Math.max(frete, t.minimo);
