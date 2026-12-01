@@ -1,5 +1,8 @@
 # Correção de grupos das Baixas Operacionais
 
+## Cotações de transporte: botão de edição
+- [x] Edição abre em janela visível no computador e celular; salvamento e releitura da RTX na solicitação #16 verificados com R$ 1.500,00 preservado, sem erros.
+
 ## Resultado de Inventário: Excel de auditoria
 - [x] Adicionar ícone Excel junto ao PDF e exportar resultados filtrados, contagens por lote, ajustes, faturamento e registros de auditoria disponíveis.
 - [x] Testar regras e validar o download real sem modificar inventários: nove testes passaram; Excel com 12 abas, 5.738 produtos e 226 lotes baixado; 678 fórmulas recalculadas sem erros e fechamento #139 conferido em R$ 173,14.

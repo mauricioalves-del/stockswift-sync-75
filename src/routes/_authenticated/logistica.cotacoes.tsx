@@ -20,7 +20,7 @@ import { CotacaoMelhorEnvio } from "@/components/logistica/MelhorEnvio";
 import { PainelExecutivoCotacao } from "@/components/logistica/PainelExecutivoCotacao";
 import { prestadorDaPlataforma, type OpcaoIA, type PremissasIA } from "@/lib/cotacao-ia";
 
-export const Route = createFileRoute("/_authenticated/logistica/cotacoes")({ component: Cotacoes, head: () => ({ meta: [{ title: "Cotações de transporte — Controle Logístico" }] }) });
+export const Route = createFileRoute("/_authenticated/logistica/cotacoes")({ component: Cotacoes, head: () => ({ meta: [{ title: "Cotações de transporte — Controle Logístico" }, { name: "description", content: "Solicitações, comparação de fretes e edição de cotações de transporte da Mágio." }, { property: "og:title", content: "Cotações de transporte — Controle Logístico" }, { property: "og:description", content: "Compare e gerencie cotações de transporte da Mágio." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }) });
 
 const TIPOS: Record<string, [string, "venda" | "compra" | "interno"]> = { entrega_b2b: ["Entrega B2B", "venda"], transferencia: ["Transferência Pará ↔ SP", "interno"], ativacao: ["Ativação / evento", "interno"], coleta: ["Coleta em fornecedor", "compra"], devolucao: ["Devolução / remessa interna", "interno"], outro: ["Outro", "venda"] };
 const vazio = { tipo: "entrega_b2b", centro_custo: "", pedido: "", valor_pedido: "", cliente: "", origem: "Fábrica Mágio (SP)", destino_endereco: "", destino_cep: "", destino_cidade: "", destino_uf: "SP", zona: "" as "" | Zona, peso_kg: "", volumes: "", km_estimado: "", termico: true, data_limite: "", observacao: "" };
@@ -188,6 +188,16 @@ function Cotacoes() {
     setParaExcluir(null); recarregar();
   }
   const lista = (q.data?.sol ?? []).filter((s) => filtro === "todas" || s.status === filtro);
+  const formularioCotacao = <div className="space-y-2">
+    {!editCot && <div className="flex items-center justify-between"><b className="text-xs">Adicionar cotação</b><Button size="sm" variant="outline" onClick={() => atual && cotarAuto(atual.id)}><Sparkles className="mr-1 size-3.5" />Recalcular pelas tabelas</Button></div>}
+    <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+      <Campo l="Prestador" className="md:col-span-2"><select aria-label="Prestador" className={inputCls} value={manual.prestador_id} onChange={(e) => setManual({ ...manual, prestador_id: e.target.value })}><option value="">—</option>{(q.data?.pres ?? []).filter((p) => p.ativo || p.id === manual.prestador_id).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</select></Campo>
+      <Campo l="Modal"><select aria-label="Modal" className={inputCls} value={manual.modal} onChange={(e) => setManual({ ...manual, modal: e.target.value })}>{["aplicativo", "veiculo_proprio", "correios", "rodoviario", "aereo"].map((m) => <option key={m}>{m}</option>)}</select></Campo>
+      <Campo l="Frete (R$)"><input aria-label="Frete (R$)" autoFocus={!!editCot} className={inputCls} value={manual.frete} onChange={(e) => setManual({ ...manual, frete: e.target.value })} /></Campo>
+      <Campo l="Térmica (R$)"><input aria-label="Térmica (R$)" className={inputCls} value={manual.embalagem} onChange={(e) => setManual({ ...manual, embalagem: e.target.value })} /></Campo>
+      <Campo l="Prazo (dias)"><input aria-label="Prazo (dias)" className={inputCls} value={manual.prazo} onChange={(e) => setManual({ ...manual, prazo: e.target.value })} /></Campo>
+    </div><div className="flex justify-end gap-2">{editCot && <Button size="sm" variant="outline" onClick={cancelarEdicaoCot}>Cancelar</Button>}<Button size="sm" onClick={addManual}>{editCot ? "Salvar alteração" : "Adicionar"}</Button></div>
+  </div>;
 
   return (
     <div className="w-full space-y-4">
@@ -223,18 +233,16 @@ function Cotacoes() {
             {escolherEmail && <div className="rounded-lg border p-3"><div className="mb-2 flex items-center justify-between text-xs font-semibold"><span>Escolha a transportadora (e-mail do cadastro)</span><button type="button" className="text-muted-foreground" onClick={() => setEscolherEmail(false)}>fechar</button></div>
               <div className="flex flex-wrap gap-1">{(q.data?.pres ?? []).filter((p: any) => p.ativo !== false).map((p: any) => <button key={p.id} type="button" onClick={() => { setEmailPara(p); setEscolherEmail(false); }} className={`rounded-full border px-3 py-1 text-xs ${p.email ? "hover:bg-muted" : "opacity-60"}`} title={p.email || "sem e-mail no cadastro"}><Mail className="mr-1 inline size-3" />{p.nome}{!p.email && " (sem e-mail)"}</button>)}</div></div>}
             <EstimativaIA est={estimativa} podeGerar={atual.status === "cotacao"} gerando={estimando} onGerar={() => gerarEstimativa(atual.id)} onUsar={usarEstimativa} />
-            {atual.status === "cotacao" && <div className="space-y-2 rounded-lg border p-2">
-              <div className="flex items-center justify-between"><b className="text-xs">{editCot ? `Editar cotação de ${nomeP(cots.find((c) => c.id === editCot)?.prestador_id ?? "")}` : "Adicionar cotação"}</b><Button size="sm" variant="outline" onClick={() => cotarAuto(atual.id)}><Sparkles className="mr-1 size-3.5" />Recalcular pelas tabelas</Button></div>
-              <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
-                <Campo l="Prestador" className="md:col-span-2"><select className={inputCls} value={manual.prestador_id} onChange={(e) => setManual({ ...manual, prestador_id: e.target.value })}><option value="">—</option>{(q.data?.pres ?? []).filter((p) => p.ativo).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</select></Campo>
-                <Campo l="Modal"><select className={inputCls} value={manual.modal} onChange={(e) => setManual({ ...manual, modal: e.target.value })}>{["aplicativo", "veiculo_proprio", "correios", "rodoviario", "aereo"].map((m) => <option key={m}>{m}</option>)}</select></Campo>
-                <Campo l="Frete (R$)"><input className={inputCls} value={manual.frete} onChange={(e) => setManual({ ...manual, frete: e.target.value })} /></Campo>
-                <Campo l="Térmica (R$)"><input className={inputCls} value={manual.embalagem} onChange={(e) => setManual({ ...manual, embalagem: e.target.value })} /></Campo>
-                <Campo l="Prazo (dias)"><input className={inputCls} value={manual.prazo} onChange={(e) => setManual({ ...manual, prazo: e.target.value })} /></Campo>
-              </div><div className="flex justify-end gap-2">{editCot && <Button size="sm" variant="outline" onClick={cancelarEdicaoCot}>Cancelar</Button>}<Button size="sm" onClick={addManual}>{editCot ? "Salvar alteração" : "Adicionar"}</Button></div></div>}
+            {atual.status === "cotacao" && !editCot && <div className="rounded-lg border p-2">{formularioCotacao}</div>}
           </div>}
         </Secao>
       </div>
+      <Dialog open={!!editCot} onOpenChange={(open) => { if (!open) cancelarEdicaoCot(); }}>
+        <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
+          <DialogHeader><DialogTitle>Editar cotação de {nomeP(cots.find((c) => c.id === editCot)?.prestador_id ?? "")}</DialogTitle></DialogHeader>
+          {formularioCotacao}
+        </DialogContent>
+      </Dialog>
       {atual && <EmailCotacao sol={atual} prestador={emailPara} aberto={!!emailPara} onFechar={() => setEmailPara(null)} />}
       <Dialog open={painel && !!atual} onOpenChange={setPainel}>
         <DialogContent className="max-h-[94vh] max-w-6xl overflow-y-auto">{atual && <PainelExecutivoCotacao sol={atual} cots={cots} nomeP={nomeP} embalagens={q.data?.emb ?? []} />}</DialogContent>
