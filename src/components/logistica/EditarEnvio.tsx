@@ -17,13 +17,16 @@ export function destinoDe(e: any): string {
   return [d, [e?.cidade, e?.uf].filter(Boolean).join("/"), e?.cep ? `CEP ${e.cep}` : null].filter(Boolean).join(" · ");
 }
 
-export function EditarEnvio({ envio, onFechar, onSalvo }: { envio: any | null; onFechar: () => void; onSalvo: () => void }) {
+export function EditarEnvio({ envio, onFechar, onSalvo, modais = [] }: { envio: any | null; onFechar: () => void; onSalvo: () => void; modais?: string[] }) {
   const [v, setV] = useState<Record<string, any>>({}); const [salvando, setSalvando] = useState(false);
   useEffect(() => { if (envio) setV({ ...envio }); }, [envio]);
   if (!envio) return null;
   const campo = (k: string, rot: string, extra: any = {}) => <label className="text-[11px] font-semibold text-muted-foreground">{rot}<Input className="mt-0.5 h-8 text-sm" value={v[k] ?? ""} onChange={(e) => setV({ ...v, [k]: e.target.value })} {...extra} /></label>;
   async function salvar() {
-    const dados: Record<string, any> = { data: v.data, natureza: v.natureza };
+    const novo = !envio.chave;
+    if (novo && (!v.data || !String(v.modal ?? "").trim())) return toast.error("Informe a data e o modal/transportadora do frete.");
+    const dados: Record<string, any> = { data: v.data, natureza: v.natureza ?? "venda" };
+    if (novo) dados.modal = String(v.modal).trim().toUpperCase();
     for (const k of CAMPOS_TXT) dados[k] = String(v[k] ?? "").trim() || null;
     for (const k of CAMPOS_NUM) { const s = String(v[k] ?? "").replace(",", ".").trim(); dados[k] = s === "" ? (["frete", "isopor", "gelox", "seguro", "cobrado"].includes(k) ? 0 : null) : Number(s); if (dados[k] != null && !Number.isFinite(dados[k])) return toast.error(`Valor inválido em ${k}.`); }
     if (dados.uf) dados.uf = String(dados.uf).toUpperCase().slice(0, 2);
@@ -32,18 +35,21 @@ export function EditarEnvio({ envio, onFechar, onSalvo }: { envio: any | null; o
     const mudouEndereco = ["origem_destino", "cidade", "uf", "cep"].some((k) => (dados[k] ?? null) !== (envio[k] ?? null));
     if (mudouEndereco) { dados.lat = null; dados.lng = null; }
     setSalvando(true);
-    const r = await (supabase as any).from("log_envios").update(dados).eq("chave", envio.chave);
+    let chave = envio.chave as string;
+    if (novo) { const { data: u } = await supabase.auth.getUser(); chave = `manual:${crypto.randomUUID()}`; dados.chave = chave; dados.fonte = `Lançamento manual · ${u.user?.email ?? ""} · ${new Date().toLocaleDateString("pt-BR")}`; }
+    const r = novo ? await (supabase as any).from("log_envios").insert(dados) : await (supabase as any).from("log_envios").update(dados).eq("chave", chave);
     setSalvando(false);
     if (r.error) return toast.error(r.error.message.includes("row-level") ? "Somente a gestão edita o histórico de fretes." : r.error.message);
-    if (mudouEndereco && dados.origem_destino) { try { const g = await geocodificarEnvios({ data: { chave: envio.chave, lote: 1 } }); toast.success(g.localizados ? "Envio atualizado e localizado no mapa." : "Envio atualizado; endereço não encontrado no mapa — confira rua, cidade e CEP."); } catch { toast.success("Envio atualizado."); } }
-    else toast.success("Envio atualizado.");
+    if (mudouEndereco && dados.origem_destino) { try { const g = await geocodificarEnvios({ data: { chave, lote: 1 } }); toast.success(g.localizados ? "Envio atualizado e localizado no mapa." : "Envio atualizado; endereço não encontrado no mapa — confira rua, cidade e CEP."); } catch { toast.success("Envio atualizado."); } }
+    else toast.success(novo ? "Frete lançado." : "Envio atualizado.");
     onSalvo(); onFechar();
   }
   return (
     <Dialog open={!!envio} onOpenChange={(o) => !o && onFechar()}><DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
-      <DialogHeader><DialogTitle>Editar envio · {envio.modal} · {String(envio.data).split("-").reverse().join("/")}</DialogTitle></DialogHeader>
+      <DialogHeader><DialogTitle>{envio.chave ? `Editar envio · ${envio.modal} · ${String(envio.data).split("-").reverse().join("/")}` : "Novo frete realizado (lançamento manual)"}</DialogTitle></DialogHeader>
       <div className="grid gap-2 md:grid-cols-4">
         {campo("data", "Data", { type: "date" })}
+        {!envio.chave && <label className="text-[11px] font-semibold text-muted-foreground">Modal / transportadora<Input className="mt-0.5 h-8 text-sm" list="modais-frete" placeholder="ex.: LALAMOVE, RTX, CORREIOS" value={v.modal ?? ""} onChange={(e) => setV({ ...v, modal: e.target.value })} /><datalist id="modais-frete">{modais.map((m) => <option key={m} value={m} />)}</datalist></label>}
         {campo("pedido", "Pedido / NF")}
         {campo("valor_pedido", "Valor do pedido (R$)", { inputMode: "decimal" })}
         <label className="text-[11px] font-semibold text-muted-foreground">Natureza<select className="mt-0.5 h-8 w-full rounded-md border bg-background px-2 text-sm" value={v.natureza ?? "venda"} onChange={(e) => setV({ ...v, natureza: e.target.value })}><option value="venda">Venda</option><option value="compra">Compra</option><option value="interno">Interno</option></select></label>
