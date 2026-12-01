@@ -169,13 +169,13 @@ function AcuraciaPonderada() {
           <div className="grid gap-4 lg:grid-cols-2">
             {([["D", "Por grupo de produto", r.grupo, "Grupo"], ["E", `Por almoxarifado${mes ? ` · ${mes.slice(5)}/${mes.slice(0, 4)}` : ""}`, r.porAlmox, "Almoxarifado"]] as const).map(([k, t, l, rotulo]) => (
               <Secao key={k} letra={k} titulo={t} acao={<BotaoDetalhes aberto={!!detalhes[k]} onClick={() => alternar(k)} />}>
-                <div className="overflow-x-auto"><AtlasGrafico data={l} category="chave" horizontal percent height={alturaDE} series={[{key: "item", name: "Item a item", color: atlasCores.warning, percent: true, labels: false},{key: "iaq", name: "IAQ (quantidade)", color: atlasCores.success, percent: true, labels: false},{key: "iap", name: "IAP (valor)", color: atlasCores.blue, percent: true, labels: false}]} /></div>
+                <div className="overflow-x-auto"><AtlasGrafico data={l.map((x) => ({ ...x, rotuloValor: `${x.chave} · ${brl(x.divergenteValor)}` }))} category="rotuloValor" horizontal percent height={alturaDE} series={[{key: "item", name: "Item a item", color: atlasCores.warning, percent: true, labels: false},{key: "iaq", name: "IAQ (quantidade)", color: atlasCores.success, percent: true, labels: false},{key: "iap", name: "IAP (valor)", color: atlasCores.blue, percent: true, labels: false}]} /></div>
                 {detalhes[k] && (
                   <div className="mt-3 space-y-2">
                     <LegendaFarol />
                     <div className="max-h-[420px] overflow-auto rounded-md border">
-                      <table className="w-full text-xs"><thead className="sticky top-0 z-10"><tr><Th c={rotulo} /><Th c="Item a item" d /><Th c="IAQ" d /><Th c="IAP" d /><Th c="Valor divergente" d /></tr></thead>
-                        <tbody>{l.map((x) => <tr key={x.chave} className="border-t"><td className="p-1.5">{x.chave}</td><td className="p-1.5 text-right"><PctFarol v={x.item} /></td><td className="p-1.5 text-right"><PctFarol v={x.iaq} /></td><td className="p-1.5 text-right"><PctFarol v={x.iap} /></td><td className="p-1.5 text-right" style={{ color: atlasCores.danger }}>{brl(x.divergenteTotal)}</td></tr>)}</tbody></table>
+                      <table className="w-full text-xs"><thead className="sticky top-0 z-10"><tr><Th c={rotulo} /><Th c="Item a item" d /><Th c="IAQ" d /><Th c="IAP" d /><Th c="Valor avaliado" d /><Th c="Valor ponderado da divergência" d /><Th c="Valor divergente" d /></tr></thead>
+                        <tbody>{l.map((x) => <tr key={x.chave} className="border-t"><td className="p-1.5">{x.chave}</td><td className="p-1.5 text-right"><PctFarol v={x.item} /></td><td className="p-1.5 text-right"><PctFarol v={x.iaq} /></td><td className="p-1.5 text-right"><PctFarol v={x.iap} /></td><td className="p-1.5 text-right">{brl(x.portfolio)}</td><td className="p-1.5 text-right font-semibold" style={{ color: atlasCores.danger }}>{brl(x.divergenteValor)}</td><td className="p-1.5 text-right" style={{ color: atlasCores.danger }}>{brl(x.divergenteTotal)}</td></tr>)}</tbody></table>
                     </div>
                   </div>
                 )}
