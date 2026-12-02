@@ -673,6 +673,13 @@
       "when": 1795220000000,
       "tag": "0095_log_prestadores_perfil",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1795230000000,
+      "tag": "0096_wms_enderecamento",
+      "breakpoints": true
     }
   ]
 }
