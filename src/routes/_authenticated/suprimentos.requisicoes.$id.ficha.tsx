@@ -77,6 +77,22 @@ function FichaSeparacaoPage() {
     enabled: !!reqQ.data && !!itensQ.data,
   });
 
+  // Endereço do WMS de cada lote no almox fornecedor (código × lote × almox); sem o lote, onde o código costuma ficar.
+  const wmsQ = useQuery({
+    queryKey: ["ficha-wms", id, reqQ.data?.origem_fornecedora, itensQ.data?.length ?? 0],
+    queryFn: async () => {
+      const skus = [...new Set((itensQ.data ?? []).map((i) => i.id_produto))];
+      const { data } = await (supabase as any).rpc("wms_posicoes", { p_almox: reqQ.data!.origem_fornecedora, p_codigos: skus });
+      const porLote = new Map<string, string>(); const porSku = new Map<string, string>();
+      for (const p of (data ?? []) as { codigo_produto: string; lote: string; endereco: string }[]) {
+        if (!porLote.has(`${p.codigo_produto}|${p.lote}`)) porLote.set(`${p.codigo_produto}|${p.lote}`, p.endereco);
+        if (!porSku.has(p.codigo_produto)) porSku.set(p.codigo_produto, p.endereco);
+      }
+      return { porLote, porSku };
+    },
+    enabled: !!reqQ.data && !!itensQ.data,
+  });
+  const endDe = (sku: string, lote: string) => wmsQ.data?.porLote.get(`${sku}|${lote}`) ?? wmsQ.data?.porSku.get(sku) ?? "—";
 
   const solicQ = useQuery({
     queryKey: ["ficha-solic", reqQ.data?.solicitante],
@@ -89,11 +105,11 @@ function FichaSeparacaoPage() {
   });
 
   useEffect(() => {
-    if (reqQ.data && itensQ.data && lotesQ.data !== undefined) {
+    if (reqQ.data && itensQ.data && lotesQ.data !== undefined && !wmsQ.isLoading) {
       const t = setTimeout(() => window.print(), 400);
       return () => clearTimeout(t);
     }
-  }, [reqQ.data, itensQ.data, lotesQ.data]);
+  }, [reqQ.data, itensQ.data, lotesQ.data, wmsQ.isLoading]);
 
   if (reqQ.isLoading || itensQ.isLoading) return <Loader2 className="animate-spin m-8" />;
   const r = reqQ.data;
@@ -163,6 +179,7 @@ function FichaSeparacaoPage() {
               <th className="check">☐</th>
               <th style={{ width: "14%" }}>SKU</th>
               <th>Produto</th>
+              <th style={{ width: "8%" }}>Endereço</th>
               <th style={{ width: "12%" }}>Lote (FEFO)</th>
               <th style={{ width: "9%" }}>Validade</th>
               <th style={{ width: "8%" }} className="num">Qtd</th>
@@ -193,6 +210,7 @@ function FichaSeparacaoPage() {
                   <td className="check">☐</td>
                   <td style={{ fontFamily: "monospace", fontSize: "10pt" }}>{idx === 0 ? i.id_produto : ""}</td>
                   <td>{idx === 0 ? i.descricao : ""}</td>
+                  <td style={{ fontFamily: "monospace", fontSize: "10pt", fontWeight: 600 }}>{ln.lote === "SEM LOTE" || ln.lote === "—" ? "" : endDe(i.id_produto, ln.lote)}</td>
                   <td style={{ fontFamily: "monospace", fontSize: "10pt" }}>{ln.lote}</td>
                   <td>{ln.validade ? new Date(ln.validade).toLocaleDateString("pt-BR") : "—"}</td>
                   <td className="num">{formatNum(ln.qtd)}</td>
@@ -215,7 +233,7 @@ function FichaSeparacaoPage() {
               ));
             })}
             {(itensQ.data ?? []).length === 0 && (
-              <tr><td colSpan={finalizada ? 10 : 9} style={{ textAlign: "center", padding: 20 }}>Nenhum item.</td></tr>
+              <tr><td colSpan={finalizada ? 11 : 10} style={{ textAlign: "center", padding: 20 }}>Nenhum item.</td></tr>
             )}
           </tbody>
         </table>
