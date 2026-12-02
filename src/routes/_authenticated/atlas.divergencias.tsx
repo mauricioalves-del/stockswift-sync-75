@@ -1,8 +1,8 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, CheckCircle2, Clock, FileSpreadsheet, ListChecks, Loader2, RefreshCw, Search, Sparkles } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, FileSpreadsheet, Layers, ListChecks, Loader2, RefreshCw, Search, Sparkles } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useRole } from "@/hooks/useRole";
 import { Button } from "@/components/ui/button";
@@ -343,6 +343,7 @@ function Detalhe({ id, pode, hipoteses, nomeHip, desc, onClose, onMudou }: { id:
                 <div className="flex flex-wrap items-end gap-2">
                   <Textarea rows={1} className="min-h-8 flex-1 text-xs" placeholder="Observação ao deixar em investigação (opcional)" value={obs} onChange={(e) => setObs(e.target.value)} />
                   <Button size="sm" variant="outline" disabled={!!ocupado} onClick={marcarInvestigacao}>{ocupado === "inv" && <Loader2 className="size-4 animate-spin" />}Em investigação</Button>
+                  <Button size="sm" variant="outline" className="gap-1" asChild><Link to="/atlas/conferencia-lotes" search={{ div: id }}><Layers className="size-4" />Conferir lotes</Link></Button>
                   <Button size="sm" variant="outline" className="gap-1" disabled={!!ocupado || baseQ.isLoading} onClick={reinvestigar}>{ocupado === "re" ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}Reinvestigar</Button>
                   <Button size="sm" className="gap-1" disabled={!!ocupado} onClick={confirmar}>{ocupado === "ok" ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}Confirmar e resolver</Button>
                 </div>
