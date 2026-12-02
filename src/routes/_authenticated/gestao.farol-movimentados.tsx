@@ -1,9 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, ClipboardCheck, Download, FileSpreadsheet, ListChecks, Loader2, Mail, Upload } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, ClipboardCheck, Download, FileSpreadsheet, ListChecks, Loader2, Mail, MapPin, Upload } from "lucide-react";
 import * as XLSX from "xlsx";
-import { LISTAS, montarLista, nomeArquivo, planilha, type MovErp, type Saldo } from "../../../supabase/functions/lista-movimentados/logica";
+import { LISTAS, enderecosPorSku, montarLista, nomeArquivo, planilha, type MovErp, type Saldo } from "../../../supabase/functions/lista-movimentados/logica";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAll } from "@/lib/fetch-all";
@@ -244,6 +244,23 @@ function ConferenciaDialog({ almox, dia, itens, conf, conc, situacao, hoje, onCl
     queryFn: async () => saldoECustoPorSku(await fetchAll<any>((f, t) => sb.from("estoque_sistemico")
       .select("id_produto, quantidade, custo_contabil, custo_unitario").eq("origem", ORIGEM_SALDO[almox]).order("id").range(f, t))),
   });
+  // Endereços do WMS de cada SKU no almoxarifado (código × lote × almox), para localizar o item na contagem.
+  const wmsQ = useQuery({
+    queryKey: ["farol-movimentados", "wms", almox],
+    queryFn: async () => {
+      const { data } = await sb.rpc("wms_posicoes", { p_almox: ORIGEM_SALDO[almox], p_codigos: null });
+      const m = new Map<string, { ends: string[]; det: string }>();
+      for (const p of (data ?? []) as { codigo_produto: string; lote: string; endereco: string; quantidade: number }[]) {
+        const k = chaveSku(p.codigo_produto); const o = m.get(k) ?? { ends: [], det: "" };
+        if (!o.ends.includes(p.endereco)) o.ends.push(p.endereco);
+        o.det += `${o.det ? "\n" : ""}${p.endereco} · lote ${p.lote || "(sem lote)"} · ${Number(p.quantidade).toLocaleString("pt-BR")}`;
+        m.set(k, o);
+      }
+      return m;
+    },
+    staleTime: 120_000,
+  });
+  const enderecoWms = (sku: string) => { const w = wmsQ.data?.get(chaveSku(sku)); return w ? <span className="mt-0.5 inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900 dark:bg-amber-950/40 dark:text-amber-200" title={w.det}><MapPin className="size-3" />{w.ends.join(" · ")}</span> : null; };
   // Itens já conciliados por outra fonte (importação do Atlas) aparecem travados; o restante é conferido aqui.
   const base: LinhaConf[] = itens.map((i) => {
     const c = conc?.get(chaveSku(i.sku)); const a = anterior.get(chaveSku(i.sku));
@@ -333,7 +350,7 @@ function ConferenciaDialog({ almox, dia, itens, conf, conc, situacao, hoje, onCl
               </TableRow></TableHeader>
               <TableBody className="[&_td]:border-b">{calc.map((c) => <TableRow key={c.l.sku} className={c.l.ja_conciliado ? "bg-muted/40" : ""}>
                 <TableCell className="font-mono text-xs">{c.l.sku}</TableCell>
-                <TableCell className="text-xs">{c.l.descricao}{c.l.lotes?.length ? <span className="block text-[10px] text-muted-foreground">Lotes: {c.l.lotes.join(", ")}</span> : null}</TableCell>
+                <TableCell className="text-xs">{c.l.descricao}{c.l.lotes?.length ? <span className="block text-[10px] text-muted-foreground">Lotes: {c.l.lotes.join(", ")}</span> : null}{enderecoWms(c.l.sku)}</TableCell>
                 <TableCell className="text-right text-xs tabular-nums">{c.l.qtd.toLocaleString("pt-BR")}</TableCell>
                 <TableCell className="text-right text-xs tabular-nums">{cSistema(c)}</TableCell>
                 <TableCell className="text-right">{cContagem(c)}</TableCell>
@@ -355,7 +372,7 @@ function ConferenciaDialog({ almox, dia, itens, conf, conc, situacao, hoje, onCl
             {calc.map((c) => <div key={c.l.sku} className={`rounded border p-2 text-xs ${c.l.ja_conciliado ? "bg-muted/40" : "bg-card"}`}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0"><span className="font-mono text-[11px] text-muted-foreground">{c.l.sku}</span><p className="font-medium">{c.l.descricao}</p>
-                  {c.l.lotes?.length ? <p className="break-all text-[10px] text-muted-foreground">Lotes: {c.l.lotes.join(", ")}</p> : null}</div>
+                  {c.l.lotes?.length ? <p className="break-all text-[10px] text-muted-foreground">Lotes: {c.l.lotes.join(", ")}</p> : null}{enderecoWms(c.l.sku)}</div>
                 {cStatus(c)}
               </div>
               <div className="mt-2 grid grid-cols-3 items-center gap-2">
@@ -464,7 +481,8 @@ function ListaMovimentadosDialog({ hoje, onClose }: { hoje: string; onClose: () 
     const mapa = new Map<string, string>(grupos.map((g) => [String(g.codigo_produto).replace(/^0+/, ""), g.grupo]));
     const res: { almox: string; linhas: number }[] = [];
     for (const l of LISTAS) {
-      const linhas = montarLista(l.id, dia, movs, sal, mapa);
+      const { data: pos } = await sb.rpc("wms_posicoes", { p_almox: l.saldo, p_codigos: null });
+      const linhas = montarLista(l.id, dia, movs, sal, mapa, enderecosPorSku((pos ?? []) as { codigo_produto: string; endereco: string }[]));
       res.push({ almox: l.arquivo, linhas: linhas.length });
       if (!linhas.length) continue;
       const p = planilha(linhas);
@@ -477,7 +495,7 @@ function ListaMovimentadosDialog({ hoje, onClose }: { hoje: string; onClose: () 
         else ws[ref] = (typeof v === "number" ? { t: "n", v } : { t: "s", v: String(v) }) as any;
       }));
       ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: p.linhas.length, c: p.cabecalho.length - 1 } });
-      ws["!cols"] = [{ wch: 20 }, { wch: 11 }, { wch: 13 }, { wch: 42 }, { wch: 6 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 24 }, { wch: 10 }, { hidden: true }];
+      ws["!cols"] = [{ wch: 20 }, { wch: 11 }, { wch: 13 }, { wch: 42 }, { wch: 6 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 24 }, { wch: 10 }, { hidden: true }, { wch: 16 }];
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Movimentados");
       XLSX.writeFile(wb, nomeArquivo(l.id, dia));
     }
