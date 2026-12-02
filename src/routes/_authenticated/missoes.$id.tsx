@@ -13,7 +13,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { toast } from "sonner";
 import {
   ArrowLeft, ScanLine, Check, Loader2, Warehouse, AlertTriangle,
-  PlayCircle, CheckCircle2, Plus, Trash2, CalendarIcon, FileDown, PackageMinus,
+  PlayCircle, CheckCircle2, Plus, Trash2, CalendarIcon, FileDown, PackageMinus, MapPin,
 } from "lucide-react";
 import { BaixaConsumoDialog } from "@/components/missoes/BaixaConsumoDialog";
 import { sounds } from "@/lib/audio";
@@ -702,6 +702,25 @@ const LinhaItem = memo(function LinhaItem({
   transito?: TransitoMissao;
   transitoEstado?: string;
 }) {
+  // Endereço do WMS do código no almox da missão (código × lote × almox) para localizar o item na contagem.
+  const wmsQ = useQuery({
+    queryKey: ["missao-wms", missao.origem],
+    queryFn: async () => {
+      const { data } = await (supabase as any).rpc("wms_posicoes", { p_almox: missao.origem, p_codigos: null });
+      const m = new Map<string, { ends: string[]; det: string[] }>();
+      for (const p of (data ?? []) as { codigo_produto: string; lote: string; endereco: string; quantidade: number }[]) {
+        const o = m.get(p.codigo_produto) ?? { ends: [], det: [] };
+        if (!o.ends.includes(p.endereco)) o.ends.push(p.endereco);
+        o.det.push(`${p.endereco} · lote ${p.lote || "(sem lote)"} · ${formatNum(Number(p.quantidade))}`);
+        m.set(p.codigo_produto, o);
+      }
+      return m;
+    },
+    enabled: !!missao.origem,
+    staleTime: 300_000,
+  });
+  const wms = wmsQ.data?.get(item.codigo_produto);
+  const enderecoWms = wms ? <span className="mt-0.5 inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900 dark:bg-amber-950/40 dark:text-amber-200" title={wms.det.join("\n")}><MapPin className="size-3" />{wms.ends.join(" · ")}</span> : null;
   // Semente inicial: se já tiver linhas salvas → usa; senão, cria uma linha vazia com sugestão FEFO
   // (primeiro lote com saldo > 0, ou o primeiro da lista, ou "não relacionado" se não houver lote algum).
   const buildSeed = (): LinhaLote[] => {
@@ -1247,6 +1266,7 @@ const LinhaItem = memo(function LinhaItem({
               </span>
             </div>
             <div className="text-sm font-medium leading-snug mt-0.5">{item.descricao}</div>
+            {enderecoWms}
             <div className="mt-1 text-[11px] text-muted-foreground">
               Estoque em trânsito: <TransitoInfo transito={transito} estado={transitoEstado} />
             </div>
@@ -1419,7 +1439,7 @@ const LinhaItem = memo(function LinhaItem({
           </span>
         </div>
       </TableCell>
-      <TableCell className="max-w-xs truncate align-top">{item.descricao}</TableCell>
+      <TableCell className="max-w-xs align-top"><div className="truncate">{item.descricao}</div>{enderecoWms}</TableCell>
       <TableCell className="text-right tabular-nums align-top"><TransitoInfo transito={transito} estado={transitoEstado} /></TableCell>
       <TableCell className="text-right tabular-nums align-top"><BaixasAbertasInfo b={baixasAbertas} /></TableCell>
       {isAdmin && (
