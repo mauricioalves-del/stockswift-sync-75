@@ -297,7 +297,7 @@ function Detalhe({ id, pode, hipoteses, nomeHip, desc, onClose, onMudou }: { id:
             <AnaliseDivergencia d={{ id: d.id, sku: d.sku, almoxarifado: d.almoxarifado, data_deteccao: String(d.data_deteccao ?? "").slice(0, 10), divergencia_qtd: Number(d.divergencia_qtd) || 0, categoria_produto: d.categoria_produto, lote: d.lote ?? null }}
               motor={dist} nomeHip={nomeHip} descricao={desc?.get(d.sku) ?? null} onUsar={pode && d.status !== "Resolvida" ? (h) => { setConf((c) => ({ ...c, hip: h })); toast.success(`Causa "${nomeHip(h)}" selecionada para a confirmação.`); } : undefined}
               onValidarLotes={d.status !== "Resolvida" && !lotesAberto ? () => setLotesAberto(true) : undefined} />
-            {lotesAberto && <ValidacaoLotes sku={d.sku} almoxarifado={d.almoxarifado} descricao={desc?.get(d.sku) ?? null} gestao={gestaoLotes} podeContar={podeContarLotes} onFechar={() => setLotesAberto(false)} onResolvida={() => { setLotesAberto(false); onMudou(); onClose(); }} />}
+            {lotesAberto && <ValidacaoLotes sku={d.sku} almoxarifado={d.almoxarifado} origemDiv={d.origem ?? null} descricao={desc?.get(d.sku) ?? null} gestao={gestaoLotes} podeContar={podeContarLotes} onFechar={() => setLotesAberto(false)} onResolvida={() => { setLotesAberto(false); onMudou(); onClose(); }} />}
             {aviso && <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200"><Clock className="mt-0.5 size-4 shrink-0" />{aviso}</div>}
 
             <div className="grid gap-4 md:grid-cols-2">
