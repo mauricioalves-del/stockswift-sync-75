@@ -43,17 +43,19 @@ function baixarPlanilha(conf: Conf, itens: Item[], nome: string) {
   XLSX.writeFile(wb, nome);
 }
 
-export function ValidacaoLotes({ sku, almoxarifado, descricao, gestao, podeContar, onFechar, onResolvida }: {
-  sku: string; almoxarifado: string; descricao?: string | null; gestao: boolean; podeContar: boolean; onFechar: () => void; onResolvida: () => void;
+export function ValidacaoLotes({ sku, almoxarifado, origemDiv, descricao, gestao, podeContar, onFechar, onResolvida }: {
+  sku: string; almoxarifado: string; origemDiv?: string | null; descricao?: string | null; gestao: boolean; podeContar: boolean; onFechar: () => void; onResolvida: () => void;
 }) {
+  // Só divergências do mesmo controle da selecionada: contagem cíclica não resolve as do fechamento de inventário (e vice-versa).
+  const doFechamento = origemDiv === "fechamento_inventario";
   const qc = useQueryClient();
   const origem = origemDoAlmox(almoxarifado);
-  const chaveQ = ["validacao-lotes", sku, almoxarifado];
+  const chaveQ = ["validacao-lotes", sku, almoxarifado, doFechamento];
   const q = useQuery({
     queryKey: chaveQ,
     queryFn: async () => {
       const [divs, confs, ends] = await Promise.all([
-        sb.from("atlas_divergencias").select("id, sku, almoxarifado, categoria_produto, data_deteccao, saldo_sistema, divergencia_qtd, valor_estimado, status, observacao_origem, hipotese_regras, hipotese_confirmada, origem").eq("sku", sku).eq("almoxarifado", almoxarifado).neq("status", "Resolvida").order("id"),
+        sb.from("atlas_divergencias").select("id, sku, almoxarifado, categoria_produto, data_deteccao, saldo_sistema, divergencia_qtd, valor_estimado, status, observacao_origem, hipotese_regras, hipotese_confirmada, origem").eq("sku", sku).eq("almoxarifado", almoxarifado).neq("status", "Resolvida").or(doFechamento ? "origem.eq.fechamento_inventario" : "origem.is.null,origem.neq.fechamento_inventario").order("id"),
         sb.from("atlas_conf_lotes").select("*").eq("sku", sku).eq("almoxarifado", almoxarifado).neq("status", "cancelada").order("id", { ascending: false }).limit(20),
         sb.from("wms_enderecos").select("codigo").eq("almoxarifado", origem).eq("ativo", true).order("codigo"),
       ]);
