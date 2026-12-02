@@ -680,6 +680,13 @@
       "when": 1795230000000,
       "tag": "0096_wms_enderecamento",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1795320000000,
+      "tag": "0097_atlas_conferencia_lotes",
+      "breakpoints": true
     }
   ]
 }
