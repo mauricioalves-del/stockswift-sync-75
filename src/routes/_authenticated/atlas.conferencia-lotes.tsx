@@ -72,7 +72,7 @@ function ConferenciaLotes() {
     queryKey: ["conf-lotes", f.fechamento],
     queryFn: async () => {
       const [divs, confs, prod] = await Promise.all([
-        lerTudo("atlas_divergencias", "id, sku, almoxarifado, categoria_produto, data_deteccao, saldo_sistema, saldo_fisico, divergencia_qtd, valor_estimado, status, observacao_origem, hipotese_regras, hipotese_confirmada, origem, lote", (x) => { let y = x.neq("status", "Resolvida"); if (!f.fechamento) y = y.or("origem.is.null,origem.neq.fechamento_inventario"); return y.order("id"); }),
+        lerTudo("atlas_divergencias", "id, sku, almoxarifado, categoria_produto, data_deteccao, saldo_sistema, saldo_fisico, divergencia_qtd, valor_estimado, status, observacao_origem, hipotese_regras, hipotese_confirmada, origem", (x) => { let y = x.neq("status", "Resolvida"); if (!f.fechamento) y = y.or("origem.is.null,origem.neq.fechamento_inventario"); return y.order("id"); }),
         lerTudo("atlas_conf_lotes", "*", (x) => x.neq("status", "cancelada").order("id", { ascending: false })),
         lerTudo("atlas_produtos", "sku, descricao", (x) => x.order("sku")),
       ]);
@@ -118,7 +118,6 @@ function ConferenciaLotes() {
       const est = await lerTudo("estoque_sistemico", "lote, quantidade, data_validade, descricao", (x) => x.eq("id_produto", g.sku).eq("origem", origem).neq("quantidade", 0).order("id"));
       const lotes = new Map<string, { lote: string; validade: string | null; qtd: number }>();
       for (const e of est) { const k = String(e.lote ?? "").trim(); const l = lotes.get(k) ?? { lote: k, validade: e.data_validade ?? null, qtd: 0 }; l.qtd = r3(l.qtd + (Number(e.quantidade) || 0)); if (e.data_validade && (!l.validade || e.data_validade < l.validade)) l.validade = e.data_validade; lotes.set(k, l); }
-      for (const d of g.divs) { const k = String(d.lote ?? "").trim(); if (k && !lotes.has(k)) lotes.set(k, { lote: k, validade: null, qtd: 0 }); }
       const { data: c, error } = await sb.from("atlas_conf_lotes").insert({ sku: g.sku, descricao: g.desc || est[0]?.descricao || null, almoxarifado: g.almox, origem_estoque: origem, divergencia_ids: g.divs.map((d) => d.id), divergencia_qtd: g.div, criado_por_nome: await usuarioAtual() }).select("*").single();
       if (error) throw error;
       if (lotes.size) { const { error: e2 } = await sb.from("atlas_conf_lotes_itens").insert([...lotes.values()].map((l) => ({ conferencia_id: c.id, lote: l.lote, validade: l.validade ? String(l.validade).slice(0, 10) : null, qtd_sistema: l.qtd }))); if (e2) throw e2; }
@@ -159,7 +158,7 @@ function ConferenciaLotes() {
             <tbody>
               {q.isLoading && <tr><td colSpan={8} className="p-6 text-center text-muted-foreground"><Loader2 className="mx-auto size-5 animate-spin" /></td></tr>}
               {q.error && <tr><td colSpan={8} className="p-4 text-center text-destructive">Falha ao carregar: {(q.error as Error).message}</td></tr>}
-              {!q.isLoading && !filtrados.length && <tr><td colSpan={8} className="p-6 text-center text-muted-foreground">Nenhuma divergência aberta para conferir.</td></tr>}
+              {!q.isLoading && !q.error && !filtrados.length && <tr><td colSpan={8} className="p-6 text-center text-muted-foreground">Nenhuma divergência aberta para conferir.</td></tr>}
               {filtrados.map((g) => (
                 <tr key={g.k} className={`border-t ${sel === g.k ? "bg-amber-50 dark:bg-amber-950/20" : ""}`}>
                   <td className="p-2 font-mono text-xs">{g.sku}</td>
