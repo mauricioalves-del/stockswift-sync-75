@@ -53,7 +53,6 @@ import { Route as AuthenticatedAbastecimentoReposicaoRouteImport } from './route
 import { Route as AuthenticatedAbastecimentoValidacaoRouteImport } from './routes/_authenticated/abastecimento.validacao'
 import { Route as AuthenticatedAtlasAcuraciaPonderadaRouteImport } from './routes/_authenticated/atlas.acuracia-ponderada'
 import { Route as AuthenticatedAtlasCadastrosRouteImport } from './routes/_authenticated/atlas.cadastros'
-import { Route as AuthenticatedAtlasConferenciaLotesRouteImport } from './routes/_authenticated/atlas.conferencia-lotes'
 import { Route as AuthenticatedAtlasDivergenciasRouteImport } from './routes/_authenticated/atlas.divergencias'
 import { Route as AuthenticatedAtlasFechamentoInventarioRouteImport } from './routes/_authenticated/atlas.fechamento-inventario'
 import { Route as AuthenticatedAtlasImportarRouteImport } from './routes/_authenticated/atlas.importar'
@@ -374,12 +373,6 @@ const AuthenticatedAtlasCadastrosRoute =
   AuthenticatedAtlasCadastrosRouteImport.update({
     id: '/atlas/cadastros',
     path: '/atlas/cadastros',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const AuthenticatedAtlasConferenciaLotesRoute =
-  AuthenticatedAtlasConferenciaLotesRouteImport.update({
-    id: '/atlas/conferencia-lotes',
-    path: '/atlas/conferencia-lotes',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedAtlasDivergenciasRoute =
@@ -887,7 +880,6 @@ export interface FileRoutesByFullPath {
   '/abastecimento/validacao': typeof AuthenticatedAbastecimentoValidacaoRoute
   '/atlas/acuracia-ponderada': typeof AuthenticatedAtlasAcuraciaPonderadaRoute
   '/atlas/cadastros': typeof AuthenticatedAtlasCadastrosRoute
-  '/atlas/conferencia-lotes': typeof AuthenticatedAtlasConferenciaLotesRoute
   '/atlas/divergencias': typeof AuthenticatedAtlasDivergenciasRoute
   '/atlas/fechamento-inventario': typeof AuthenticatedAtlasFechamentoInventarioRoute
   '/atlas/importar': typeof AuthenticatedAtlasImportarRoute
@@ -1010,7 +1002,6 @@ export interface FileRoutesByTo {
   '/abastecimento/validacao': typeof AuthenticatedAbastecimentoValidacaoRoute
   '/atlas/acuracia-ponderada': typeof AuthenticatedAtlasAcuraciaPonderadaRoute
   '/atlas/cadastros': typeof AuthenticatedAtlasCadastrosRoute
-  '/atlas/conferencia-lotes': typeof AuthenticatedAtlasConferenciaLotesRoute
   '/atlas/divergencias': typeof AuthenticatedAtlasDivergenciasRoute
   '/atlas/fechamento-inventario': typeof AuthenticatedAtlasFechamentoInventarioRoute
   '/atlas/importar': typeof AuthenticatedAtlasImportarRoute
@@ -1135,7 +1126,6 @@ export interface FileRoutesById {
   '/_authenticated/abastecimento/validacao': typeof AuthenticatedAbastecimentoValidacaoRoute
   '/_authenticated/atlas/acuracia-ponderada': typeof AuthenticatedAtlasAcuraciaPonderadaRoute
   '/_authenticated/atlas/cadastros': typeof AuthenticatedAtlasCadastrosRoute
-  '/_authenticated/atlas/conferencia-lotes': typeof AuthenticatedAtlasConferenciaLotesRoute
   '/_authenticated/atlas/divergencias': typeof AuthenticatedAtlasDivergenciasRoute
   '/_authenticated/atlas/fechamento-inventario': typeof AuthenticatedAtlasFechamentoInventarioRoute
   '/_authenticated/atlas/importar': typeof AuthenticatedAtlasImportarRoute
@@ -1260,7 +1250,6 @@ export interface FileRouteTypes {
     | '/abastecimento/validacao'
     | '/atlas/acuracia-ponderada'
     | '/atlas/cadastros'
-    | '/atlas/conferencia-lotes'
     | '/atlas/divergencias'
     | '/atlas/fechamento-inventario'
     | '/atlas/importar'
@@ -1383,7 +1372,6 @@ export interface FileRouteTypes {
     | '/abastecimento/validacao'
     | '/atlas/acuracia-ponderada'
     | '/atlas/cadastros'
-    | '/atlas/conferencia-lotes'
     | '/atlas/divergencias'
     | '/atlas/fechamento-inventario'
     | '/atlas/importar'
@@ -1507,7 +1495,6 @@ export interface FileRouteTypes {
     | '/_authenticated/abastecimento/validacao'
     | '/_authenticated/atlas/acuracia-ponderada'
     | '/_authenticated/atlas/cadastros'
-    | '/_authenticated/atlas/conferencia-lotes'
     | '/_authenticated/atlas/divergencias'
     | '/_authenticated/atlas/fechamento-inventario'
     | '/_authenticated/atlas/importar'
@@ -1912,13 +1899,6 @@ declare module '@tanstack/react-router' {
       path: '/atlas/cadastros'
       fullPath: '/atlas/cadastros'
       preLoaderRoute: typeof AuthenticatedAtlasCadastrosRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/atlas/conferencia-lotes': {
-      id: '/_authenticated/atlas/conferencia-lotes'
-      path: '/atlas/conferencia-lotes'
-      fullPath: '/atlas/conferencia-lotes'
-      preLoaderRoute: typeof AuthenticatedAtlasConferenciaLotesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/atlas/divergencias': {
@@ -2519,7 +2499,6 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAbastecimentoValidacaoRoute: typeof AuthenticatedAbastecimentoValidacaoRoute
   AuthenticatedAtlasAcuraciaPonderadaRoute: typeof AuthenticatedAtlasAcuraciaPonderadaRoute
   AuthenticatedAtlasCadastrosRoute: typeof AuthenticatedAtlasCadastrosRoute
-  AuthenticatedAtlasConferenciaLotesRoute: typeof AuthenticatedAtlasConferenciaLotesRoute
   AuthenticatedAtlasDivergenciasRoute: typeof AuthenticatedAtlasDivergenciasRoute
   AuthenticatedAtlasFechamentoInventarioRoute: typeof AuthenticatedAtlasFechamentoInventarioRoute
   AuthenticatedAtlasImportarRoute: typeof AuthenticatedAtlasImportarRoute
@@ -2646,8 +2625,6 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAtlasAcuraciaPonderadaRoute:
     AuthenticatedAtlasAcuraciaPonderadaRoute,
   AuthenticatedAtlasCadastrosRoute: AuthenticatedAtlasCadastrosRoute,
-  AuthenticatedAtlasConferenciaLotesRoute:
-    AuthenticatedAtlasConferenciaLotesRoute,
   AuthenticatedAtlasDivergenciasRoute: AuthenticatedAtlasDivergenciasRoute,
   AuthenticatedAtlasFechamentoInventarioRoute:
     AuthenticatedAtlasFechamentoInventarioRoute,
