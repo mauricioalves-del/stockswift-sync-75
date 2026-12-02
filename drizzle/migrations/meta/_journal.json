@@ -687,6 +687,13 @@
       "when": 1795320000000,
       "tag": "0097_atlas_conferencia_lotes",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1795410000000,
+      "tag": "0098_wms_operacoes_contagem",
+      "breakpoints": true
     }
   ]
 }
