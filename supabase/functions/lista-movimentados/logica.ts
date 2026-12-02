@@ -25,7 +25,7 @@ export const LISTAS: { id: AlmoxLista; arquivo: string; saldo: string }[] = [
 
 export type MovErp = { data: string; desc_almox: string; id_produto: string; descricao: string | null; doc: string | null; desc_movimento: string | null; qtd: number };
 export type Saldo = { id_produto: string; almox: string; quantidade: number; unidade: string | null; custo: number | null };
-export type LinhaLista = { grupo: string; data: string; sku: string; descricao: string; unid: string; sistema: number; entrada: number; saidas: number | null; custo: number | null };
+export type LinhaLista = { grupo: string; data: string; sku: string; descricao: string; unid: string; sistema: number; entrada: number; saidas: number | null; custo: number | null; endereco: string };
 
 const norm = (s: string | null | undefined) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
 export const chave = (s: string) => String(s ?? "").trim().replace(/^0+/, "");
@@ -80,8 +80,15 @@ export function classificar(linhas: MovErp[], dia: string): Mov[] {
   return out;
 }
 
-/** Monta a lista de contagem de um almox para o dia. */
-export function montarLista(almox: AlmoxLista, dia: string, linhas: MovErp[], saldos: Saldo[], grupos: Map<string, string>): LinhaLista[] {
+/** Endereços do WMS por SKU (chave sem zeros à esquerda) a partir das posições código × lote × almox. */
+export function enderecosPorSku(posicoes: { codigo_produto: string; endereco: string }[]): Map<string, string> {
+  const m = new Map<string, string[]>();
+  for (const p of posicoes) { const k = chave(p.codigo_produto); const a = m.get(k) ?? []; if (!a.includes(p.endereco)) a.push(p.endereco); m.set(k, a); }
+  return new Map([...m].map(([k, a]) => [k, a.join(" · ")]));
+}
+
+/** Monta a lista de contagem de um almox para o dia (com o endereço do WMS para localizar o item). */
+export function montarLista(almox: AlmoxLista, dia: string, linhas: MovErp[], saldos: Saldo[], grupos: Map<string, string>, enderecos?: Map<string, string>): LinhaLista[] {
   const cfg = LISTAS.find((l) => l.id === almox)!;
   const movs = classificar(linhas, dia).filter((m) => m.almox === almox);
   const saldo = new Map<string, { q: number; un: string | null; custo: number | null }>();
@@ -95,7 +102,7 @@ export function montarLista(almox: AlmoxLista, dia: string, linhas: MovErp[], sa
     const k = chave(m.sku);
     const l = porSku.get(k) ?? (() => {
       const s = saldo.get(k);
-      return { grupo: grupos.get(k) ?? "", data: dia, sku: m.sku, descricao: m.descricao, unid: s?.un || "PC", sistema: s?.q ?? 0, entrada: 0, saidas: null, custo: s?.custo ?? null };
+      return { grupo: grupos.get(k) ?? "", data: dia, sku: m.sku, descricao: m.descricao, unid: s?.un || "PC", sistema: s?.q ?? 0, entrada: 0, saidas: null, custo: s?.custo ?? null, endereco: enderecos?.get(k) ?? "" };
     })();
     if (m.tipo === "E") l.entrada += m.qtd; else l.saidas = (l.saidas ?? 0) + m.qtd;
     porSku.set(k, l);
@@ -109,15 +116,15 @@ const arred = (n: number) => Math.round(n * 10000) / 10000;
 /** Nome do arquivo, como hoje: "Movimentação - Geral 05.11.xlsx". */
 export const nomeArquivo = (almox: AlmoxLista, dia: string) => `Movimentação - ${LISTAS.find((l) => l.id === almox)!.arquivo} ${dia.slice(8, 10)}.${dia.slice(5, 7)}.xlsx`;
 
-/** Linhas da aba "Movimentados" no layout das planilhas (Teste e Dif como fórmulas; custo em coluna oculta). */
+/** Linhas da aba "Movimentados" no layout das planilhas (Teste e Dif como fórmulas; custo em coluna oculta; endereço do WMS ao final). */
 export function planilha(linhas: LinhaLista[]): { cabecalho: string[]; linhas: (string | number | null | { f: string })[][] } {
-  const cabecalho = ["Grupo", "Data", "Id_Produto", "descricao", "Unid.", "Sistema", "Entrada", "Saídas", "Contagem", "Teste", "Dif", "Obs", "Prejuízo", "Custo"];
+  const cabecalho = ["Grupo", "Data", "Id_Produto", "descricao", "Unid.", "Sistema", "Entrada", "Saídas", "Contagem", "Teste", "Dif", "Obs", "Prejuízo", "Custo", "Endereço WMS"];
   return {
     cabecalho,
     linhas: linhas.map((l, i) => {
       const r = i + 2;
       return [l.grupo, l.data, l.sku, l.descricao, l.unid, l.sistema, l.entrada, l.saidas, null,
-        { f: `IF(I${r}="","",I${r}=F${r})` }, { f: `IFERROR(IF(I${r}="","",(F${r}-I${r})*N${r}),0)` }, null, null, l.custo ?? 0];
+        { f: `IF(I${r}="","",I${r}=F${r})` }, { f: `IFERROR(IF(I${r}="","",(F${r}-I${r})*N${r}),0)` }, null, null, l.custo ?? 0, l.endereco || null];
     }),
   };
 }
