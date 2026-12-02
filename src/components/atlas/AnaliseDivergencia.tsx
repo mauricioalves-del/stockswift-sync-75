@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Link } from "@tanstack/react-router";
-import { Brain, Loader2, PackageSearch, Truck, ClipboardList, Factory, Receipt, History, Boxes, ExternalLink } from "lucide-react";
+import { Brain, Layers, Loader2, PackageSearch, Truck, ClipboardList, Factory, Receipt, History, Boxes, ExternalLink } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { supabase } from "@/integrations/supabase/client";
 import { analisarIA, coletarSinais, type DivAnalise, type LinkSinal, type Sinal } from "@/lib/atlas-analise";
@@ -32,7 +32,7 @@ function LinkEvidencia({ l }: { l: LinkSinal }) {
   }
 }
 
-export function AnaliseDivergencia({ d, motor, nomeHip, descricao, onUsar }: { d: DivAnalise; motor: { hipotese: string; confianca: number }[]; nomeHip: (c?: string | null) => string; descricao: string | null; onUsar?: (hipotese: string) => void }) {
+export function AnaliseDivergencia({ d, motor, nomeHip, descricao, onUsar, onValidarLotes }: { d: DivAnalise; motor: { hipotese: string; confianca: number }[]; nomeHip: (c?: string | null) => string; descricao: string | null; onUsar?: (hipotese: string) => void; onValidarLotes?: () => void }) {
   const [aba, setAba] = useState<"ia" | "sinais" | "graficos">("ia");
   const sinaisQ = useQuery({ queryKey: ["atlas-analise-sinais", d.id], queryFn: () => coletarSinais(d, descricao), staleTime: 60_000 });
   // Baixas vinculadas: quando faturada (NF de baixa) ou executada, a divergência é resolvida automaticamente
@@ -105,7 +105,8 @@ export function AnaliseDivergencia({ d, motor, nomeHip, descricao, onUsar }: { d
             <div className="mt-1 text-xl font-bold text-violet-700 dark:text-violet-300">{nomeHip(top.hipotese)}</div>
             <div className="text-3xl font-bold tabular-nums">{Math.round(top.prob * 100)}%</div>
             <div className="mt-1 text-xs text-muted-foreground">Confiabilidade <b className={ia.confiabilidade === "alta" ? "text-emerald-700" : ia.confiabilidade === "media" ? "text-amber-700" : "text-red-600"}>{ia.confiabilidade}</b> · {ia.sinaisFortes} sinal(is) com quantidade compatível · {top.historico} caso(s) iguais no histórico do SKU</div>
-            {onUsar && <button type="button" onClick={() => onUsar(top.hipotese)} className="mt-2 rounded-md bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700">Usar esta causa na confirmação</button>}
+            <div className="mt-2 flex flex-wrap gap-2">{onUsar && <button type="button" onClick={() => onUsar(top.hipotese)} className="rounded-md bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700">Usar esta causa na confirmação</button>}
+              {onValidarLotes && <button type="button" onClick={onValidarLotes} className="inline-flex items-center gap-1 rounded-md border border-amber-400 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:bg-amber-950/30 dark:text-amber-200"><Layers className="size-3.5" />Validar lotes</button>}</div>
           </div>}
           {top && top.motivos.length > 0 && <ul className="mt-3 space-y-1 text-xs">{top.motivos.map((m, i) => <li key={i} className="flex gap-1.5"><span className="text-violet-600">●</span>{m}</li>)}</ul>}
         </div>
