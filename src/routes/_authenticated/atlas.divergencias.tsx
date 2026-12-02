@@ -1,8 +1,8 @@
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, CheckCircle2, Clock, FileSpreadsheet, Layers, ListChecks, Loader2, RefreshCw, Search, Sparkles } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, FileSpreadsheet, ListChecks, Loader2, RefreshCw, Search, Sparkles } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useRole } from "@/hooks/useRole";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { AnaliseDivergencia } from "@/components/atlas/AnaliseDivergencia";
+import { ValidacaoLotes } from "@/components/atlas/ConferenciaLotes";
 import { AjusteFefoMovimentadosDialog } from "@/components/atlas/AjusteFefoMovimentadosDialog";
 import { COLS_DIV, avisoBaixaPendente, carregarBase, investigarEGravar, investigarLote, logAtlas, normDiv, resolverDivergencia, type Base, type Div } from "@/lib/atlas-investigacao";
 
@@ -230,6 +231,10 @@ function Detalhe({ id, pode, hipoteses, nomeHip, desc, onClose, onMudou }: { id:
   const [conf, setConf] = useState({ hip: "", solucao: "", responsavel: "", tempo: "" });
   const [obs, setObs] = useState("");
   const [ocupado, setOcupado] = useState<string | null>(null);
+  const [lotesAberto, setLotesAberto] = useState(false);
+  const { role: papel, isConsulta } = useRole();
+  const gestaoLotes = papel === "ADMINISTRADOR" || papel === "GERENTE" || papel === "COORDENADOR_CONTROLE";
+  const podeContarLotes = !!papel && !isConsulta;
   useEffect(() => { if (d) setConf((c) => ({ ...c, hip: c.hip || d.hipotese_confirmada || d.hipotese_ia || "" })); }, [d]);
 
   async function reinvestigar() {
@@ -290,7 +295,9 @@ function Detalhe({ id, pode, hipoteses, nomeHip, desc, onClose, onMudou }: { id:
             {d.observacao_origem && <div className="rounded-md bg-muted px-3 py-2 text-xs"><span className="font-medium">Obs. da planilha:</span> {d.observacao_origem}</div>}
             {d.observacao_investigacao && <div className="rounded-md bg-sky-50 px-3 py-2 text-xs dark:bg-sky-950/30"><span className="font-medium">Em investigação:</span> {d.observacao_investigacao} <span className="text-muted-foreground">— {d.observacao_investigacao_por}, {dt(d.observacao_investigacao_em)}</span></div>}
             <AnaliseDivergencia d={{ id: d.id, sku: d.sku, almoxarifado: d.almoxarifado, data_deteccao: String(d.data_deteccao ?? "").slice(0, 10), divergencia_qtd: Number(d.divergencia_qtd) || 0, categoria_produto: d.categoria_produto, lote: d.lote ?? null }}
-              motor={dist} nomeHip={nomeHip} descricao={desc?.get(d.sku) ?? null} onUsar={pode && d.status !== "Resolvida" ? (h) => { setConf((c) => ({ ...c, hip: h })); toast.success(`Causa "${nomeHip(h)}" selecionada para a confirmação.`); } : undefined} />
+              motor={dist} nomeHip={nomeHip} descricao={desc?.get(d.sku) ?? null} onUsar={pode && d.status !== "Resolvida" ? (h) => { setConf((c) => ({ ...c, hip: h })); toast.success(`Causa "${nomeHip(h)}" selecionada para a confirmação.`); } : undefined}
+              onValidarLotes={d.status !== "Resolvida" && !lotesAberto ? () => setLotesAberto(true) : undefined} />
+            {lotesAberto && <ValidacaoLotes sku={d.sku} almoxarifado={d.almoxarifado} descricao={desc?.get(d.sku) ?? null} gestao={gestaoLotes} podeContar={podeContarLotes} onFechar={() => setLotesAberto(false)} onResolvida={() => { setLotesAberto(false); onMudou(); onClose(); }} />}
             {aviso && <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200"><Clock className="mt-0.5 size-4 shrink-0" />{aviso}</div>}
 
             <div className="grid gap-4 md:grid-cols-2">
@@ -343,7 +350,6 @@ function Detalhe({ id, pode, hipoteses, nomeHip, desc, onClose, onMudou }: { id:
                 <div className="flex flex-wrap items-end gap-2">
                   <Textarea rows={1} className="min-h-8 flex-1 text-xs" placeholder="Observação ao deixar em investigação (opcional)" value={obs} onChange={(e) => setObs(e.target.value)} />
                   <Button size="sm" variant="outline" disabled={!!ocupado} onClick={marcarInvestigacao}>{ocupado === "inv" && <Loader2 className="size-4 animate-spin" />}Em investigação</Button>
-                  <Button size="sm" variant="outline" className="gap-1" asChild><Link to="/atlas/conferencia-lotes" search={{ div: id }}><Layers className="size-4" />Conferir lotes</Link></Button>
                   <Button size="sm" variant="outline" className="gap-1" disabled={!!ocupado || baseQ.isLoading} onClick={reinvestigar}>{ocupado === "re" ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}Reinvestigar</Button>
                   <Button size="sm" className="gap-1" disabled={!!ocupado} onClick={confirmar}>{ocupado === "ok" ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}Confirmar e resolver</Button>
                 </div>
