@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Loader2, Printer, Check } from "lucide-react";
+import { Loader2, Printer, Check, MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { formatNum } from "@/lib/inventory";
 import { useNavigate } from "@tanstack/react-router";
@@ -39,11 +39,19 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 }
 
+/** Endereços do WMS dos lotes a separar (código × lote × almox), para a ficha impressa. */
+function enderecosHtml(sku: string, lotes: string[], endDe: (sku: string, lote: string) => string | null) {
+  const pares = [...new Set(lotes)].map((lt) => [lt, endDe(sku, lt)] as const).filter(([, e]) => !!e);
+  if (!pares.length) return "";
+  return `<div style="font-size:9pt;font-weight:600">📍 ${pares.map(([lt, e]) => (pares.length > 1 ? `${escapeHtml(e!)} (${escapeHtml(lt || "—")})` : escapeHtml(e!))).join(" · ")}</div>`;
+}
+
 function imprimirFichaSeparacao(
   requisicao: Req | null,
   itens: Item[],
   linhas: Record<string, LinhaState>,
   lotesMap: Record<string, Lote[]>,
+  endDe: (sku: string, lote: string) => string | null = () => null,
 ) {
   if (!requisicao) return;
   const rows: string[] = [];
@@ -57,7 +65,8 @@ function imprimirFichaSeparacao(
     const loteHtml = primeiro
       ? `<div style="font-family:monospace">${escapeHtml(primeiro.lote || "—")}</div>
          <div style="color:#555;font-size:9pt">val: ${primeiro.data_validade ? new Date(primeiro.data_validade).toLocaleDateString("pt-BR") : "—"}</div>
-         ${(l?.alocacoes.length ?? 0) > 1 ? `<div style="color:#a15c00;font-size:8pt">+ ${(l!.alocacoes.length - 1)} lote(s) em cascata</div>` : ""}`
+         ${(l?.alocacoes.length ?? 0) > 1 ? `<div style="color:#a15c00;font-size:8pt">+ ${(l!.alocacoes.length - 1)} lote(s) em cascata</div>` : ""}
+         ${enderecosHtml(i.id_produto, (l?.alocacoes.length ? l.alocacoes.map((a) => a.lote) : [primeiro.lote]), endDe)}`
       : `<span style="color:#c00">Sem estoque</span>`;
     const motivoHtml = qSep < qSol
       ? escapeHtml(l?.motivo || "—")
@@ -175,6 +184,24 @@ export function SepararRequisicaoDialog({
     },
     enabled: !!requisicao && open && !!itensQ.data && itensQ.data.length > 0,
   });
+
+  // Endereços do WMS no almox fornecedor: onde buscar cada lote (código × lote × almox); sem o lote, onde o código costuma ficar.
+  const wmsQ = useQuery({
+    queryKey: ["req-separar-wms", requisicao?.id, requisicao?.origem_fornecedora],
+    queryFn: async () => {
+      const skus = [...new Set((itensQ.data ?? []).map((i) => i.id_produto))];
+      const { data } = await (supabase as any).rpc("wms_posicoes", { p_almox: requisicao!.origem_fornecedora, p_codigos: skus });
+      const porLote = new Map<string, string>(); const porSku = new Map<string, string>();
+      for (const p of (data ?? []) as { codigo_produto: string; lote: string; endereco: string }[]) {
+        const k = `${p.codigo_produto}|${p.lote}`; if (!porLote.has(k)) porLote.set(k, p.endereco);
+        if (!porSku.has(p.codigo_produto)) porSku.set(p.codigo_produto, p.endereco);
+      }
+      return { porLote, porSku };
+    },
+    enabled: !!requisicao && open && !!itensQ.data && itensQ.data.length > 0,
+    staleTime: 60_000,
+  });
+  const endDe = (sku: string, lote: string) => wmsQ.data?.porLote.get(`${sku}|${lote ?? ""}`) ?? wmsQ.data?.porSku.get(sku) ?? null;
 
   // Inicializa alocações FEFO com quantidade solicitada
   useEffect(() => {
@@ -319,6 +346,11 @@ export function SepararRequisicaoDialog({
                                 + {(l!.alocacoes.length - 1)} lote(s) em cascata
                               </div>
                             )}
+                            {(() => {
+                              const lts = [...new Set(l?.alocacoes.length ? l.alocacoes.map((a) => a.lote) : [primeiro.lote])];
+                              const pares = lts.map((lt) => [lt, endDe(i.id_produto, lt)] as const).filter(([, e]) => !!e);
+                              return pares.length ? <div className="mt-1 inline-flex flex-wrap items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900 dark:bg-amber-950/40 dark:text-amber-200" title="Endereço no WMS"><MapPin className="size-3" />{pares.map(([lt, e]) => (pares.length > 1 ? `${e} (${lt || "—"})` : e)).join(" · ")}</div> : null;
+                            })()}
                           </>
                         ) : <span className="text-destructive">Sem estoque</span>}
                       </TableCell>
@@ -362,7 +394,7 @@ export function SepararRequisicaoDialog({
         <DialogFooter className="flex-wrap gap-2">
           <Button
             variant="outline"
-            onClick={() => imprimirFichaSeparacao(requisicao, itensQ.data ?? [], linhas, lotesQ.data ?? {})}
+            onClick={() => imprimirFichaSeparacao(requisicao, itensQ.data ?? [], linhas, lotesQ.data ?? {}, endDe)}
             disabled={!requisicao || loading}
           >
             <Printer className="size-4 mr-1" /> Imprimir ficha
