@@ -33,6 +33,7 @@ import { Route as AuthenticatedRecontagemRouteImport } from './routes/_authentic
 import { Route as AuthenticatedRelatoriosRouteImport } from './routes/_authenticated/relatorios'
 import { Route as AuthenticatedScannerRouteImport } from './routes/_authenticated/scanner'
 import { Route as AuthenticatedUsuariosRouteImport } from './routes/_authenticated/usuarios'
+import { Route as AuthenticatedWmsRouteImport } from './routes/_authenticated/wms'
 import { Route as AuthenticatedAbastecimentoCaixariaRouteImport } from './routes/_authenticated/abastecimento.caixaria'
 import { Route as AuthenticatedAbastecimentoCargaRouteImport } from './routes/_authenticated/abastecimento.carga'
 import { Route as AuthenticatedAbastecimentoCoberturaRouteImport } from './routes/_authenticated/abastecimento.cobertura'
@@ -253,6 +254,11 @@ const AuthenticatedScannerRoute = AuthenticatedScannerRouteImport.update({
 const AuthenticatedUsuariosRoute = AuthenticatedUsuariosRouteImport.update({
   id: '/usuarios',
   path: '/usuarios',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedWmsRoute = AuthenticatedWmsRouteImport.update({
+  id: '/wms',
+  path: '/wms',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedAbastecimentoCaixariaRoute =
@@ -854,6 +860,7 @@ export interface FileRoutesByFullPath {
   '/relatorios': typeof AuthenticatedRelatoriosRoute
   '/scanner': typeof AuthenticatedScannerRoute
   '/usuarios': typeof AuthenticatedUsuariosRoute
+  '/wms': typeof AuthenticatedWmsRoute
   '/abastecimento/caixaria': typeof AuthenticatedAbastecimentoCaixariaRoute
   '/abastecimento/carga': typeof AuthenticatedAbastecimentoCargaRoute
   '/abastecimento/cobertura': typeof AuthenticatedAbastecimentoCoberturaRoute
@@ -975,6 +982,7 @@ export interface FileRoutesByTo {
   '/relatorios': typeof AuthenticatedRelatoriosRoute
   '/scanner': typeof AuthenticatedScannerRoute
   '/usuarios': typeof AuthenticatedUsuariosRoute
+  '/wms': typeof AuthenticatedWmsRoute
   '/abastecimento/caixaria': typeof AuthenticatedAbastecimentoCaixariaRoute
   '/abastecimento/carga': typeof AuthenticatedAbastecimentoCargaRoute
   '/abastecimento/cobertura': typeof AuthenticatedAbastecimentoCoberturaRoute
@@ -1098,6 +1106,7 @@ export interface FileRoutesById {
   '/_authenticated/relatorios': typeof AuthenticatedRelatoriosRoute
   '/_authenticated/scanner': typeof AuthenticatedScannerRoute
   '/_authenticated/usuarios': typeof AuthenticatedUsuariosRoute
+  '/_authenticated/wms': typeof AuthenticatedWmsRoute
   '/_authenticated/abastecimento/caixaria': typeof AuthenticatedAbastecimentoCaixariaRoute
   '/_authenticated/abastecimento/carga': typeof AuthenticatedAbastecimentoCargaRoute
   '/_authenticated/abastecimento/cobertura': typeof AuthenticatedAbastecimentoCoberturaRoute
@@ -1221,6 +1230,7 @@ export interface FileRouteTypes {
     | '/relatorios'
     | '/scanner'
     | '/usuarios'
+    | '/wms'
     | '/abastecimento/caixaria'
     | '/abastecimento/carga'
     | '/abastecimento/cobertura'
@@ -1342,6 +1352,7 @@ export interface FileRouteTypes {
     | '/relatorios'
     | '/scanner'
     | '/usuarios'
+    | '/wms'
     | '/abastecimento/caixaria'
     | '/abastecimento/carga'
     | '/abastecimento/cobertura'
@@ -1464,6 +1475,7 @@ export interface FileRouteTypes {
     | '/_authenticated/relatorios'
     | '/_authenticated/scanner'
     | '/_authenticated/usuarios'
+    | '/_authenticated/wms'
     | '/_authenticated/abastecimento/caixaria'
     | '/_authenticated/abastecimento/carga'
     | '/_authenticated/abastecimento/cobertura'
@@ -1747,6 +1759,13 @@ declare module '@tanstack/react-router' {
       path: '/usuarios'
       fullPath: '/usuarios'
       preLoaderRoute: typeof AuthenticatedUsuariosRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/wms': {
+      id: '/_authenticated/wms'
+      path: '/wms'
+      fullPath: '/wms'
+      preLoaderRoute: typeof AuthenticatedWmsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/abastecimento/caixaria': {
@@ -2460,6 +2479,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedRelatoriosRoute: typeof AuthenticatedRelatoriosRoute
   AuthenticatedScannerRoute: typeof AuthenticatedScannerRoute
   AuthenticatedUsuariosRoute: typeof AuthenticatedUsuariosRoute
+  AuthenticatedWmsRoute: typeof AuthenticatedWmsRoute
   AuthenticatedAbastecimentoCaixariaRoute: typeof AuthenticatedAbastecimentoCaixariaRoute
   AuthenticatedAbastecimentoCargaRoute: typeof AuthenticatedAbastecimentoCargaRoute
   AuthenticatedAbastecimentoCoberturaRoute: typeof AuthenticatedAbastecimentoCoberturaRoute
@@ -2568,6 +2588,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedRelatoriosRoute: AuthenticatedRelatoriosRoute,
   AuthenticatedScannerRoute: AuthenticatedScannerRoute,
   AuthenticatedUsuariosRoute: AuthenticatedUsuariosRoute,
+  AuthenticatedWmsRoute: AuthenticatedWmsRoute,
   AuthenticatedAbastecimentoCaixariaRoute:
     AuthenticatedAbastecimentoCaixariaRoute,
   AuthenticatedAbastecimentoCargaRoute: AuthenticatedAbastecimentoCargaRoute,
