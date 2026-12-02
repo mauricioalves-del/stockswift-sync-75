@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { almoxDaLista, classificar, montarLista, nomeArquivo, planilha, transferencia } from "../supabase/functions/lista-movimentados/logica";
+import { almoxDaLista, classificar, enderecosPorSku, montarLista, nomeArquivo, planilha, transferencia } from "../supabase/functions/lista-movimentados/logica";
 
 const L = (desc_movimento: string, desc_almox: string, id_produto: string, qtd: number, doc = "1", data = "2026-11-05") =>
   ({ data, desc_almox, id_produto, descricao: `Prod ${id_produto}`, doc, desc_movimento, qtd });
@@ -53,4 +53,15 @@ test("Lista do dia por almox, como a planilha", () => {
 test("Baixar estoque (Qualidade) entra como saída na lista da Qualidade", () => {
   const movs = [L("Baixar estoque (Qualidade)", "Almox Qualidade", "05104007", 1, "2062"), L("Baixar estoque (Qualidade)", "Almox Qualidade", "05104008", 1, "2062")];
   expect(montarLista("QUALIDADE", "2026-11-05", movs, [], new Map()).length).toBe(2);
+});
+
+test("Lista leva o endereço do WMS do SKU (código × lote × almox) na última coluna", () => {
+  const ends = enderecosPorSku([{ codigo_produto: "0050303003", endereco: "B2" }, { codigo_produto: "50303003", endereco: "C3" }, { codigo_produto: "0050303003", endereco: "B2" }]);
+  expect(ends.get("50303003")).toBe("B2 · C3");
+  const linhas = montarLista("GERAL", "2026-11-05", [{ data: "2026-11-05", desc_almox: "Fabrica SP", id_produto: "0050303003", descricao: "X", doc: "1", desc_movimento: "Entrada Recebto", qtd: 5 }],
+    [{ id_produto: "0050303003", almox: "Alm_SP_Fabrica", quantidade: 10, unidade: "KG", custo: 1 }], new Map(), ends);
+  expect(linhas[0].endereco).toBe("B2 · C3");
+  const p = planilha(linhas);
+  expect(p.cabecalho[14]).toBe("Endereço WMS");
+  expect(p.linhas[0][14]).toBe("B2 · C3");
 });
