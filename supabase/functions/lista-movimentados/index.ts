@@ -13,7 +13,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import * as XLSX from "https://esm.sh/xlsx@0.18.5";
-import { LISTAS, montarLista, nomeArquivo, planilha, type MovErp, type Saldo } from "./logica.ts";
+import { LISTAS, enderecosPorSku, montarLista, nomeArquivo, planilha, type MovErp, type Saldo } from "./logica.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -67,7 +67,7 @@ function gerarXlsx(linhas: ReturnType<typeof montarLista>): string {
     });
   });
   ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(1, p.linhas.length), c: p.cabecalho.length - 1 } });
-  ws["!cols"] = [{ wch: 20 }, { wch: 11 }, { wch: 13 }, { wch: 42 }, { wch: 6 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 24 }, { wch: 10 }, { hidden: true }];
+  ws["!cols"] = [{ wch: 20 }, { wch: 11 }, { wch: 13 }, { wch: 42 }, { wch: 6 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 24 }, { wch: 10 }, { hidden: true }, { wch: 16 }];
   ws["!autofilter"] = { ref: ws["!ref"] };
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Movimentados");
@@ -141,8 +141,14 @@ Deno.serve(async (req) => {
     const sal: Saldo[] = saldos.map((r) => ({ id_produto: r.id_produto, almox: r.origem, quantidade: Number(r.quantidade) || 0, unidade: un(r), custo: r.custo_unitario ?? null }));
     const mapaGrupos = new Map<string, string>(grupos.map((g) => [String(g.codigo_produto).replace(/^0+/, ""), g.grupo]));
 
+    // Endereços do WMS (código × lote × almox) de cada almoxarifado das listas.
+    const enderecos = new Map<string, Map<string, string>>();
+    for (const l of LISTAS) {
+      const { data: pos } = await admin.rpc("wms_posicoes", { p_almox: l.saldo, p_codigos: null });
+      enderecos.set(l.saldo, enderecosPorSku((pos ?? []) as { codigo_produto: string; endereco: string }[]));
+    }
     const listas = LISTAS.map((l) => {
-      const linhas = montarLista(l.id, dia, movs, sal, mapaGrupos);
+      const linhas = montarLista(l.id, dia, movs, sal, mapaGrupos, enderecos.get(l.saldo));
       return { id: l.id, almox: l.arquivo, nome: nomeArquivo(l.id, dia), linhas: linhas.length, base64: linhas.length ? gerarXlsx(linhas) : null };
     });
 
