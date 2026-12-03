@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { AlertTriangle, ArrowUpRight, CalendarClock, CheckCircle2, ClipboardCheck, History, Loader2, Lock, Plus, RotateCcw, ShieldCheck, Trash2, XCircle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useRole } from "@/hooks/useRole";
+import { AuditoriaDadosPreInventario } from "@/components/pre-inventario/AuditoriaDados";
 import { useUsuariosSistema } from "@/hooks/useUsuariosSistema";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -301,6 +302,8 @@ function Detalhe({ inv, itens, gestor, hoje, onMudou }: { inv: InventarioAgendad
           )}
         </CardContent>
       </Card>
+
+      {gestor && <AuditoriaDadosPreInventario almox={inv.almoxarifado} />}
 
       <Card>
         <CardHeader className="pb-2"><CardTitle className="flex items-center gap-2 text-base"><ShieldCheck className="size-4" /> Liberação</CardTitle></CardHeader>
