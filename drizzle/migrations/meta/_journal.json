@@ -722,6 +722,13 @@
       "when": 1795600000000,
       "tag": "0102_atlas_transferencias_erp",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1795700000000,
+      "tag": "0103_wms_cadastrar_endereco",
+      "breakpoints": true
     }
   ]
 }
