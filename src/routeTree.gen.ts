@@ -122,6 +122,7 @@ import { Route as ApiPublicImportMovimentacaoFefoRouteImport } from './routes/ap
 import { Route as ApiPublicImportRecebimentoTransferenciaRouteImport } from './routes/api/public/import-recebimento-transferencia'
 import { Route as AuthenticatedAtlasAssinaturaFechamentoIdRouteImport } from './routes/_authenticated/atlas.assinatura-fechamento.$id'
 import { Route as AuthenticatedAtlasModuloIdRouteImport } from './routes/_authenticated/atlas.modulo.$id'
+import { Route as AuthenticatedConferenciaMovimentadosAlmoxDiaRouteImport } from './routes/_authenticated/conferencia-movimentados.$almox.$dia'
 import { Route as AuthenticatedProducaoMaterialMaterialRouteImport } from './routes/_authenticated/producao.material.$material'
 import { Route as AuthenticatedSuprimentosFefoIndexRouteImport } from './routes/_authenticated/suprimentos.fefo.index'
 import { Route as AuthenticatedSuprimentosFefoConfigRouteImport } from './routes/_authenticated/suprimentos.fefo.config'
@@ -787,6 +788,12 @@ const AuthenticatedAtlasModuloIdRoute =
     path: '/atlas/modulo/$id',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedConferenciaMovimentadosAlmoxDiaRoute =
+  AuthenticatedConferenciaMovimentadosAlmoxDiaRouteImport.update({
+    id: '/conferencia-movimentados/$almox/$dia',
+    path: '/conferencia-movimentados/$almox/$dia',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedProducaoMaterialMaterialRoute =
   AuthenticatedProducaoMaterialMaterialRouteImport.update({
     id: '/producao/material/$material',
@@ -949,6 +956,7 @@ export interface FileRoutesByFullPath {
   '/missoes/': typeof AuthenticatedMissoesIndexRoute
   '/atlas/assinatura-fechamento/$id': typeof AuthenticatedAtlasAssinaturaFechamentoIdRoute
   '/atlas/modulo/$id': typeof AuthenticatedAtlasModuloIdRoute
+  '/conferencia-movimentados/$almox/$dia': typeof AuthenticatedConferenciaMovimentadosAlmoxDiaRoute
   '/producao/material/$material': typeof AuthenticatedProducaoMaterialMaterialRoute
   '/suprimentos/fefo/config': typeof AuthenticatedSuprimentosFefoConfigRoute
   '/suprimentos/fefo/movimentacoes': typeof AuthenticatedSuprimentosFefoMovimentacoesRoute
@@ -1071,6 +1079,7 @@ export interface FileRoutesByTo {
   '/missoes': typeof AuthenticatedMissoesIndexRoute
   '/atlas/assinatura-fechamento/$id': typeof AuthenticatedAtlasAssinaturaFechamentoIdRoute
   '/atlas/modulo/$id': typeof AuthenticatedAtlasModuloIdRoute
+  '/conferencia-movimentados/$almox/$dia': typeof AuthenticatedConferenciaMovimentadosAlmoxDiaRoute
   '/producao/material/$material': typeof AuthenticatedProducaoMaterialMaterialRoute
   '/suprimentos/fefo/config': typeof AuthenticatedSuprimentosFefoConfigRoute
   '/suprimentos/fefo/movimentacoes': typeof AuthenticatedSuprimentosFefoMovimentacoesRoute
@@ -1195,6 +1204,7 @@ export interface FileRoutesById {
   '/_authenticated/missoes/': typeof AuthenticatedMissoesIndexRoute
   '/_authenticated/atlas/assinatura-fechamento/$id': typeof AuthenticatedAtlasAssinaturaFechamentoIdRoute
   '/_authenticated/atlas/modulo/$id': typeof AuthenticatedAtlasModuloIdRoute
+  '/_authenticated/conferencia-movimentados/$almox/$dia': typeof AuthenticatedConferenciaMovimentadosAlmoxDiaRoute
   '/_authenticated/producao/material/$material': typeof AuthenticatedProducaoMaterialMaterialRoute
   '/_authenticated/suprimentos/fefo/config': typeof AuthenticatedSuprimentosFefoConfigRoute
   '/_authenticated/suprimentos/fefo/movimentacoes': typeof AuthenticatedSuprimentosFefoMovimentacoesRoute
@@ -1319,6 +1329,7 @@ export interface FileRouteTypes {
     | '/missoes/'
     | '/atlas/assinatura-fechamento/$id'
     | '/atlas/modulo/$id'
+    | '/conferencia-movimentados/$almox/$dia'
     | '/producao/material/$material'
     | '/suprimentos/fefo/config'
     | '/suprimentos/fefo/movimentacoes'
@@ -1441,6 +1452,7 @@ export interface FileRouteTypes {
     | '/missoes'
     | '/atlas/assinatura-fechamento/$id'
     | '/atlas/modulo/$id'
+    | '/conferencia-movimentados/$almox/$dia'
     | '/producao/material/$material'
     | '/suprimentos/fefo/config'
     | '/suprimentos/fefo/movimentacoes'
@@ -1564,6 +1576,7 @@ export interface FileRouteTypes {
     | '/_authenticated/missoes/'
     | '/_authenticated/atlas/assinatura-fechamento/$id'
     | '/_authenticated/atlas/modulo/$id'
+    | '/_authenticated/conferencia-movimentados/$almox/$dia'
     | '/_authenticated/producao/material/$material'
     | '/_authenticated/suprimentos/fefo/config'
     | '/_authenticated/suprimentos/fefo/movimentacoes'
@@ -2384,6 +2397,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAtlasModuloIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/conferencia-movimentados/$almox/$dia': {
+      id: '/_authenticated/conferencia-movimentados/$almox/$dia'
+      path: '/conferencia-movimentados/$almox/$dia'
+      fullPath: '/conferencia-movimentados/$almox/$dia'
+      preLoaderRoute: typeof AuthenticatedConferenciaMovimentadosAlmoxDiaRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/producao/material/$material': {
       id: '/_authenticated/producao/material/$material'
       path: '/producao/material/$material'
@@ -2559,6 +2579,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedMissoesIndexRoute: typeof AuthenticatedMissoesIndexRoute
   AuthenticatedAtlasAssinaturaFechamentoIdRoute: typeof AuthenticatedAtlasAssinaturaFechamentoIdRoute
   AuthenticatedAtlasModuloIdRoute: typeof AuthenticatedAtlasModuloIdRoute
+  AuthenticatedConferenciaMovimentadosAlmoxDiaRoute: typeof AuthenticatedConferenciaMovimentadosAlmoxDiaRoute
   AuthenticatedProducaoMaterialMaterialRoute: typeof AuthenticatedProducaoMaterialMaterialRoute
   AuthenticatedSuprimentosFefoConfigRoute: typeof AuthenticatedSuprimentosFefoConfigRoute
   AuthenticatedSuprimentosFefoMovimentacoesRoute: typeof AuthenticatedSuprimentosFefoMovimentacoesRoute
@@ -2702,6 +2723,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAtlasAssinaturaFechamentoIdRoute:
     AuthenticatedAtlasAssinaturaFechamentoIdRoute,
   AuthenticatedAtlasModuloIdRoute: AuthenticatedAtlasModuloIdRoute,
+  AuthenticatedConferenciaMovimentadosAlmoxDiaRoute:
+    AuthenticatedConferenciaMovimentadosAlmoxDiaRoute,
   AuthenticatedProducaoMaterialMaterialRoute:
     AuthenticatedProducaoMaterialMaterialRoute,
   AuthenticatedSuprimentosFefoConfigRoute:
