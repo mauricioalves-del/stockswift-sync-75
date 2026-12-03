@@ -37,7 +37,11 @@ function AuthPage() {
     setLoading(false);
     if (error) return toast.error(error.message);
     toast.success("Bem-vindo!");
-    navigate({ to: "/dashboard" });
+    let destino: string | null = null;
+    try { destino = sessionStorage.getItem("pos-login"); sessionStorage.removeItem("pos-login"); } catch { /* sem storage */ }
+    // Só caminhos internos (link da conferência, etc.); senão o painel.
+    if (destino && destino.startsWith("/") && !destino.startsWith("//") && !destino.startsWith("/auth")) navigate({ to: destino as any });
+    else navigate({ to: "/dashboard" });
   }
 
   async function handleSignup(e: React.FormEvent) {
