@@ -1437,6 +1437,118 @@ export type Database = {
         }
         Relationships: []
       }
+      atlas_conf_lotes: {
+        Row: {
+          almoxarifado: string
+          atualizado_em: string
+          confirmado_em: string | null
+          confirmado_por: string | null
+          confirmado_por_nome: string | null
+          criado_em: string
+          criado_por: string | null
+          criado_por_nome: string | null
+          descricao: string | null
+          diferenca: number | null
+          divergencia_ids: number[]
+          divergencia_qtd: number
+          id: number
+          observacao: string | null
+          origem_estoque: string
+          sku: string
+          status: string
+          total_contado: number | null
+          total_sistema: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          almoxarifado: string
+          atualizado_em?: string
+          confirmado_em?: string | null
+          confirmado_por?: string | null
+          confirmado_por_nome?: string | null
+          criado_em?: string
+          criado_por?: string | null
+          criado_por_nome?: string | null
+          descricao?: string | null
+          diferenca?: number | null
+          divergencia_ids?: number[]
+          divergencia_qtd?: number
+          id?: number
+          observacao?: string | null
+          origem_estoque: string
+          sku: string
+          status?: string
+          total_contado?: number | null
+          total_sistema?: number | null
+        }
+        Update: {
+          almoxarifado?: string
+          atualizado_em?: string
+          confirmado_em?: string | null
+          confirmado_por?: string | null
+          confirmado_por_nome?: string | null
+          criado_em?: string
+          criado_por?: string | null
+          criado_por_nome?: string | null
+          descricao?: string | null
+          diferenca?: number | null
+          divergencia_ids?: number[]
+          divergencia_qtd?: number
+          id?: number
+          observacao?: string | null
+          origem_estoque?: string
+          sku?: string
+          status?: string
+          total_contado?: number | null
+          total_sistema?: number | null
+        }
+        Relationships: []
+      }
+      atlas_conf_lotes_itens: {
+        Row: {
+          atualizado_em: string
+          conferencia_id: number
+          endereco: string | null
+          id: number
+          lote: string
+          lote_novo: boolean
+          qtd_contada: number | null
+          qtd_sistema: number
+          validade: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          atualizado_em?: string
+          conferencia_id: number
+          endereco?: string | null
+          id?: number
+          lote?: string
+          lote_novo?: boolean
+          qtd_contada?: number | null
+          qtd_sistema?: number
+          validade?: string | null
+        }
+        Update: {
+          atualizado_em?: string
+          conferencia_id?: number
+          endereco?: string | null
+          id?: number
+          lote?: string
+          lote_novo?: boolean
+          qtd_contada?: number | null
+          qtd_sistema?: number
+          validade?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "atlas_conf_lotes_itens_conferencia_id_fkey"
+            columns: ["conferencia_id"]
+            isOneToOne: false
+            referencedRelation: "atlas_conf_lotes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       atlas_conferencias_realizadas: {
         Row: {
           almoxarifado: string | null
@@ -5043,6 +5155,45 @@ export type Database = {
           },
         ]
       }
+      inv_eventos: {
+        Row: {
+          codigo_produto: string | null
+          detalhe: Json | null
+          em: string
+          evento: string
+          id: number
+          inventario_id: string
+          usuario: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          codigo_produto?: string | null
+          detalhe?: Json | null
+          em?: string
+          evento: string
+          id?: number
+          inventario_id: string
+          usuario?: string | null
+        }
+        Update: {
+          codigo_produto?: string | null
+          detalhe?: Json | null
+          em?: string
+          evento?: string
+          id?: number
+          inventario_id?: string
+          usuario?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inv_eventos_inventario_id_fkey"
+            columns: ["inventario_id"]
+            isOneToOne: false
+            referencedRelation: "inv_inventarios"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       inv_inventarios: {
         Row: {
           almoxarifado: string
@@ -5057,12 +5208,16 @@ export type Database = {
           fechamento_id: number | null
           finalizado_em: string | null
           finalizado_por: string | null
+          fluxo_auditado: boolean
           gerada_em: string | null
           gerada_por: string | null
           id: string
+          justificativa_finalizacao: string | null
+          modo_recontagem: string
           numero: number
           observacao: string | null
           status: string
+          terceira_dupla_id: string | null
           titulo: string
           tolerancia_pct: number
         }
@@ -5080,12 +5235,16 @@ export type Database = {
           fechamento_id?: number | null
           finalizado_em?: string | null
           finalizado_por?: string | null
+          fluxo_auditado?: boolean
           gerada_em?: string | null
           gerada_por?: string | null
           id?: string
+          justificativa_finalizacao?: string | null
+          modo_recontagem?: string
           numero?: number
           observacao?: string | null
           status?: string
+          terceira_dupla_id?: string | null
           titulo: string
           tolerancia_pct?: number
         }
@@ -5102,16 +5261,28 @@ export type Database = {
           fechamento_id?: number | null
           finalizado_em?: string | null
           finalizado_por?: string | null
+          fluxo_auditado?: boolean
           gerada_em?: string | null
           gerada_por?: string | null
           id?: string
+          justificativa_finalizacao?: string | null
+          modo_recontagem?: string
           numero?: number
           observacao?: string | null
           status?: string
+          terceira_dupla_id?: string | null
           titulo?: string
           tolerancia_pct?: number
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "inv_inventarios_terceira_dupla_id_fkey"
+            columns: ["terceira_dupla_id"]
+            isOneToOne: false
+            referencedRelation: "inv_duplas"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       inv_itens: {
         Row: {
@@ -5125,6 +5296,9 @@ export type Database = {
           divergente: boolean | null
           dupla_id: string | null
           dupla_recontagem_id: string | null
+          dupla_terceira_id: string | null
+          etapa_auditoria: string | null
+          final_forcado: boolean
           grupo: string | null
           id: string
           identificado_recontagem: boolean | null
@@ -5132,6 +5306,8 @@ export type Database = {
           local_fisico: string | null
           lote: string
           observacao: string | null
+          origem_c2: string | null
+          origem_c3: string | null
           origem_item: string
           qtd_contagem: number | null
           qtd_faturada: number
@@ -5141,7 +5317,9 @@ export type Database = {
           qtd_terceira: number | null
           recontado_em: string | null
           recontado_por: string | null
+          recontagem_liberada_em: string | null
           terceira_em: string | null
+          terceira_liberada_em: string | null
           terceira_obs: string | null
           terceira_por: string | null
           unidade: string | null
@@ -5158,6 +5336,9 @@ export type Database = {
           divergente?: boolean | null
           dupla_id?: string | null
           dupla_recontagem_id?: string | null
+          dupla_terceira_id?: string | null
+          etapa_auditoria?: string | null
+          final_forcado?: boolean
           grupo?: string | null
           id?: string
           identificado_recontagem?: boolean | null
@@ -5165,6 +5346,8 @@ export type Database = {
           local_fisico?: string | null
           lote?: string
           observacao?: string | null
+          origem_c2?: string | null
+          origem_c3?: string | null
           origem_item?: string
           qtd_contagem?: number | null
           qtd_faturada?: number
@@ -5174,7 +5357,9 @@ export type Database = {
           qtd_terceira?: number | null
           recontado_em?: string | null
           recontado_por?: string | null
+          recontagem_liberada_em?: string | null
           terceira_em?: string | null
+          terceira_liberada_em?: string | null
           terceira_obs?: string | null
           terceira_por?: string | null
           unidade?: string | null
@@ -5190,6 +5375,9 @@ export type Database = {
           divergente?: boolean | null
           dupla_id?: string | null
           dupla_recontagem_id?: string | null
+          dupla_terceira_id?: string | null
+          etapa_auditoria?: string | null
+          final_forcado?: boolean
           grupo?: string | null
           id?: string
           identificado_recontagem?: boolean | null
@@ -5197,6 +5385,8 @@ export type Database = {
           local_fisico?: string | null
           lote?: string
           observacao?: string | null
+          origem_c2?: string | null
+          origem_c3?: string | null
           origem_item?: string
           qtd_contagem?: number | null
           qtd_faturada?: number
@@ -5206,7 +5396,9 @@ export type Database = {
           qtd_terceira?: number | null
           recontado_em?: string | null
           recontado_por?: string | null
+          recontagem_liberada_em?: string | null
           terceira_em?: string | null
+          terceira_liberada_em?: string | null
           terceira_obs?: string | null
           terceira_por?: string | null
           unidade?: string | null
@@ -5222,6 +5414,13 @@ export type Database = {
           {
             foreignKeyName: "inv_itens_dupla_recontagem_id_fkey"
             columns: ["dupla_recontagem_id"]
+            isOneToOne: false
+            referencedRelation: "inv_duplas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "inv_itens_dupla_terceira_id_fkey"
+            columns: ["dupla_terceira_id"]
             isOneToOne: false
             referencedRelation: "inv_duplas"
             referencedColumns: ["id"]
@@ -9121,6 +9320,188 @@ export type Database = {
           },
         ]
       }
+      wms_de_para: {
+        Row: {
+          almoxarifado: string
+          atualizado_em: string
+          endereco_id: string | null
+          ignorar: boolean
+          texto: string
+        }
+        ComputedFields: never
+        Insert: {
+          almoxarifado: string
+          atualizado_em?: string
+          endereco_id?: string | null
+          ignorar?: boolean
+          texto: string
+        }
+        Update: {
+          almoxarifado?: string
+          atualizado_em?: string
+          endereco_id?: string | null
+          ignorar?: boolean
+          texto?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "wms_de_para_endereco_id_fkey"
+            columns: ["endereco_id"]
+            isOneToOne: false
+            referencedRelation: "wms_enderecos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      wms_enderecos: {
+        Row: {
+          almoxarifado: string
+          ativo: boolean
+          codigo: string
+          criado_em: string
+          criado_por: string | null
+          descricao: string | null
+          id: string
+          nivel: string | null
+          rua: string | null
+          tipo: string
+        }
+        ComputedFields: never
+        Insert: {
+          almoxarifado: string
+          ativo?: boolean
+          codigo: string
+          criado_em?: string
+          criado_por?: string | null
+          descricao?: string | null
+          id?: string
+          nivel?: string | null
+          rua?: string | null
+          tipo?: string
+        }
+        Update: {
+          almoxarifado?: string
+          ativo?: boolean
+          codigo?: string
+          criado_em?: string
+          criado_por?: string | null
+          descricao?: string | null
+          id?: string
+          nivel?: string | null
+          rua?: string | null
+          tipo?: string
+        }
+        Relationships: []
+      }
+      wms_movimentos: {
+        Row: {
+          almoxarifado: string
+          codigo_produto: string
+          criado_em: string
+          descricao: string | null
+          destino_id: string | null
+          id: number
+          lote: string
+          observacao: string | null
+          origem_id: string | null
+          quantidade: number
+          referencia: string | null
+          tipo: string
+          usuario_id: string | null
+          usuario_nome: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          almoxarifado: string
+          codigo_produto: string
+          criado_em?: string
+          descricao?: string | null
+          destino_id?: string | null
+          id?: number
+          lote?: string
+          observacao?: string | null
+          origem_id?: string | null
+          quantidade: number
+          referencia?: string | null
+          tipo: string
+          usuario_id?: string | null
+          usuario_nome?: string | null
+        }
+        Update: {
+          almoxarifado?: string
+          codigo_produto?: string
+          criado_em?: string
+          descricao?: string | null
+          destino_id?: string | null
+          id?: number
+          lote?: string
+          observacao?: string | null
+          origem_id?: string | null
+          quantidade?: number
+          referencia?: string | null
+          tipo?: string
+          usuario_id?: string | null
+          usuario_nome?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "wms_movimentos_destino_id_fkey"
+            columns: ["destino_id"]
+            isOneToOne: false
+            referencedRelation: "wms_enderecos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "wms_movimentos_origem_id_fkey"
+            columns: ["origem_id"]
+            isOneToOne: false
+            referencedRelation: "wms_enderecos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      wms_saldos: {
+        Row: {
+          atualizado_em: string
+          codigo_produto: string
+          descricao: string | null
+          endereco_id: string
+          id: string
+          lote: string
+          quantidade: number
+          unidade: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          atualizado_em?: string
+          codigo_produto: string
+          descricao?: string | null
+          endereco_id: string
+          id?: string
+          lote?: string
+          quantidade?: number
+          unidade?: string | null
+        }
+        Update: {
+          atualizado_em?: string
+          codigo_produto?: string
+          descricao?: string | null
+          endereco_id?: string
+          id?: string
+          lote?: string
+          quantidade?: number
+          unidade?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "wms_saldos_endereco_id_fkey"
+            columns: ["endereco_id"]
+            isOneToOne: false
+            referencedRelation: "wms_enderecos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       item_custo_mestre: {
@@ -9340,6 +9721,52 @@ export type Database = {
       }
     }
     Functions: {
+      _inv_avaliar_sku: {
+        Args: { p_codigo: string; p_encerrar?: boolean; p_inv: string }
+        Returns: string
+      }
+      _inv_destino_recontagem: {
+        Args: { p_codigo: string; p_inv: string }
+        Returns: string
+      }
+      _inv_evento: {
+        Args: {
+          p_codigo: string
+          p_detalhe?: Json
+          p_evento: string
+          p_inv: string
+        }
+        Returns: undefined
+      }
+      _inv_rebalancear: { Args: { p_inv: string }; Returns: number }
+      _wms_baixar_lote: {
+        Args: {
+          p_almox: string
+          p_codigo: string
+          p_lote: string
+          p_qtd: number
+          p_referencia: string
+          p_usuario: string
+        }
+        Returns: number
+      }
+      _wms_fixar_posicao: {
+        Args: {
+          p_almox: string
+          p_codigo: string
+          p_descricao: string
+          p_endereco: string
+          p_lote: string
+          p_qtd: number
+          p_referencia: string
+          p_usuario: string
+        }
+        Returns: string
+      }
+      _wms_resolver_endereco: {
+        Args: { p_almox: string; p_texto: string }
+        Returns: string
+      }
       abast__almox_origem: {
         Args: { p_loja_origem: string; p_tipo: string }
         Returns: string
@@ -9561,6 +9988,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      atlas_pode_conferir: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       atlas_resolver_por_baixa: { Args: { p_baixa: string }; Returns: number }
       atualizar_custos_contabeis: { Args: { p_linhas: Json }; Returns: Json }
       baixa_resolver_centro_custo: {
@@ -9720,8 +10151,8 @@ export type Database = {
         Returns: number
       }
       inv_finalizar: {
-        Args: { p_forcar?: boolean; p_inv: string }
-        Returns: undefined
+        Args: { p_forcar?: boolean; p_inv: string; p_justificativa?: string }
+        Returns: number
       }
       inv_gerar_lista: { Args: { p_inv: string }; Returns: number }
       inv_locais: {
@@ -9767,10 +10198,12 @@ export type Database = {
         Returns: number
       }
       inv_remover_manual: { Args: { p_item: string }; Returns: undefined }
+      inv_resumo_fluxo: { Args: { p_inv: string }; Returns: Json }
       inv_sinalizacao_lotes: {
         Args: { p_fase: string; p_inv: string }
         Returns: Json
       }
+      inv_sou_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       inv_sou_gestor: { Args: Record<PropertyKey, never>; Returns: boolean }
       inv_status_sku: {
         Args: { p_codigo: string; p_fase: string; p_inv: string }
@@ -9822,6 +10255,7 @@ export type Database = {
         Args: { _origem: string; _uid: string }
         Returns: boolean
       }
+      pre_inventario_auditoria: { Args: { p_almox: string }; Returns: Json }
       pre_inventario_liberar: {
         Args: { p_id: string; p_obs?: string }
         Returns: {
@@ -9922,6 +10356,59 @@ export type Database = {
         Returns: number
       }
       usuario_aprovado: { Args: { _uid: string }; Returns: boolean }
+      wms_aplicar_inventario: { Args: { p_inv: string }; Returns: Json }
+      wms_carregar_inventario: { Args: { p_inv: string }; Returns: Json }
+      wms_endereco_sugerido: {
+        Args: { p_almox: string; p_codigo: string; p_lote: string }
+        Returns: string
+      }
+      wms_movimentar: {
+        Args: {
+          p_descricao?: string
+          p_destino: string
+          p_lote: string
+          p_obs?: string
+          p_origem: string
+          p_produto: string
+          p_qtd: number
+          p_referencia?: string
+          p_tipo: string
+          p_unidade?: string
+        }
+        Returns: number
+      }
+      wms_normalizar_local: { Args: { p: string }; Returns: string }
+      wms_pode_movimentar: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      wms_posicoes: {
+        Args: { p_almox: string; p_codigos?: string[] }
+        Returns: {
+          codigo_produto: string
+          endereco: string
+          lote: string
+          quantidade: number
+        }[]
+      }
+      wms_preencher_inventario: { Args: { p_inv: string }; Returns: number }
+      wms_registrar_contagem: {
+        Args: {
+          p_almox: string
+          p_codigo: string
+          p_descricao?: string
+          p_endereco: string
+          p_lote: string
+          p_qtd: number
+          p_referencia?: string
+        }
+        Returns: string
+      }
+      wms_sincronizar_locais: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      wms_tipo_por_codigo: { Args: { c: string }; Returns: string }
     }
     Enums: {
       app_role:
