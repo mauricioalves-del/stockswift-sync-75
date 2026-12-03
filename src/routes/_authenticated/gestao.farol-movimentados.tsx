@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, ClipboardCheck, Download, FileSpreadsheet, ListChecks, Loader2, Mail, MapPin, Upload } from "lucide-react";
@@ -7,6 +7,7 @@ import { LISTAS, enderecosPorSku, montarLista, nomeArquivo, planilha, type MovEr
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAll } from "@/lib/fetch-all";
+import { carregarMovimentados } from "@/lib/farol-movimentados-carga";
 import {
   ALMOX_FAROL, ORIGEM_SALDO, chaveSku, coberturaItens, diferencaConciliacao, saldoECustoPorSku, statusConciliacao, linhasPlanilhaErp, type LinhaErp, conciliacaoPorDia, diaSP, diasDaSemana, movimentoPelaConciliacao, movimentosPorDia, nivelServico, proximaSemana, semanaAnterior, situacaoDia,
   type AlmoxFarol, type StatusConc, type ConcDia, type ConcLinha, type Conferencia, type ItemMov, type MovLinha, type SituacaoDia,
@@ -37,53 +38,12 @@ export function FarolMovimentadosPage() {
   const semana = diasDaSemana(ref);
   const ini = somaDias(semana[0], -7 * (SEMANAS_TENDENCIA - 1));
   const fim = semana[4];
-  const [aberto, setAberto] = useState<{ almox: AlmoxFarol; dia: string } | null>(null);
+  const navigate = useNavigate();
+  const setAberto = (x: { almox: AlmoxFarol; dia: string }) => void navigate({ to: "/conferencia-movimentados/$almox/$dia", params: { almox: x.almox, dia: x.dia } });
 
-  const ATLAS = ALMOX_FAROL.map((a) => a.atlas as string);
   const q = useQuery({
     queryKey: ["farol-movimentados", ini, fim],
-    queryFn: async () => {
-      const lerFaixa = <T,>(tab: string, cols: string, campoData: string, almox?: string) => fetchAll<T>((f, t) => {
-        let x = sb.from(tab).select(cols).gte(campoData, ini).lte(campoData, `${fim}T23:59:59`);
-        if (almox) x = x.in(almox, ATLAS);
-        return x.order(campoData).range(f, t);
-      });
-      const [erp, erpPlanilha, brutas, porLote, hist, divs, lotes, conf, frescor] = await Promise.all([
-        lerFaixa<any>("movimentacoes_diarias", "data, desc_almox, id_produto, descricao, qtd, id_lote, desc_movimento", "data"),
-        // Planilha do ERP importada aqui no farol (qualquer período). Antes da migration 0057 a tabela não existe: vazio.
-        fetchAll<any>((f, t) => sb.from("movimentacoes_erp").select("data, desc_almox, id_produto, descricao, qtd, id_lote, desc_movimento")
-          .gte("data", ini).lte("data", fim).not("almox", "is", null).order("data").range(f, t)).catch(() => []),
-        lerFaixa<any>("atlas_movimentacoes_brutas", "data, almoxarifado, sku, descricao, operacao, qtd_ent, qtd_sai, saldo", "data", "almoxarifado"),
-        lerFaixa<any>("atlas_movimentacoes_lote_diaria", "data, almoxarifado_raw, sku, descricao_produto, quantidade, lote_movimentado", "data"),
-        lerFaixa<any>("atlas_movimentacoes_historico", "data_movimento, almoxarifado, sku, origem, lote_importacao_id, entrada, saida, saldo_sistema", "data_movimento", "almoxarifado"),
-        lerFaixa<any>("atlas_divergencias", "data_deteccao, almoxarifado, sku, origem, criado_em", "data_deteccao", "almoxarifado"),
-        sb.from("atlas_lotes_importacao").select("id, criado_em").gte("criado_em", ini).then((r: any) => (r.data ?? []) as { id: number; criado_em: string }[]),
-        sb.from("conferencias_movimentados").select("*").gte("data_movimento", ini).lte("data_movimento", fim).then((r: any) => (r.data ?? []) as Conferencia[]),
-        // Última data de cada base por almox, para avisar quando uma base está desatualizada.
-        Promise.all(ALMOX_FAROL.flatMap((a) => [
-          sb.from("atlas_movimentacoes_brutas").select("data").eq("almoxarifado", a.atlas).order("data", { ascending: false }).limit(1).then((r: any) => ["Livro-caixa", a.id, r.data?.[0]?.data ?? null]),
-          sb.from("atlas_movimentacoes_historico").select("data_movimento").eq("almoxarifado", a.atlas).order("data_movimento", { ascending: false }).limit(1).then((r: any) => ["Conciliação Atlas", a.id, r.data?.[0]?.data_movimento ?? null]),
-        ])),
-      ]);
-      const loteEm = new Map<number, string>((lotes as { id: number; criado_em: string }[]).map((l) => [l.id, l.criado_em]));
-      // Converte o horário "sem fuso" do Atlas (gravado em horário de Brasília) para ISO.
-      const isoSP = (s: string | null | undefined) => (s ? `${String(s).replace(" ", "T").slice(0, 19)}-03:00` : null);
-      const mov: MovLinha[] = [
-        ...erp,
-        ...erpPlanilha,
-        ...brutas.filter((b: any) => !String(b.operacao ?? "").toLowerCase().includes("inventario"))
-          .map((b: any) => ({ data: b.data, desc_almox: b.almoxarifado, id_produto: b.sku, descricao: b.descricao, qtd: (Number(b.qtd_ent) || 0) + (Number(b.qtd_sai) || 0), desc_movimento: b.operacao, saldo: b.saldo })),
-        ...porLote.map((l: any) => ({ data: l.data, desc_almox: l.almoxarifado_raw, id_produto: l.sku, descricao: l.descricao_produto, qtd: Number(l.quantidade) || 0, id_lote: l.lote_movimentado })),
-      ];
-      const conc: ConcLinha[] = [
-        ...hist.filter((h: any) => h.origem !== "fechamento_inventario").map((h: any) => ({ almoxarifado: h.almoxarifado, data: h.data_movimento, sku: h.sku, divergente: false, em: isoSP(loteEm.get(h.lote_importacao_id)), qtd: Math.abs(Number(h.entrada) || 0) + Math.abs(Number(h.saida) || 0), saldo: h.saldo_sistema == null ? null : Number(h.saldo_sistema) })),
-        ...divs.filter((d: any) => d.origem !== "fechamento_inventario").map((d: any) => ({ almoxarifado: d.almoxarifado, data: d.data_deteccao, sku: d.sku, divergente: true, em: isoSP(d.criado_em) })),
-      ];
-      // Dias sem nenhuma base de movimento (ex.: antes da importação diária do ERP): o movimento vem da própria conciliação do Atlas.
-      const movAtlas = movimentoPelaConciliacao(mov, conc);
-      mov.push(...movAtlas);
-      return { mov, conc, conf, frescor: frescor as [string, AlmoxFarol, string | null][], bases: { erp: erp.length + erpPlanilha.length, brutas: brutas.length, lote: porLote.length, atlas: movAtlas.length } };
-    },
+    queryFn: () => carregarMovimentados(ini, fim),
   });
 
   const porDia = useMemo(() => movimentosPorDia(q.data?.mov ?? []), [q.data?.mov]);
@@ -200,8 +160,6 @@ export function FarolMovimentadosPage() {
 
       {importando && <ImportarErpDialog onClose={() => setImportando(false)} />}
       {listaAberta && <ListaMovimentadosDialog hoje={hoje} onClose={() => setListaAberta(false)} />}
-      {aberto && <ConferenciaDialog almox={aberto.almox} dia={aberto.dia} itens={porDia.get(`${aberto.almox}|${aberto.dia}`) ?? []} conf={confPor.get(`${aberto.almox}|${aberto.dia}`) ?? null}
-        conc={concPor.get(`${aberto.almox}|${aberto.dia}`)} situacao={sit(aberto.almox, aberto.dia)} hoje={hoje} onClose={() => setAberto(null)} />}
     </div>
   );
 }
@@ -226,179 +184,6 @@ function Celula({ s, futuro, onClick }: { s: SituacaoDia; futuro: boolean; onCli
   return <button type="button" disabled={!clicavel} onClick={onClick} className={`w-full rounded px-1 py-1 text-xs font-semibold ${x.c} ${clicavel ? "hover:ring-1 hover:ring-primary" : "cursor-default"}`}>{x.t}{sub && <span className="block text-[10px] font-normal">{sub}</span>}</button>;
 }
 
-type LinhaConf = ItemMov & { status: StatusConc; ja_conciliado: boolean; saldo_sistema: number | null; qtd_contada: number | null; obs: string | null };
-
-const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const corDif = (v: number | null) => (v === null || v === 0 ? "text-muted-foreground" : v < 0 ? "text-destructive" : "text-emerald-600");
-const fmtDif = (v: number) => `${v > 0 ? "+" : ""}${v.toLocaleString("pt-BR")}`;
-
-function ConferenciaDialog({ almox, dia, itens, conf, conc, situacao, hoje, onClose }: {
-  almox: AlmoxFarol; dia: string; itens: ItemMov[]; conf: Conferencia | null; conc: ConcDia | undefined; situacao: SituacaoDia; hoje: string; onClose: () => void;
-}) {
-  const qc = useQueryClient();
-  const nome = ALMOX_FAROL.find((a) => a.id === almox)!.nome;
-  const anterior = new Map(((conf?.itens ?? []) as any[]).map((i) => [chaveSku(i.sku), i]));
-  // Saldo sistêmico e custo contábil do almoxarifado (mesma base da ficha de contagem e das listas de movimentados).
-  const estoqueQ = useQuery({
-    queryKey: ["farol-movimentados", "saldo-custo", almox],
-    queryFn: async () => saldoECustoPorSku(await fetchAll<any>((f, t) => sb.from("estoque_sistemico")
-      .select("id_produto, quantidade, custo_contabil, custo_unitario").eq("origem", ORIGEM_SALDO[almox]).order("id").range(f, t))),
-  });
-  // Endereços do WMS de cada SKU no almoxarifado (código × lote × almox), para localizar o item na contagem.
-  const wmsQ = useQuery({
-    queryKey: ["farol-movimentados", "wms", almox],
-    queryFn: async () => {
-      const { data } = await sb.rpc("wms_posicoes", { p_almox: ORIGEM_SALDO[almox], p_codigos: null });
-      const m = new Map<string, { ends: string[]; det: string }>();
-      for (const p of (data ?? []) as { codigo_produto: string; lote: string; endereco: string; quantidade: number }[]) {
-        const k = chaveSku(p.codigo_produto); const o = m.get(k) ?? { ends: [], det: "" };
-        if (!o.ends.includes(p.endereco)) o.ends.push(p.endereco);
-        o.det += `${o.det ? "\n" : ""}${p.endereco} · lote ${p.lote || "(sem lote)"} · ${Number(p.quantidade).toLocaleString("pt-BR")}`;
-        m.set(k, o);
-      }
-      return m;
-    },
-    staleTime: 120_000,
-  });
-  const enderecoWms = (sku: string) => { const w = wmsQ.data?.get(chaveSku(sku)); return w ? <span className="mt-0.5 inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900 dark:bg-amber-950/40 dark:text-amber-200" title={w.det}><MapPin className="size-3" />{w.ends.join(" · ")}</span> : null; };
-  // Itens já conciliados por outra fonte (importação do Atlas) aparecem travados; o restante é conferido aqui.
-  const base: LinhaConf[] = itens.map((i) => {
-    const c = conc?.get(chaveSku(i.sku)); const a = anterior.get(chaveSku(i.sku));
-    const daqui = a && !a.ja_conciliado;
-    const externo = !!c && !daqui;
-    const saldo = a?.saldo_sistema ?? i.saldo ?? null;
-    const contada = a?.qtd_contada ?? (a?.status === "OK" ? saldo : null);
-    return { ...i, ja_conciliado: externo, status: externo ? (c!.divergente ? "DIVERGENTE" : "OK") : statusConciliacao(saldo, contada),
-      saldo_sistema: saldo, qtd_contada: externo ? null : contada, obs: a?.obs ?? null };
-  });
-  const [linhas, setLinhas] = useState<LinhaConf[]>(base);
-  const [obs, setObs] = useState(conf?.observacao ?? "");
-  const [salvando, setSalvando] = useState(false);
-  const set = (sku: string, p: Partial<LinhaConf>) => setLinhas((ls) => ls.map((l) => (l.sku === sku ? { ...l, ...p } : l)));
-  const sistemaDe = (l: LinhaConf) => l.saldo_sistema ?? estoqueQ.data?.get(chaveSku(l.sku))?.saldo ?? null;
-  const custoDe = (l: LinhaConf) => estoqueQ.data?.get(chaveSku(l.sku))?.custo ?? null;
-  const calc = linhas.map((l) => {
-    const sistema = sistemaDe(l);
-    const status: StatusConc = l.ja_conciliado ? l.status : statusConciliacao(sistema, l.qtd_contada);
-    const dif = l.ja_conciliado ? { qtd: null, custo: null } : diferencaConciliacao(sistema, l.qtd_contada, custoDe(l));
-    return { l, sistema, status, dif };
-  });
-  const conferidos = calc.filter((c) => c.status !== "NAO_CONFERIDO").length;
-  const divergentes = calc.filter((c) => c.status === "DIVERGENTE").length;
-  const novos = calc.filter((c) => !c.l.ja_conciliado && c.status !== "NAO_CONFERIDO").length;
-  const totalDifQtd = calc.reduce((s, c) => s + (c.dif.qtd ?? 0), 0);
-  const totalDifCusto = calc.reduce((s, c) => s + (c.dif.custo ?? 0), 0);
-  const prazo = "prazo" in situacao ? situacao.prazo : null;
-  const semSaldo = calc.some((c) => !c.l.ja_conciliado && c.l.qtd_contada !== null && c.sistema === null);
-  async function salvar() {
-    setSalvando(true);
-    try {
-      const p_itens = calc.map(({ l, sistema, status }) => ({ ...l, status, saldo_sistema: sistema }));
-      const { data, error } = await sb.rpc("registrar_conferencia_movimentados", { p_almox: almox, p_data: dia, p_itens, p_observacao: obs });
-      if (error) throw error;
-      toast.success(`Conciliação de ${nome} · ${dm(dia)} registrada no Atlas`, { description: `${data?.atlas_historico ?? 0} item(ns) sem divergência e ${data?.atlas_divergencias ?? 0} divergência(s) para investigar em Atlas › Divergências.` });
-      await qc.invalidateQueries({ queryKey: ["farol-movimentados"] }); onClose();
-    } catch (e: any) { toast.error(e?.message ?? "Não foi possível registrar a conferência"); } finally { setSalvando(false); }
-  }
-  const STATUS: Record<StatusConc, { t: string; c: string }> = {
-    OK: { t: "OK", c: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200" },
-    DIVERGENTE: { t: "Divergente", c: "bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-200" },
-    NAO_CONFERIDO: { t: "Pendente", c: "bg-muted text-muted-foreground" },
-  };
-  return <Dialog open onOpenChange={(o) => !o && !salvando && onClose()}>
-    <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
-      <DialogHeader>
-        <DialogTitle>Conciliação de movimentados · {nome} · {dm(dia)}</DialogTitle>
-        <DialogDescription>
-          {itens.length} item(ns) movimentado(s) nas bases{prazo ? ` · prazo: ${dm(prazo)}${hoje > prazo ? " (vencido)" : ""}` : ""}.
-          {" "}Como na ficha de contagem: informe a contagem e o sistema compara com o saldo sistêmico (Dif. = Contagem − Sistema, custo contábil total = Dif. × custo contábil). Itens já conciliados no Atlas ficam travados.
-          {conf && ` Última conferência no farol: ${conf.conferente_nome ?? "—"} em ${new Date(conf.conferido_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}.`}
-        </DialogDescription>
-      </DialogHeader>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <span>{conferidos} de {linhas.length} conciliado(s) · {divergentes} divergente(s)
-          {estoqueQ.isLoading && <span className="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground"><Loader2 className="size-3 animate-spin" />lendo saldo sistêmico…</span>}
-          {estoqueQ.isError && <span className="ml-2 text-xs text-destructive">Saldo sistêmico indisponível</span>}</span>
-        <Button size="sm" variant="outline" onClick={() => setLinhas((ls) => ls.map((l) => { const s = sistemaDe(l); return !l.ja_conciliado && l.qtd_contada === null && s !== null ? { ...l, qtd_contada: s } : l; }))}>Marcar pendentes como OK</Button>
-      </div>
-      {(() => {
-        type C = (typeof calc)[number];
-        const cSistema = ({ l, sistema }: C) => l.ja_conciliado ? <span className="text-muted-foreground">—</span>
-          : sistema !== null ? <span className="font-semibold">{sistema.toLocaleString("pt-BR")}</span>
-          : estoqueQ.isLoading ? <span className="text-muted-foreground">…</span>
-          : <Input type="number" className="ml-auto h-7 w-24 text-right text-xs" value={l.saldo_sistema ?? ""} placeholder="saldo" aria-label={`Saldo sistêmico ${l.sku}`} onChange={(e) => set(l.sku, { saldo_sistema: e.target.value === "" ? null : Number(e.target.value) })} />;
-        const cContagem = ({ l }: C) => l.ja_conciliado ? <span className="text-xs text-muted-foreground">—</span>
-          : <Input type="number" min={0} inputMode="decimal" className="ml-auto h-7 w-24 text-right text-xs" value={l.qtd_contada ?? ""} placeholder="qtd" aria-label={`Contagem ${l.sku}`} onChange={(e) => set(l.sku, { qtd_contada: e.target.value === "" ? null : Number(e.target.value) })} />;
-        const cDif = ({ dif }: C) => <span className={`font-semibold tabular-nums ${corDif(dif.qtd)}`}>{dif.qtd === null ? "—" : fmtDif(dif.qtd)}</span>;
-        const cCusto = ({ l, dif }: C) => <span className={`font-semibold tabular-nums ${corDif(dif.custo)}`} title={custoDe(l) == null ? "SKU sem custo contábil no estoque sistêmico" : `Custo contábil unitário: ${brl(custoDe(l)!)}`}>
-          {dif.qtd === null ? "—" : dif.custo === null ? "sem custo" : brl(dif.custo)}</span>;
-        const cStatus = ({ l, status }: C) => l.ja_conciliado
-          ? <span className={`text-[11px] font-semibold ${status === "DIVERGENTE" ? "text-destructive" : "text-emerald-600"}`}>Atlas · {status === "DIVERGENTE" ? "divergente" : "OK"}</span>
-          : <span className={`whitespace-nowrap rounded px-2 py-0.5 text-[11px] font-semibold ${STATUS[status].c}`}>{STATUS[status].t}</span>;
-        const vazio = <p className="py-6 text-center text-sm text-muted-foreground">Nenhum item movimentado nas bases neste dia{conc?.size ? ` (${conc.size} item(ns) conciliado(s) no Atlas sem movimento registrado nas bases)` : ""}.</p>;
-        const total = linhas.length > 0 && <>
-          <span className={`tabular-nums ${corDif(totalDifQtd)}`}>{fmtDif(Math.round(totalDifQtd * 10000) / 10000)}</span>
-          <span className={`tabular-nums ${corDif(totalDifCusto)}`}>{brl(totalDifCusto)}</span></>;
-        return <>
-          {/* Desktop: tabela com cabeçalho e total fixos (tabela nativa para o sticky funcionar dentro da rolagem). */}
-          <div className="hidden overflow-hidden rounded border sm:block"><div className="max-h-[45vh] overflow-auto">
-            <table className="w-full border-separate border-spacing-0 caption-bottom text-sm">
-              <TableHeader className="sticky top-0 z-10 bg-muted [&_th]:bg-muted"><TableRow>
-                <TableHead>SKU</TableHead><TableHead>Produto</TableHead><TableHead className="text-right">Qtd mov.</TableHead>
-                <TableHead className="text-right">Saldo sistêmico</TableHead><TableHead className="w-28 text-right">Contagem</TableHead>
-                <TableHead className="text-right">Dif. qtd</TableHead><TableHead className="text-right">Custo contábil total</TableHead><TableHead className="text-center">Status</TableHead>
-              </TableRow></TableHeader>
-              <TableBody className="[&_td]:border-b">{calc.map((c) => <TableRow key={c.l.sku} className={c.l.ja_conciliado ? "bg-muted/40" : ""}>
-                <TableCell className="font-mono text-xs">{c.l.sku}</TableCell>
-                <TableCell className="text-xs">{c.l.descricao}{c.l.lotes?.length ? <span className="block text-[10px] text-muted-foreground">Lotes: {c.l.lotes.join(", ")}</span> : null}{enderecoWms(c.l.sku)}</TableCell>
-                <TableCell className="text-right text-xs tabular-nums">{c.l.qtd.toLocaleString("pt-BR")}</TableCell>
-                <TableCell className="text-right text-xs tabular-nums">{cSistema(c)}</TableCell>
-                <TableCell className="text-right">{cContagem(c)}</TableCell>
-                <TableCell className="text-right text-xs">{cDif(c)}</TableCell>
-                <TableCell className="text-right text-xs">{cCusto(c)}</TableCell>
-                <TableCell className="text-center">{cStatus(c)}</TableCell>
-              </TableRow>)}
-              {!linhas.length && <TableRow><TableCell colSpan={8}>{vazio}</TableCell></TableRow>}</TableBody>
-              {linhas.length > 0 && <tfoot className="sticky bottom-0 z-10 bg-muted text-xs font-semibold"><tr>
-                <td colSpan={5} className="p-2 text-right">Total</td>
-                <td className="p-2 text-right"><span className={`tabular-nums ${corDif(totalDifQtd)}`}>{fmtDif(Math.round(totalDifQtd * 10000) / 10000)}</span></td>
-                <td className="p-2 text-right"><span className={`tabular-nums ${corDif(totalDifCusto)}`}>{brl(totalDifCusto)}</span></td>
-                <td />
-              </tr></tfoot>}
-            </table>
-          </div></div>
-          {/* Celular: um cartão por item, no mesmo formato da ficha de contagem. */}
-          <div className="max-h-[50vh] space-y-2 overflow-auto sm:hidden">
-            {calc.map((c) => <div key={c.l.sku} className={`rounded border p-2 text-xs ${c.l.ja_conciliado ? "bg-muted/40" : "bg-card"}`}>
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0"><span className="font-mono text-[11px] text-muted-foreground">{c.l.sku}</span><p className="font-medium">{c.l.descricao}</p>
-                  {c.l.lotes?.length ? <p className="break-all text-[10px] text-muted-foreground">Lotes: {c.l.lotes.join(", ")}</p> : null}{enderecoWms(c.l.sku)}</div>
-                {cStatus(c)}
-              </div>
-              <div className="mt-2 grid grid-cols-3 items-center gap-2">
-                <div><p className="text-[10px] text-muted-foreground">Qtd mov.</p><p className="tabular-nums">{c.l.qtd.toLocaleString("pt-BR")}</p></div>
-                <div><p className="text-[10px] text-muted-foreground">Saldo sistêmico</p><div className="tabular-nums [&_input]:ml-0">{cSistema(c)}</div></div>
-                <div><p className="text-[10px] text-muted-foreground">Contagem</p><div className="[&_input]:ml-0 [&_input]:w-full">{cContagem(c)}</div></div>
-                <div><p className="text-[10px] text-muted-foreground">Dif. qtd</p>{cDif(c)}</div>
-                <div className="col-span-2"><p className="text-[10px] text-muted-foreground">Custo contábil total</p>{cCusto(c)}</div>
-              </div>
-            </div>)}
-            {!linhas.length && vazio}
-            {linhas.length > 0 && <div className="sticky bottom-0 flex justify-between gap-3 rounded border bg-muted p-2 text-xs font-semibold"><span>Total</span><span className="flex gap-4">{total}</span></div>}
-          </div>
-        </>;
-      })()}
-      {semSaldo && <p className="text-xs text-amber-700">Há itens contados sem saldo sistêmico: informe o saldo para comparar com a contagem.</p>}
-      <Textarea placeholder="Observação (opcional): o que foi encontrado, tratativa das divergências…" value={obs} maxLength={1000} onChange={(e) => setObs(e.target.value)} className="min-h-16" />
-      <DialogFooter>
-        <Button variant="ghost" onClick={onClose} disabled={salvando}>Cancelar</Button>
-        <Button onClick={() => void salvar()} disabled={salvando || !novos || semSaldo}>{salvando && <Loader2 className="size-4 animate-spin" />}Registrar conciliação ({novos})</Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>;
-}
-
-/** Importa a planilha de movimentação do ERP (aba "Planilha2" ou a primeira) como base do farol. */
 function ImportarErpDialog({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const [arquivo, setArquivo] = useState<string | null>(null);
