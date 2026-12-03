@@ -36,6 +36,8 @@ export async function gerarFechamentoOficial(invId: string, progresso?: (t: stri
   if (error) throw error;
   if (inv.status !== "finalizado") throw new Error("Finalize o inventário antes de gerar o fechamento oficial.");
   if (inv.fechamento_id) throw new Error(`Este inventário já gerou o fechamento #${inv.fechamento_id}.`);
+  const adm = await sb.rpc("inv_sou_admin");
+  if (adm.data !== true) throw new Error("Somente o Administrador gera o fechamento oficial do inventário.");
   progresso?.("lendo a contagem final…");
   const itens: any[] = [];
   for (let de = 0; ; de += 1000) {
@@ -50,7 +52,8 @@ export async function gerarFechamentoOficial(invId: string, progresso?: (t: stri
   const planilha: Planilha = { abas: [ABA_FECHAMENTO], ler: () => linhas };
   const ctx = await carregarContexto();
   const res = await importarFechamento(planilha, `Contagem de Inventário #${inv.numero} · ${inv.titulo}`, ABA_FECHAMENTO, ctx, progresso);
-  await sb.from("inv_inventarios").update({ fechamento_id: res.fechamentoId, fechamento_gerado_em: new Date().toISOString() }).eq("id", invId);
+  const vinc = await sb.from("inv_inventarios").update({ fechamento_id: res.fechamentoId, fechamento_gerado_em: new Date().toISOString() }).eq("id", invId);
+  if (vinc.error) throw vinc.error;
   return res;
 }
 
