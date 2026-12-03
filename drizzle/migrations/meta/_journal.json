@@ -708,6 +708,20 @@
       "when": 1795500060000,
       "tag": "0100_inventario_padronizacao_historica",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1795500120000,
+      "tag": "0101_pre_inventario_auditoria_dados",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1795600000000,
+      "tag": "0102_atlas_transferencias_erp",
+      "breakpoints": true
     }
   ]
 }
