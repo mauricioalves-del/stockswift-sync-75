@@ -9,6 +9,15 @@ export type TransitoMissao = { qtd: number; notas: number; detalhes: string[] };
 type Loja = { codigo: string; almoxarifado: string };
 const normalizarAlmox = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
 
+/** A nota (pelo almox de destino escrito nela) chega ao almoxarifado `origem`? Mesma regra do trânsito da missão. */
+export function notaChegaNoAlmox(almoxNota: string | null | undefined, origem: string, lojas: Loja[], cd: string): boolean {
+  const almox = String(almoxNota ?? ""); if (!origem) return false;
+  if (normalizarAlmox(almox) === normalizarAlmox(origem)) return true;
+  const destino = destinoNota(normalizarAlmox(almox));
+  const destinoAlmox = destino === "CD" ? cd : lojas.find((l) => l.codigo === destino)?.almoxarifado;
+  return !!destinoAlmox && normalizarAlmox(destinoAlmox) === normalizarAlmox(origem);
+}
+
 /** Informação de conferência: nunca integra o saldo congelado nem a divergência. */
 export function somarTransitoMissao(
   notas: NotaTransitoMissao[], origem: string | null, skus: string[], lojas: Loja[], cd: string,
