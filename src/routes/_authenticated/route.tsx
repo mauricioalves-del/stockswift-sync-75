@@ -4,10 +4,12 @@ import { AppShell } from "@/components/app/AppShell";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
-  beforeLoad: async () => {
+  beforeLoad: async ({ location }) => {
+    // Guarda o destino (ex.: link da conferência no e-mail diário) para voltar a ele depois do login.
+    const lembrar = () => { try { sessionStorage.setItem("pos-login", location.href); } catch { /* sem storage */ } };
     try {
       const { data, error } = await supabase.auth.getUser();
-      if (error || !data.user) throw redirect({ to: "/auth" });
+      if (error || !data.user) { lembrar(); throw redirect({ to: "/auth" }); }
       return { user: data.user };
     } catch (err) {
       // Repassa o redirecionamento; qualquer outra falha (rede, sessão
@@ -15,6 +17,7 @@ export const Route = createFileRoute("/_authenticated")({
       // de derrubar a árvore React e deixar a tela em branco.
       if (isRedirect(err)) throw err;
       console.error("[_authenticated] falha ao validar sessão", err);
+      lembrar();
       throw redirect({ to: "/auth" });
     }
   },
