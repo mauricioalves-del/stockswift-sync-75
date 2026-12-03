@@ -11,9 +11,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatBRL } from "@/lib/inventory";
 import { fetchAll } from "@/lib/fetch-all";
-import { Gift, Utensils, Sparkles, Package, TrendingUp, TrendingDown, List, Download } from "lucide-react";
+import { filtrarDetalhesBaixas } from "@/lib/investimento-detalhes";
+import { Gift, Utensils, Sparkles, Package, TrendingUp, TrendingDown, List, Download, Search } from "lucide-react";
 import {
   ResponsiveContainer, ComposedChart, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, LabelList, Cell,
   Line, PieChart, Pie, FunnelChart, Funnel,
@@ -108,57 +110,135 @@ type ListaCtx = { titulo: string; linhas: any[] } | null;
 
 function ListaCompletaDialog({ ctx, onOpenChange }: { ctx: ListaCtx; onOpenChange: (o: boolean) => void }) {
   const [busca, setBusca] = useState("");
-  const linhas = useMemo(() => {
-    const t = busca.trim().toLowerCase();
-    const base = ctx?.linhas ?? [];
-    return (t
-      ? base.filter((l) => [l.codigo_produto, l.descricao, l.contexto_baixa, l.id_local, l.responsavel_nome, l.motivoNome]
-          .filter(Boolean).some((v) => String(v).toLowerCase().includes(t)))
-      : base
-    ).slice().sort((a, b) => Number(b.valor_total || 0) - Number(a.valor_total || 0));
-  }, [ctx, busca]);
+  const [motivo, setMotivo] = useState("TODOS");
+  const [almoxarifado, setAlmoxarifado] = useState("TODOS");
+  const base = ctx?.linhas ?? [];
+  const motivos = useMemo(() => [...new Set(base.map((l) => l.motivoNome).filter(Boolean))].sort() as string[], [base]);
+  const almoxarifados = useMemo(() => [...new Set(base.map((l) => l.id_local || "Não informado"))].sort() as string[], [base]);
+  const linhas = useMemo(() => filtrarDetalhesBaixas(base, { motivo, almoxarifado, busca })
+    .slice()
+    .sort((a, b) => Number(b.valor_total || 0) - Number(a.valor_total || 0)), [base, motivo, almoxarifado, busca]);
   const total = linhas.reduce((s, l) => s + Number(l.valor_total || 0), 0);
+  const data = (valor: unknown) => valor ? String(valor).slice(0, 10).split("-").reverse().join("/") : "—";
+  const texto = (valor: unknown) => valor === null || valor === undefined || valor === "" ? "—" : String(valor);
+  const celula = "max-w-[220px] px-2 py-1.5 align-top";
+  const cabecalho = "whitespace-nowrap px-2 py-2 text-left font-medium";
 
   return (
     <Dialog open={!!ctx} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[95vw] w-[95vw] max-h-[90vh] overflow-hidden flex flex-col">
-        <DialogHeader><DialogTitle>{ctx?.titulo}</DialogTitle></DialogHeader>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <Badge variant="secondary">{linhas.length} lançamento(s)</Badge>
-          <Badge variant="secondary">Total {formatBRL(total)}</Badge>
-          <Input className="h-8 w-64 ml-auto" placeholder="Buscar SKU, produto, contexto..." value={busca} onChange={(e) => setBusca(e.target.value)} />
+      <DialogContent className="flex h-[92vh] w-[98vw] max-w-[98vw] flex-col overflow-hidden p-4 sm:p-6">
+        <DialogHeader className="shrink-0">
+          <DialogTitle>{ctx?.titulo}</DialogTitle>
+        </DialogHeader>
+        <div className="grid shrink-0 gap-2 md:grid-cols-[minmax(180px,0.8fr)_minmax(180px,0.8fr)_minmax(240px,1.4fr)]">
+          <div>
+            <Label className="text-xs">Motivo (status operacional)</Label>
+            <Select value={motivo} onValueChange={setMotivo}>
+              <SelectTrigger aria-label="Filtrar por motivo"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="TODOS">Todos os motivos</SelectItem>
+                {motivos.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label className="text-xs">Almoxarifado</Label>
+            <Select value={almoxarifado} onValueChange={setAlmoxarifado}>
+              <SelectTrigger aria-label="Filtrar por almoxarifado"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="TODOS">Todos os almoxarifados</SelectItem>
+                {almoxarifados.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label className="text-xs">Buscar produto</Label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
+              <Input className="pl-9" placeholder="Digite o SKU ou o nome do produto" value={busca} onChange={(e) => setBusca(e.target.value)} />
+            </div>
+          </div>
         </div>
-        <div className="overflow-auto flex-1 border rounded-md mt-2">
-          <table className="w-full text-xs">
-            <thead className="sticky top-0 bg-muted/80 backdrop-blur text-muted-foreground">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 py-2 text-xs">
+          <Badge variant="secondary">{linhas.length} de {base.length} lançamento(s)</Badge>
+          <Badge variant="secondary">Total filtrado {formatBRL(total)}</Badge>
+          {(motivo !== "TODOS" || almoxarifado !== "TODOS" || busca) && (
+            <Button type="button" variant="ghost" size="sm" className="ml-auto h-7" onClick={() => { setMotivo("TODOS"); setAlmoxarifado("TODOS"); setBusca(""); }}>
+              Limpar filtros
+            </Button>
+          )}
+        </div>
+        <div className="mt-1 flex-1 overflow-auto rounded-md border">
+          <table className="w-full min-w-max border-collapse text-xs">
+            <thead className="sticky top-0 z-10 bg-muted text-muted-foreground shadow-sm">
               <tr>
-                <th className="py-1.5 px-2 text-left">Data</th>
-                <th className="py-1.5 px-2 text-left">SKU</th>
-                <th className="py-1.5 px-2 text-left">Produto</th>
-                <th className="py-1.5 px-2 text-left">Motivo</th>
-                <th className="py-1.5 px-2 text-left">Contexto</th>
-                <th className="py-1.5 px-2 text-left">Almox.</th>
-                <th className="py-1.5 px-2 text-left">Responsável</th>
-                <th className="py-1.5 px-2 text-right">Qtd</th>
-                <th className="py-1.5 px-2 text-right">Valor</th>
+                <th className={cabecalho}>Solicitação</th>
+                <th className={cabecalho}>Ocorrência</th>
+                <th className={cabecalho}>SKU</th>
+                <th className={cabecalho}>Produto</th>
+                <th className={cabecalho}>NF baixada</th>
+                <th className={cabecalho}>Data NF</th>
+                <th className={cabecalho}>Chave NF</th>
+                <th className={cabecalho}>Motivo</th>
+                <th className={cabecalho}>Status</th>
+                <th className={cabecalho}>Almox.</th>
+                <th className={cabecalho}>Contexto</th>
+                <th className={cabecalho}>Lote</th>
+                <th className={cabecalho}>Qtd</th>
+                <th className={cabecalho}>UM</th>
+                <th className={cabecalho}>Custo unit.</th>
+                <th className={cabecalho}>Valor</th>
+                <th className={cabecalho}>Centro de custo</th>
+                <th className={cabecalho}>Responsável</th>
+                <th className={cabecalho}>Origem</th>
+                <th className={cabecalho}>Categoria</th>
+                <th className={cabecalho}>Subcategoria</th>
+                <th className={cabecalho}>Aprovação</th>
+                <th className={cabecalho}>Execução</th>
+                <th className={cabecalho}>Observação</th>
+                <th className={cabecalho}>Obs. NF</th>
+                <th className={cabecalho}>Comentário aprovação</th>
+                <th className={cabecalho}>Anexos</th>
               </tr>
             </thead>
             <tbody>
               {linhas.map((l) => (
                 <tr key={l.id} className="border-t hover:bg-muted/40">
-                  <td className="py-1 px-2 whitespace-nowrap">{String(l.data_solicitacao).slice(0, 10).split("-").reverse().join("/")}</td>
-                  <td className="py-1 px-2 font-mono">{l.codigo_produto}</td>
-                  <td className="py-1 px-2 max-w-[280px] truncate" title={l.descricao}>{l.descricao}</td>
-                  <td className="py-1 px-2">{l.motivoNome}</td>
-                  <td className="py-1 px-2">{l.contexto_baixa || "—"}</td>
-                  <td className="py-1 px-2">{l.id_local || "—"}</td>
-                  <td className="py-1 px-2">{l.responsavel_nome || "—"}</td>
-                  <td className="py-1 px-2 text-right tabular-nums">{Number(l.quantidade).toLocaleString("pt-BR")}</td>
-                  <td className="py-1 px-2 text-right tabular-nums font-semibold">{formatBRL(l.valor_total)}</td>
+                  <td className={`${celula} whitespace-nowrap`}>{data(l.data_solicitacao)}</td>
+                  <td className={`${celula} whitespace-nowrap`}>{data(l.data_ocorrencia)}</td>
+                  <td className={`${celula} font-mono`}>{texto(l.codigo_produto)}</td>
+                  <td className={`${celula} min-w-[220px]`} title={l.descricao}>{texto(l.descricao)}</td>
+                  <td className={`${celula} whitespace-nowrap font-semibold`}>{texto(l.nfe_baixa_numero)}{l.nfe_baixa_serie ? ` · série ${l.nfe_baixa_serie}` : ""}</td>
+                  <td className={`${celula} whitespace-nowrap`}>{data(l.nfe_baixa_data)}</td>
+                  <td className={celula} title={l.nfe_baixa_chave}><span className="block max-w-[180px] truncate">{texto(l.nfe_baixa_chave)}</span></td>
+                  <td className={`${celula} whitespace-nowrap`}>{texto(l.motivoNome)}</td>
+                  <td className={`${celula} whitespace-nowrap`}><Badge variant="outline">{texto(l.status_fluxo)}</Badge></td>
+                  <td className={`${celula} whitespace-nowrap`}>{texto(l.id_local)}</td>
+                  <td className={celula}>{texto(l.contexto_baixa)}</td>
+                  <td className={`${celula} whitespace-nowrap`}>{texto(l.lote)}</td>
+                  <td className={`${celula} whitespace-nowrap text-right tabular-nums`}>{Number(l.quantidade || 0).toLocaleString("pt-BR")}</td>
+                  <td className={celula}>{texto(l.unidade)}</td>
+                  <td className={`${celula} whitespace-nowrap text-right tabular-nums`}>{l.custo_unitario === null || l.custo_unitario === undefined ? "—" : formatBRL(l.custo_unitario)}</td>
+                  <td className={`${celula} whitespace-nowrap text-right font-semibold tabular-nums`}>{formatBRL(l.valor_total)}</td>
+                  <td className={celula}>{texto(l.centro_custo)}</td>
+                  <td className={celula}>{texto(l.responsavel_nome)}</td>
+                  <td className={celula}>{texto(l.origem || l.origem_lancamento)}</td>
+                  <td className={celula}>{texto(l.categoria)}</td>
+                  <td className={celula}>{texto(l.subcategoria)}</td>
+                  <td className={`${celula} whitespace-nowrap`}>{data(l.data_aprovacao)}</td>
+                  <td className={`${celula} whitespace-nowrap`}>{data(l.data_execucao)}</td>
+                  <td className={celula} title={l.observacao}>{texto(l.observacao)}</td>
+                  <td className={celula} title={l.nfe_baixa_observacao}>{texto(l.nfe_baixa_observacao)}</td>
+                  <td className={celula} title={l.comentario_aprovacao}>{texto(l.comentario_aprovacao)}</td>
+                  <td className={`${celula} whitespace-nowrap`}>
+                    {l.foto_url && <a className="mr-2 text-primary underline" href={l.foto_url} target="_blank" rel="noreferrer">Foto</a>}
+                    {l.documento_baixa_url && <a className="text-primary underline" href={l.documento_baixa_url} target="_blank" rel="noreferrer">Documento</a>}
+                    {!l.foto_url && !l.documento_baixa_url && "—"}
+                  </td>
                 </tr>
               ))}
               {!linhas.length && (
-                <tr><td colSpan={9} className="py-6 text-center text-muted-foreground">Nenhum lançamento encontrado.</td></tr>
+                <tr><td colSpan={27} className="py-10 text-center text-muted-foreground">Nenhum lançamento encontrado com esses filtros.</td></tr>
               )}
             </tbody>
           </table>
@@ -190,7 +270,7 @@ export function InvestimentoOperacionalDashboard({ embutido = false }: { embutid
       return fetchAll<any>((f, t) =>
         (supabase as any)
           .from("baixa_operacional")
-          .select("id, codigo_produto, descricao, id_local, motivo_baixa_id, contexto_baixa, valor_total, quantidade, data_solicitacao, responsavel_nome, status_fluxo")
+          .select("*")
           .in("motivo_baixa_id", ids)
           .neq("status_fluxo", "REPROVADA")
           .gte("data_solicitacao", fromTs)
@@ -290,6 +370,12 @@ export function InvestimentoOperacionalDashboard({ embutido = false }: { embutid
 
   const loading = motivosQ.isLoading || baixasQ.isLoading;
   const evolucao = view.momAtual != null && view.momAtual > 0;
+  const abrirDetalhesMes = (estado: any) => {
+    const mes = estado?.activeLabel;
+    if (typeof mes !== "string") return;
+    const linhas = view.todasLinhas.filter((b) => fmtMonth(String(b.data_solicitacao).slice(0, 7)) === mes);
+    setLista({ titulo: `Baixas de ${mes} — detalhes completos`, linhas });
+  };
 
   return (
     <div className="space-y-4">
@@ -410,8 +496,9 @@ export function InvestimentoOperacionalDashboard({ embutido = false }: { embutid
           {view.ultimo && <span className="text-slate-300">{view.ultimo.mes}: {formatBRL(view.ultimo.total)}</span>}
           {view.penultimo && <span className="text-slate-400">{view.penultimo.mes}: {formatBRL(view.penultimo.total)}</span>}
         </div>
+        <div className="pb-1 text-center text-[11px] text-slate-400">Dê um duplo clique na coluna do mês para abrir todas as baixas e notas fiscais.</div>
         <ResponsiveContainer width="100%" height={380}>
-          <ComposedChart data={view.tendencia} margin={{ top: 28, right: 20, left: 10, bottom: 5 }}>
+          <ComposedChart data={view.tendencia} margin={{ top: 28, right: 20, left: 10, bottom: 5 }} onDoubleClick={abrirDetalhesMes} className="cursor-pointer">
             <CartesianGrid strokeDasharray="3 3" stroke="#2a3548" />
             <XAxis dataKey="mes" tick={{ fill: "#cbd5e1", fontSize: 11 }} />
             <YAxis yAxisId="v" tick={{ fill: "#cbd5e1", fontSize: 11 }} tickFormatter={fmtCompact} width={70} />
@@ -641,7 +728,7 @@ export function InvestimentoOperacionalDashboard({ embutido = false }: { embutid
         </CardContent>
       </Card>
 
-      <ListaCompletaDialog ctx={lista} onOpenChange={(o) => !o && setLista(null)} />
+      {lista && <ListaCompletaDialog key={lista.titulo} ctx={lista} onOpenChange={(o) => !o && setLista(null)} />}
     </div>
   );
 }

@@ -1,5 +1,9 @@
 # Correção de grupos das Baixas Operacionais
 
+## Investimento Operacional: detalhes do gráfico
+- [x] Abrir os lançamentos do mês por duplo clique no gráfico, com NF e todos os detalhes registrados.
+- [x] Filtrar a janela por motivo, almoxarifado e busca de produto; quatro testes passaram e a tela autenticada confirmou 227 lançamentos, NF, busca por SKU e filtros combinados, sem alterar cálculos ou baixas.
+
 ## Cotações de transporte: botão de edição
 - [x] Edição abre em janela visível no computador e celular; salvamento e releitura da RTX na solicitação #16 verificados com R$ 1.500,00 preservado, sem erros.
 
