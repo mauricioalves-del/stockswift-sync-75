@@ -171,6 +171,14 @@ Deno.serve(async (req) => {
     // Cada almoxarifado tem o seu disparo (body.almox = GERAL | PROCESSO | QUALIDADE | PARA); sem almox, envia os quatro.
     const alvo = typeof body?.almox === "string" ? String(body.almox).toUpperCase() : null;
     const hoje = hojeSP();
+    // Link direto para a tela de conferência do almoxarifado/dia (alternativa à planilha anexa).
+    const appUrl = ((await getCfg(admin, "app_url")) || "https://stockswift-sync-75.lovable.app").replace(/\/+$/, "");
+    const botao = (id: string) => {
+      const url = `${appUrl}/conferencia-movimentados/${id === "GERAL" ? "FABRICA" : id}/${dia}`;
+      return `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:4px 0 18px"><tr><td style="border-radius:6px;background:#1d4ed8">`
+        + `<a href="${url}" target="_blank" style="display:inline-block;padding:11px 22px;font-family:Arial,sans-serif;font-size:14px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px">Conferir pelo sistema</a>`
+        + `</td></tr></table>`;
+    };
     for (const l of listas) {
       if (alvo && l.id !== alvo) continue;
       const to = paraLista(l.id);
@@ -182,7 +190,7 @@ Deno.serve(async (req) => {
       const p = (t: string) => `<p style="font-family:Arial,sans-serif;font-size:14px;color:#222;margin:0 0 14px">${t}</p>`;
       const html = `<div>${p("Prezados,")}${
         !movs.length ? p(`A movimentação do ERP referente à operação ${quando} ainda não foi importada no sistema, por isso a lista de contagem não pôde ser gerada.`) + p("Assim que a movimentação for importada, a lista será enviada.")
-        : l.linhas ? p(`Segue produtos movimentados referente a operação ${quando}.`) + p("Por gentileza, realizar contagem dos respectivos itens.")
+        : l.linhas ? p(`Segue produtos movimentados referente a operação ${quando}.`) + p("Por gentileza, realizar contagem dos respectivos itens. A contagem pode ser feita pela planilha anexa ou diretamente no sistema, pelo botão abaixo — a tela de conferência já abre com os itens do dia, o endereço no WMS e a conferência por lote em caso de divergência.") + botao(l.id)
         : p(`Não houve produtos movimentados no Almoxarifado ${esc(NOME_EMAIL[l.id])} referente a operação ${quando}.`) + p("Não há itens para contagem.")
       }</div>`;
       const r = await enviarGmail(rawEmail({ from, replyTo, to, subject: assunto, html, anexos: l.base64 ? [{ nome: l.nome, base64: l.base64 }] : [] }));
