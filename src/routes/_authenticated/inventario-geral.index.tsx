@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fetchAll } from "@/lib/fetch-all";
 import { dividirInventarios } from "@/lib/inventario-status";
-import { destinoRecontagem, participaRecontagem, recontagemValida } from "@/lib/inventario-recontagem";
+import { destinoRecontagem, participaRecontagem, validarPlanejamentoAuditado, type ModoRecontagem } from "@/lib/inventario-recontagem";
 import { dataHora, nomeUsuario, sb, StatusInv, type Usuario } from "@/components/inventario-geral/comum";
 
 export const Route = createFileRoute("/_authenticated/inventario-geral/")({ component: Pagina, head: () => ({ meta: [{ title: "Planejamento de Inventário · Inventário" }, { name: "description", content: "Planeje contagens de inventário e escolha a mesma dupla ou outra dupla para recontar." }, { property: "og:title", content: "Planejamento de Inventário · Inventário" }, { property: "og:description", content: "Inventários e planejamento de contagem e recontagem." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }) });
@@ -79,13 +79,13 @@ function Planejamento({ onCriado, invId }: { onCriado: () => void; invId?: strin
   } });
   const amanha = new Date(Date.now() + 86400000); amanha.setHours(7, 0, 0, 0);
   const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  const [f, setF] = useState({ titulo: "", almoxarifado: "", data: local(amanha), abc: "", padrao: "", exibir: false, tol: "5" });
+  const [f, setF] = useState({ titulo: "", almoxarifado: "", data: local(amanha), abc: "", padrao: "", exibir: false, tol: "5", modo: "outra_dupla" as ModoRecontagem, terceira: "" });
   const [duplas, setDuplas] = useState<DuplaForm[]>(() => [novaDupla(1, { reconta: true })]);
   const [status, setStatus] = useState("planejado"); const [carregado, setCarregado] = useState(!invId); const [removidas, setRemovidas] = useState<string[]>([]);
   useEffect(() => { if (!invId) return; (async () => {
     const [inv, du, gr] = await Promise.all([sb.from("inv_inventarios").select("*").eq("id", invId).single(), sb.from("inv_duplas").select("*").eq("inventario_id", invId).order("nome"), sb.from("inv_dupla_grupos").select("dupla_id, grupo").eq("inventario_id", invId)]);
     const v = inv.data; const ds: DuplaForm[] = (du.data ?? []).map((d: any) => ({ key: d.id, id: d.id, nome: d.nome, membro1: d.membro1 ?? "", membro2: d.membro2 ?? "", conta: d.conta, reconta: d.reconta, recontadaPor: d.recontada_por ?? "", grupos: (gr.data ?? []).filter((g: any) => g.dupla_id === d.id).map((g: any) => g.grupo) }));
-    setF({ titulo: v.titulo, almoxarifado: v.almoxarifado, data: local(new Date(v.data_geracao)), abc: v.criterio_abc ?? "", padrao: v.dupla_padrao_id ?? "", exibir: !!v.exibir_sistema, tol: String(v.tolerancia_pct ?? 5) });
+    setF({ titulo: v.titulo, almoxarifado: v.almoxarifado, data: local(new Date(v.data_geracao)), abc: v.criterio_abc ?? "", padrao: v.dupla_padrao_id ?? "", exibir: !!v.exibir_sistema, tol: String(v.tolerancia_pct ?? 5), modo: (v.modo_recontagem ?? "outra_dupla") as ModoRecontagem, terceira: v.terceira_dupla_id ?? "" });
     setDuplas(ds.length ? ds : duplas); setStatus(v.status); setCarregado(true);
   })(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [invId]);
   const [salvando, setSalvando] = useState(false);
@@ -93,7 +93,6 @@ function Planejamento({ onCriado, invId }: { onCriado: () => void; invId?: strin
   const pessoas = duplas.flatMap((d) => [d.membro1, d.membro2]).filter(Boolean);
   const upd = (k: string, p: Partial<DuplaForm>) => setDuplas(duplas.map((d) => (d.key === k ? { ...d, ...p } : d)));
   const semGrupo = (base.data?.grupos ?? []).filter((g) => !usados.has(g));
-  const recontadoras = duplas.filter((d) => d.reconta);
   const listaGerada = status !== "planejado";
   const padraoKey = f.padrao || duplas.find((d) => d.conta)?.key || "";
 
@@ -102,11 +101,11 @@ function Planejamento({ onCriado, invId }: { onCriado: () => void; invId?: strin
     if (duplas.some((d) => !d.membro1)) return toast.error("Cada dupla precisa de pelo menos um integrante.");
     if (new Set(pessoas).size !== pessoas.length) return toast.error("Uma pessoa não pode estar em duas duplas do mesmo inventário (a contagem é cega entre duplas).");
     if (!duplas.some((d) => d.conta)) return toast.error("Defina ao menos uma dupla de contagem.");
-    const semRec = duplas.find((d) => d.conta && !recontagemValida(d, duplas));
-    if (semRec) return toast.error(`Escolha a mesma dupla ou uma dupla habilitada para recontar a ${semRec.nome}.`);
+    const erroAud = validarPlanejamentoAuditado(duplas, f.modo, f.terceira);
+    if (erroAud) return toast.error(erroAud);
     setSalvando(true);
     try {
-      const cab: any = { titulo: f.titulo, exibir_sistema: f.exibir, tolerancia_pct: Number(f.tol.replace(",", ".")) || 0 };
+      const cab: any = { titulo: f.titulo, exibir_sistema: f.exibir, tolerancia_pct: Number(f.tol.replace(",", ".")) || 0, modo_recontagem: f.modo };
       if (!listaGerada) Object.assign(cab, { almoxarifado: f.almoxarifado, data_geracao: new Date(f.data).toISOString(), criterio_abc: f.abc || null });
       let id = invId;
       if (id) { const r = await sb.from("inv_inventarios").update(cab).eq("id", id); if (r.error) throw r.error; }
@@ -119,17 +118,17 @@ function Planejamento({ onCriado, invId }: { onCriado: () => void; invId?: strin
         else { const r = await sb.from("inv_duplas").insert(linha).select("id").single(); if (r.error) throw r.error; idPorKey.set(d.key, r.data.id); }
       }
       for (const d of duplas) {
-        const r = await sb.from("inv_duplas").update({ recontada_por: d.conta ? idPorKey.get(destinoRecontagem(d)) ?? null : null }).eq("id", idPorKey.get(d.key));
+        const r = await sb.from("inv_duplas").update({ recontada_por: d.conta && destinoRecontagem(d) ? idPorKey.get(destinoRecontagem(d)) ?? null : null }).eq("id", idPorKey.get(d.key));
         if (r.error) throw r.error;
       }
       await sb.from("inv_dupla_grupos").delete().eq("inventario_id", id);
       const gr = duplas.filter((d) => d.conta).flatMap((d) => d.grupos.map((g) => ({ inventario_id: id, dupla_id: idPorKey.get(d.key), grupo: g })));
       if (gr.length) { const r = await sb.from("inv_dupla_grupos").insert(gr); if (r.error) throw r.error; }
-      await sb.from("inv_inventarios").update({ dupla_padrao_id: idPorKey.get(padraoKey) ?? null }).eq("id", id);
+      await sb.from("inv_inventarios").update({ dupla_padrao_id: idPorKey.get(padraoKey) ?? null, terceira_dupla_id: f.terceira ? idPorKey.get(f.terceira) ?? null : null }).eq("id", id);
       if (listaGerada) {
         // Troca de dupla de recontagem: reatribui itens da recontagem ainda não recontados.
         for (const d of duplas) {
-          const dest = d.conta ? idPorKey.get(destinoRecontagem(d)) : undefined;
+          const dest = d.conta && destinoRecontagem(d) ? idPorKey.get(destinoRecontagem(d)) : undefined;
           if (!dest) continue;
           const rr = await sb.from("inv_itens").update({ dupla_recontagem_id: dest }).eq("inventario_id", id).eq("dupla_id", idPorKey.get(d.key)!).not("dupla_recontagem_id", "is", null).is("qtd_recontagem", null);
           if (rr.error) throw rr.error;
@@ -152,7 +151,9 @@ function Planejamento({ onCriado, invId }: { onCriado: () => void; invId?: strin
         <div><Label>Critério ABC (opcional)</Label><select disabled={listaGerada} className={sel} value={f.abc} onChange={(e) => setF({ ...f, abc: e.target.value })}><option value="">Todos os itens</option><option>A</option><option>B</option><option>C</option></select></div>
         <div><Label>Tolerância por SKU (%)</Label><Input value={f.tol} onChange={(e) => setF({ ...f, tol: e.target.value })} /></div>
         <div className="md:col-span-2"><Label>Produtos sem grupo atribuído vão para</Label><select className={sel} value={padraoKey} onChange={(e) => setF({ ...f, padrao: e.target.value })}>{duplas.filter((d) => d.conta).map((d) => <option key={d.key} value={d.key}>{d.nome}</option>)}</select></div>
-        <p className="text-xs text-muted-foreground md:col-span-4">Contagem cega: só o Administrador vê o saldo do sistema; as duplas recebem apenas o sinal sonoro e a vibração de "dentro da tolerância" ou "divergência".</p>
+        <div><Label>Recontagem (2ª contagem)</Label><select className={sel} value={f.modo} onChange={(e) => setF({ ...f, modo: e.target.value as ModoRecontagem })}><option value="outra_dupla">Por outra dupla (independente)</option><option value="dividir_dupla">Dividir a dupla: um conta, o outro reconta</option></select></div>
+        <div><Label>Responsável pela 3ª contagem</Label><select className={sel} value={f.terceira} onChange={(e) => setF({ ...f, terceira: e.target.value })}><option value="">Administrador</option>{duplas.map((d) => <option key={d.key} value={d.key}>{d.nome}</option>)}</select></div>
+        <p className="text-xs text-muted-foreground md:col-span-4">Inventário auditado: contagem cega (só o Administrador vê o saldo). Ao fechar todos os lotes de um SKU, se a 1ª contagem passar da tolerância o SKU vai na hora para a recontagem de outra pessoa — quem contou não reconta. 1ª = 2ª confirma divergência real de estoque (sem 3ª); 1ª ≠ 2ª vai para a 3ª contagem do responsável acima (que não pode ter contado nem recontado o SKU). Só o Administrador finaliza e gera o fechamento.</p>
       </div>
       <div className="space-y-3">
         <div className="flex items-center justify-between"><b className="flex items-center gap-2 text-sm"><Users className="size-4" />Duplas</b><Button size="sm" variant="outline" onClick={() => setDuplas([...duplas, novaDupla(duplas.length + 1)])}><Plus className="mr-1 size-4" />Dupla</Button></div>
@@ -171,7 +172,7 @@ function Planejamento({ onCriado, invId }: { onCriado: () => void; invId?: strin
                   <button key={g} type="button" disabled={dono != null && !ativo} onClick={() => upd(d.key, { grupos: ativo ? d.grupos.filter((x) => x !== g) : [...d.grupos, g] })}
                     className={`rounded-full border px-2 py-0.5 text-[11px] ${ativo ? "border-slate-900 bg-slate-900 text-white" : dono != null ? "opacity-30" : "hover:bg-muted"}`}>{g}</button>); })}</div></div>
               <div><div className="mb-1 text-[11px] font-semibold text-muted-foreground">Responsável pela recontagem</div>
-                <select aria-label={`Responsável pela recontagem de ${d.nome}`} className={sel} value={d.recontadaPor === d.key ? "" : d.recontadaPor} onChange={(e) => upd(d.key, { recontadaPor: e.target.value })}><option value="">Mesma pessoa / dupla</option>{recontadoras.filter((r) => r.key !== d.key).map((r) => <option key={r.key} value={r.key}>{r.nome}</option>)}</select></div>
+                <select aria-label={`Responsável pela recontagem de ${d.nome}`} className={sel} value={d.recontadaPor} onChange={(e) => upd(d.key, { recontadaPor: e.target.value })}><option value="">Automático — dupla livre com menos fila</option>{f.modo === "dividir_dupla" && d.membro2 && <option value={d.key}>A própria dupla (o outro integrante reconta)</option>}{duplas.filter((r) => r.key !== d.key).map((r) => <option key={r.key} value={r.key}>{r.nome}</option>)}</select></div>
             </div>}
           </div>))}
         {semGrupo.length > 0 && <p className="text-xs text-amber-700">{semGrupo.length} grupo(s) sem dupla — os itens deles irão para "{duplas.find((d) => d.key === padraoKey)?.nome ?? "—"}".</p>}
