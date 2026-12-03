@@ -84,7 +84,8 @@ export type Evidencia = { hipotese: string; verificacao: string; encontrado: boo
 export type Base = {
   pesos: Map<string, number>;
   descricoes: Map<string, string | null>;
-  transfPendentes: { sku: string; origem: string | null; destino: string | null }[];
+  /** Transferências sem entrada: livro-caixa do Atlas (com data de saída) e NFs de transferência pendentes de recebimento (atuais). */
+  transfPendentes: { sku: string; origem: string | null; destino: string | null; data?: string | null }[];
   pedidosPendentes: Map<string, number>;          // `${sku}|${almox}` → saldo pendente
   opsAbertas: Set<string>;                         // sku_produto_final com OP != Produzida
   consumoDivergente: Set<string>;                  // sku_material com qtd_diferenca != 0
@@ -125,10 +126,19 @@ export function avisoBaixaPendente(base: Base, d: Div): string | null {
   return `Há ${c.baixas.length} baixa${pl} pendente${pl} de aprovação no Relatório de Baixa ('${motivos}', solicitada${pl} por ${sol}), somando ${c.soma} unidade(s) — quantidade ${c.bem ? "compatível" : "parcialmente compatível"} com esta divergência (${c.falta} un.). Se aprovada${pl}, a divergência é resolvida automaticamente.`;
 }
 
+const skuNorm = (s: string | null | undefined) => String(s ?? "").trim().replace(/^0+(?=.)/, "");
+/** Janela da evidência de transferência: só conta saída sem entrada até 60 dias antes da detecção (base antiga não vira causa). */
+export const JANELA_TRANSFERENCIA_DIAS = 60;
+export function transferenciaVigente(dataSaida: string | null | undefined, deteccao: string): boolean {
+  if (!dataSaida) return true;
+  const dias = (Date.parse(deteccao.slice(0, 10)) - Date.parse(String(dataSaida).slice(0, 10))) / 86400000;
+  return dias >= -1 && dias <= JANELA_TRANSFERENCIA_DIAS;
+}
+
 // ---------- sinais de contexto (feature_extraction.py) ----------
 export function sinaisContexto(base: Base, d: Div) {
   const s = {
-    tem_transferencia_pendente: base.transfPendentes.some((t) => t.sku === d.sku && (t.origem === d.almoxarifado || t.destino === d.almoxarifado)),
+    tem_transferencia_pendente: base.transfPendentes.some((t) => skuNorm(t.sku) === skuNorm(d.sku) && (t.origem === d.almoxarifado || t.destino === d.almoxarifado) && transferenciaVigente(t.data, d.data_deteccao)),
     tem_pedido_compra_pendente: d.divergencia_qtd < 0 && (base.pedidosPendentes.get(`${d.sku}|${d.almoxarifado}`) ?? 0) > 0,
     tem_op_aberta: base.opsAbertas.has(d.sku),
     tem_consumo_divergente_bom: base.consumoDivergente.has(d.sku),
@@ -282,11 +292,31 @@ async function carregarBaixas(): Promise<Baixa[]> {
   return [...porOrigem.values()].filter((b) => b.data);
 }
 
+/** NFs de transferência ainda pendentes de recebimento (base atual), no código de almoxarifado do Atlas. */
+async function nfsTransferenciaPendentes(): Promise<Base["transfPendentes"]> {
+  try {
+    const { notaChegaNoAlmox } = await import("./missao-transito");
+    const [nfs, lojas, cfg] = await Promise.all([
+      lerTudo<any>("notas_transferencia_recebimento", "almox, cod_prod, dt_emissao, nota_cancelada", (q) => q.eq("recebimento", "Pendente")),
+      sb.from("abast_lojas").select("codigo, almoxarifado"),
+      sb.from("abast_config").select("valor").eq("chave", "cd_almoxarifado").maybeSingle(),
+    ]);
+    const cd = String((cfg as any).data?.valor || "Alm_SP_Fabrica"); const ls = ((lojas as any).data ?? []) as any[];
+    const out: Base["transfPendentes"] = [];
+    for (const n of nfs) {
+      if (String(n.nota_cancelada ?? "") === "S" || !n.cod_prod) continue;
+      const origem = Object.keys(ALMOX_SS_PARA_ATLAS).find((o) => notaChegaNoAlmox(n.almox, o, ls, cd));
+      if (origem) out.push({ sku: skuNorm(n.cod_prod), origem: ALMOX_SS_PARA_ATLAS[cd] ?? null, destino: ALMOX_SS_PARA_ATLAS[origem], data: n.dt_emissao ? String(n.dt_emissao).slice(0, 10) : null });
+    }
+    return out;
+  } catch { return []; }
+}
+
 export async function carregarBase(): Promise<Base> {
   const [hip, prod, transf, pedidos, receb, ops, consumo, bom, fat, divs, hist, baixas, feedback] = await Promise.all([
     lerTudo<any>("atlas_hipoteses", "codigo, peso_padrao", undefined, "codigo"),
     lerTudo<any>("atlas_produtos", "sku, descricao", undefined, "sku"),
-    lerTudo<any>("atlas_transferencias", "sku, almoxarifado_origem, almoxarifado_destino", (q) => q.is("data_entrada", null)),
+    lerTudo<any>("atlas_transferencias", "sku, almoxarifado_origem, almoxarifado_destino, data_saida", (q) => q.is("data_entrada", null)),
     lerTudo<any>("atlas_pedidos_compra", "id, sku, almoxarifado_destino, quantidade_pedida, status", (q) => q.in("status", ["Aberto", "Parcialmente_Recebido"])),
     lerTudo<any>("atlas_recebimentos_pedido", "pedido_id, quantidade_recebida"),
     lerTudo<any>("atlas_ordens_producao", "sku_produto_final, status", undefined, "numero_op"),
@@ -309,7 +339,7 @@ export async function carregarBase(): Promise<Base> {
   const base: Base = {
     pesos: new Map(hip.map((h: any) => [h.codigo, Number(h.peso_padrao ?? 20)])),
     descricoes: new Map(prod.map((p: any) => [p.sku, p.descricao])),
-    transfPendentes: transf.map((t: any) => ({ sku: t.sku, origem: t.almoxarifado_origem, destino: t.almoxarifado_destino })),
+    transfPendentes: [...transf.map((t: any) => ({ sku: t.sku, origem: t.almoxarifado_origem, destino: t.almoxarifado_destino, data: t.data_saida ? String(t.data_saida).slice(0, 10) : null })), ...(await nfsTransferenciaPendentes())],
     pedidosPendentes,
     opsAbertas: new Set(ops.filter((o: any) => o.status !== "Produzida").map((o: any) => o.sku_produto_final)),
     consumoDivergente: new Set(consumo.map((c: any) => c.sku_material)),
