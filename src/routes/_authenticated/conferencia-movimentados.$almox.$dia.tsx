@@ -102,7 +102,7 @@ function ConferenciaMovimentadosPage() {
   useEffect(() => {
     if (!linhas) return;
     const r: Rascunho = {};
-    for (const l of linhas) if (!l.ja_conciliado) r[chaveSku(l.sku)] = { qtd_contada: l.qtd_contada, obs: l.obs, aberto: l.aberto, lotes: l.lotes };
+    for (const l of linhas) if (!l.ja_conciliado || l.lotes || l.obs) r[chaveSku(l.sku)] = { qtd_contada: l.qtd_contada, obs: l.obs, aberto: l.aberto, lotes: l.lotes };
     try { localStorage.setItem(chaveRascunho, JSON.stringify(r)); } catch { /* armazenamento indisponível */ }
   }, [linhas, chaveRascunho]);
 
@@ -121,7 +121,7 @@ function ConferenciaMovimentadosPage() {
   const calc = ls.map((l) => { const sistema = sistemaDe(l); const contada = contadaDe(l); return { l, sistema, contada, status: statusDe(l), dif: l.ja_conciliado ? { qtd: null, custo: null } : diferencaConciliacao(sistema, contada, custoDe(l)) }; });
   const conferidos = calc.filter((c) => c.status !== "NAO_CONFERIDO").length;
   const divergentes = calc.filter((c) => c.status === "DIVERGENTE").length;
-  const novos = calc.filter((c) => !c.l.ja_conciliado && c.status !== "NAO_CONFERIDO").length;
+  const novos = calc.filter((c) => (!c.l.ja_conciliado && c.status !== "NAO_CONFERIDO") || (c.l.ja_conciliado && (totalLotes(c.l.lotes ?? []) !== null || !!c.l.obs))).length;
   const totalCusto = calc.reduce((s, c) => s + (c.dif.custo ?? 0), 0);
   const sit = situacaoDia(itens, conc, dia, hoje);
   const prazo = "prazo" in sit ? sit.prazo : null;
@@ -143,7 +143,7 @@ function ConferenciaMovimentadosPage() {
       // WMS: posição contada de cada lote (código × lote × almox), criando o endereço quando for novo.
       let wmsOk = 0; const wmsErros: string[] = [];
       for (const { l } of calc) for (const lo of l.lotes ?? []) {
-        if (l.ja_conciliado || lo.contagem === null || !lo.endereco.trim()) continue;
+        if (lo.contagem === null || !lo.endereco.trim()) continue;
         const r = await sb.rpc("wms_registrar_contagem", { p_almox: origem, p_codigo: l.sku, p_lote: lo.lote, p_endereco: lo.endereco.trim(), p_qtd: lo.contagem, p_descricao: l.descricao, p_referencia: `Conferência movimentados ${info!.nome} ${dm(dia)}` });
         if (r.error) wmsErros.push(`${l.sku}/${lo.lote || "s/ lote"}: ${r.error.message}`); else wmsOk++;
       }
@@ -191,7 +191,8 @@ function ConferenciaMovimentadosPage() {
         : !ls.length ? <Card><CardContent className="p-6 text-center text-sm text-muted-foreground">Nenhum item movimentado nas bases neste dia.</CardContent></Card>
         : <div className="space-y-2">{visiveis.map(({ l, sistema, contada, status, dif }) => {
           const temLotes = !!l.lotes; const lotesAtivos = l.aberto && temLotes;
-          const precisaLotes = status === "DIVERGENTE" && !l.ja_conciliado;
+          const precisaLotes = status === "DIVERGENTE";
+          const podeLotes = !l.ja_conciliado || l.conc_status === "DIVERGENTE";
           return (
             <Card key={l.sku} className={l.ja_conciliado ? "bg-muted/40" : status === "DIVERGENTE" ? "border-red-300 dark:border-red-900" : ""}>
               <CardContent className="space-y-2 p-3">
@@ -206,22 +207,23 @@ function ConferenciaMovimentadosPage() {
                   <div><p className="text-[10px] text-muted-foreground">Contagem{temLotes && totalLotes(l.lotes!) !== null ? " (soma dos lotes)" : ""}</p>
                     {l.ja_conciliado ? <p className="text-sm text-muted-foreground">—</p>
                       : temLotes && totalLotes(l.lotes!) !== null ? <p className="text-sm font-semibold tabular-nums">{nf(contada)}</p>
-                      : <Input type="number" inputMode="decimal" min={0} className="h-9 text-right" placeholder="qtd" value={l.qtd_contada ?? ""} onChange={(e) => set(l.sku, { qtd_contada: num(e.target.value) })} aria-label={`Contagem ${l.sku}`} />}
+                      : <Input type="number" inputMode="decimal" min={0} className="h-9 text-right" placeholder="qtd" value={l.qtd_contada ?? ""} onChange={(e) => set(l.sku, { qtd_contada: num(e.target.value) })}
+                          onBlur={() => { if (!l.aberto && !l.lotes && statusConciliacao(sistemaDe(l), l.qtd_contada) === "DIVERGENTE") abrirLotes(l); }} aria-label={`Contagem ${l.sku}`} />}
                   </div>
                   <div><p className="text-[10px] text-muted-foreground">Dif. / custo</p><p className={`text-sm font-semibold tabular-nums ${corDif(dif.qtd)}`}>{fmtDif(dif.qtd)}</p><p className={`text-[11px] tabular-nums ${corDif(dif.custo)}`}>{dif.qtd === null ? "" : dif.custo === null ? "sem custo" : brl(dif.custo)}</p></div>
                   <div className="col-span-2 flex items-center justify-end gap-2 sm:col-span-1">
                     {l.ja_conciliado ? <span className={`text-[11px] font-semibold ${status === "DIVERGENTE" ? "text-destructive" : "text-emerald-600"}`}>Atlas · {status === "DIVERGENTE" ? "divergente" : "OK"}</span>
                       : <span className={`whitespace-nowrap rounded px-2 py-0.5 text-[11px] font-semibold ${STATUS[status].c}`}>{STATUS[status].t}</span>}
-                    {!l.ja_conciliado && <Button size="sm" variant={precisaLotes && !lotesAtivos ? "default" : "outline"} className="h-8 gap-1" onClick={() => (lotesAtivos ? set(l.sku, { aberto: false }) : abrirLotes(l))}>
+                    {podeLotes && <Button size="sm" variant={precisaLotes && !lotesAtivos ? "default" : "outline"} className="h-8 gap-1" onClick={() => (lotesAtivos ? set(l.sku, { aberto: false }) : abrirLotes(l))}>
                       {lotesAtivos ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}<Layers className="size-4" />Lotes{l.lotes ? ` (${l.lotes.length})` : ""}</Button>}
                   </div>
                 </div>
-                {precisaLotes && !lotesAtivos && <p className="rounded bg-red-50 px-2 py-1 text-xs text-red-800 dark:bg-red-950/30 dark:text-red-200">Divergência: confira lote a lote para identificar a tratativa. <button type="button" className="font-semibold underline" onClick={() => abrirLotes(l)}>Abrir lotes</button></p>}
+                {precisaLotes && !lotesAtivos && podeLotes && <p className="rounded bg-red-50 px-2 py-1 text-xs text-red-800 dark:bg-red-950/30 dark:text-red-200">{l.ja_conciliado ? "Divergência apontada na conciliação do Atlas" : "Divergência"}: confira lote a lote para identificar a tratativa. <button type="button" className="font-semibold underline" onClick={() => abrirLotes(l)}>Abrir lotes</button></p>}
                 {lotesAtivos && <SublistaLotes l={l} conhecidos={conhecidos} onLote={(ch, p) => setLote(l.sku, ch, p)}
                   onAdd={() => set(l.sku, (x) => ({ lotes: [...(x.lotes ?? []), { chave: `novo:${Date.now()}`, lote: "", validade: null, sistema: 0, endereco: "", enderecosWms: [], contagem: null, novo: true }] }))}
                   onRemove={(ch) => set(l.sku, (x) => ({ lotes: (x.lotes ?? []).filter((lo) => lo.chave !== ch) }))}
                   onCadastrar={(codigo, ok) => setCadastro({ codigo, onOk: ok })} />}
-                {!l.ja_conciliado && (status === "DIVERGENTE" || l.obs) && <Input className="h-8 text-xs" placeholder="Tratativa / observação do item" value={l.obs} maxLength={300} onChange={(e) => set(l.sku, { obs: e.target.value })} />}
+                {(status === "DIVERGENTE" || l.obs) && <Input className="h-8 text-xs" placeholder="Tratativa / observação do item" value={l.obs} maxLength={300} onChange={(e) => set(l.sku, { obs: e.target.value })} />}
               </CardContent>
             </Card>);
         })}
@@ -285,10 +287,10 @@ function SublistaLotes({ l, conhecidos, onLote, onAdd, onRemove, onCadastrar }: 
 }
 
 function CadastroEndereco({ origem, codigo, onClose, onOk }: { origem: string; codigo: string; onClose: () => void; onOk: (c: string) => void }) {
-  const [cod, setCod] = useState(codigo.toUpperCase()); const [tipo, setTipo] = useState("estante"); const [desc, setDesc] = useState(""); const [salvando, setSalvando] = useState(false);
+  const [cod, setCod] = useState(codigo.toUpperCase()); const [tipo, setTipo] = useState(""); const [desc, setDesc] = useState(""); const [salvando, setSalvando] = useState(false);
   async function salvar() {
     setSalvando(true);
-    const r = await sb.rpc("wms_cadastrar_endereco", { p_almox: origem, p_codigo: cod, p_tipo: tipo, p_descricao: desc || null });
+    const r = await sb.rpc("wms_cadastrar_endereco", { p_almox: origem, p_codigo: cod, p_tipo: tipo || null, p_descricao: desc || null });
     setSalvando(false);
     if (r.error) return toast.error(r.error.message);
     toast.success(`Endereço ${r.data?.codigo ?? cod} cadastrado no WMS`); onOk(r.data?.codigo ?? cod);
@@ -300,7 +302,7 @@ function CadastroEndereco({ origem, codigo, onClose, onOk }: { origem: string; c
         <div className="space-y-2 text-sm">
           <label className="block text-xs font-semibold">Código do endereço<Input className="mt-1 font-mono uppercase" value={cod} onChange={(e) => setCod(e.target.value.toUpperCase())} placeholder="Ex.: K4, PP-03, CAMARA 1" /></label>
           <label className="block text-xs font-semibold">Tipo<select className="mt-1 h-9 w-full rounded-md border bg-background px-2" value={tipo} onChange={(e) => setTipo(e.target.value)}>
-            {[["estante", "Estante"], ["porta_palete", "Porta-palete"], ["camara_fria", "Câmara fria"], ["area", "Área / chão"], ["recebimento", "Recebimento"], ["expedicao", "Expedição"], ["quarentena", "Quarentena"], ["outro", "Outro"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+            {[["", "Automático (pelo código)"], ["estante", "Estante"], ["porta_palete", "Porta-palete"], ["camara_fria", "Câmara fria"], ["area", "Área / chão"], ["recebimento", "Recebimento"], ["expedicao", "Expedição"], ["quarentena", "Quarentena"], ["outro", "Outro"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
           <label className="block text-xs font-semibold">Descrição (opcional)<Input className="mt-1" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Ex.: prateleira ao lado da câmara" /></label>
         </div>
         <DialogFooter><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button onClick={() => void salvar()} disabled={salvando || !cod.trim()}>{salvando && <Loader2 className="size-4 animate-spin" />}Cadastrar</Button></DialogFooter>
