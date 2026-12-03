@@ -8,6 +8,8 @@ import { sounds } from "@/lib/audio";
 import { gerarFechamentoOficial } from "@/lib/inventario-geral-fechamento";
 import { AcoesPosInventario } from "@/components/inventario-geral/AcoesPosInventario";
 import { TerceiraContagem } from "@/components/inventario-geral/TerceiraContagem";
+import { EtapaBadge, FinalizarDialog, FluxoAuditado } from "@/components/inventario-geral/FluxoAuditado";
+import { RelatorioAuditoriaButton } from "@/components/inventario-geral/RelatorioAuditoria";
 import { somarTransitoMissao, type NotaTransitoMissao, type TransitoMissao } from "@/lib/missao-transito";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -35,7 +37,7 @@ function Pagina() {
     return { inv: inv.data as any, duplas: (du.data ?? []) as any[], gestor: g.data === true, uid: me.data.user?.id as string };
   } });
   const { isAdmin } = useRole();
-  const [tentou, setTentou] = useState(false); const [gerando, setGerando] = useState(false);
+  const [tentou, setTentou] = useState(false); const [gerando, setGerando] = useState(false); const [finalizando, setFinalizando] = useState(false);
   useEffect(() => { // gera a lista sozinho quando chega a data/hora planejada
     const v = q.data?.inv; if (!v || tentou || v.status !== "planejado" || Date.parse(v.data_geracao) > Date.now()) return;
     setTentou(true); sb.rpc("inv_gerar_lista", { p_inv: id }).then((r: any) => { if (!r.error) { toast.success(`Lista gerada: ${r.data} item(ns).`); qc.invalidateQueries({ queryKey: ["inv", id] }); } });
@@ -44,7 +46,10 @@ function Pagina() {
   const { inv, duplas, gestor, uid } = q.data;
   const minhas = duplas.filter((d) => [d.membro1, d.membro2].includes(uid));
   const acessoContagem = acessoConferencia(isAdmin, minhas.some((d) => d.conta));
-  const acessoRecontagem = acessoConferencia(isAdmin, minhas.some((d) => d.reconta));
+  const auditado = inv.fluxo_auditado !== false; const aberto = ["lista_gerada", "em_contagem", "em_recontagem"].includes(inv.status);
+  // Fluxo auditado: qualquer dupla pode receber recontagem (a fila é por SKU, nunca de quem contou) e a 3ª contagem do planejamento
+  const acessoRecontagem = acessoConferencia(isAdmin, auditado ? minhas.length > 0 : minhas.some((d) => d.reconta));
+  const fazTerceira = auditado && !isAdmin && minhas.some((d) => d.id === inv.terceira_dupla_id);
   const r = () => qc.invalidateQueries({ queryKey: ["inv", id] });
   async function gerarFechamento() {
     setGerando(true); const t = toast.loading("Gerando o fechamento oficial…");
@@ -53,7 +58,7 @@ function Pagina() {
     } catch (e: any) { toast.error(e?.message ?? String(e), { id: t }); } finally { setGerando(false); }
   }
   async function acao(fn: string, args: any, ok: string) { const res = await sb.rpc(fn, args); if (res.error) { toast.error(res.error.message); return null; } toast.success(ok); r(); qc.invalidateQueries({ queryKey: ["inv-tarefas", id] }); qc.invalidateQueries({ queryKey: ["inv-painel", id] }); return res; }
-  const abaPadrao = inv.status === "em_recontagem" && minhas.some((d) => d.reconta) ? "recontagem" : minhas.length ? "contagem" : "painel";
+  const abaPadrao = fazTerceira && inv.status === "em_recontagem" ? "terceira" : inv.status === "em_recontagem" && (auditado ? minhas.length > 0 : minhas.some((d) => d.reconta)) ? "recontagem" : minhas.length ? "contagem" : "painel";
   return (
     <div className="space-y-4">
       <Link to="/inventario-geral" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:underline"><ArrowLeft className="size-3" />Contagem de Inventário</Link>
@@ -61,23 +66,26 @@ function Pagina() {
         <div className="min-w-0"><h1 className="break-words text-lg font-bold sm:text-xl">#{inv.numero} · {inv.titulo}</h1><p className="mt-1 break-words text-xs leading-5 text-slate-300">{inv.almoxarifado} · lista {inv.gerada_em ? `gerada em ${dataHora(inv.gerada_em)}` : `programada para ${dataHora(inv.data_geracao)}`}{inv.criterio_abc ? ` · classe ${inv.criterio_abc}` : ""}{minhas.length ? ` · você: ${minhas.map((d) => d.nome).join(", ")}` : ""}</p></div>
         <div className="flex flex-wrap items-center gap-2"><StatusInv s={inv.status} />
           {inv.fechamento_id ? <Link to="/atlas/assinatura-fechamento/$id" params={{ id: String(inv.fechamento_id) }}><Button size="sm" variant="secondary">Fechamento oficial #{inv.fechamento_id}</Button></Link>
-            : gestor && inv.status === "finalizado" && <Button size="sm" variant="secondary" disabled={gerando} onClick={gerarFechamento}>{gerando ? "Gerando…" : "Gerar fechamento oficial"}</Button>}
+            : isAdmin && inv.status === "finalizado" && <Button size="sm" variant="secondary" disabled={gerando} onClick={gerarFechamento}>{gerando ? "Gerando…" : "Gerar fechamento oficial"}</Button>}
+          {gestor && inv.status !== "planejado" && <RelatorioAuditoriaButton inv={inv} />}
           {gestor && inv.status === "planejado" && <Button size="sm" variant="secondary" onClick={() => acao("inv_gerar_lista", { p_inv: id }, "Lista gerada.")}>Gerar lista agora</Button>}
           {gestor && ["lista_gerada", "em_contagem", "em_recontagem"].includes(inv.status) && <Button size="sm" variant="outline" title="Preenche o local de cada item sem local com o endereço do WMS (código × lote × almox)" onClick={async () => { const res = await sb.rpc("wms_preencher_inventario", { p_inv: id }); if (res.error) return toast.error(res.error.message); toast.success(`${res.data ?? 0} item(ns) com endereço do WMS.`); qc.invalidateQueries({ queryKey: ["inv-locais", id] }); }}><MapPin className="mr-1 size-4" />Endereços do WMS</Button>}
-          {gestor && ["lista_gerada", "em_contagem"].includes(inv.status) && <Button size="sm" variant="secondary" onClick={() => confirm("Encerrar a 1ª contagem e apurar as divergências? Itens não contados contam como divergência.") && acao("inv_apurar", { p_inv: id }, "Contagem encerrada; divergências enviadas para recontagem.").then((res: any) => { if (res && res.data === 0) gerarFechamento(); })}>Encerrar contagem e apurar</Button>}
-          {gestor && inv.status === "em_recontagem" && <Button size="sm" variant="secondary" onClick={() => { const forcar = confirm("Finalizar o inventário? Se houver recontagem pendente, OK finaliza usando a 1ª contagem nesses itens."); if (forcar) acao("inv_finalizar", { p_inv: id, p_forcar: true }, "Inventário finalizado.").then((res) => { if (res) gerarFechamento(); }); }}>Finalizar inventário</Button>}
+          {gestor && ["lista_gerada", "em_contagem"].includes(inv.status) && <Button size="sm" variant="secondary" onClick={() => confirm(auditado ? "Encerrar a 1ª contagem? Lotes não contados contam como zero e o SKU vai para a recontagem independente. A finalização continua com o Administrador." : "Encerrar a 1ª contagem e apurar as divergências? Itens não contados contam como divergência.") && acao("inv_apurar", { p_inv: id }, "1ª contagem encerrada; divergências na fila de recontagem.")}>Encerrar 1ª contagem</Button>}
+          {isAdmin && aberto && <Button size="sm" variant="secondary" onClick={() => setFinalizando(true)}>Finalizar inventário</Button>}
         </div>
       </div>
       <Tabs defaultValue={abaPadrao}>
-        <TabsList className="h-auto w-full justify-start overflow-x-auto">{acessoContagem.visivel && <TabsTrigger className="shrink-0" value="contagem">Contagem</TabsTrigger>}{acessoRecontagem.visivel && <TabsTrigger className="shrink-0" value="recontagem">Recontagem</TabsTrigger>}{gestor && <TabsTrigger className="shrink-0" value="painel">Painel da gestão</TabsTrigger>}{isAdmin && ["em_recontagem", "finalizado"].includes(inv.status) && <TabsTrigger className="shrink-0" value="terceira">3ª contagem</TabsTrigger>}{gestor && <TabsTrigger className="shrink-0" value="faturamento">Conciliação de faturamento</TabsTrigger>}{isAdmin && inv.status === "finalizado" && <TabsTrigger className="shrink-0" value="acoes">Ações pós-inventário</TabsTrigger>}</TabsList>
+        <TabsList className="h-auto w-full justify-start overflow-x-auto">{acessoContagem.visivel && <TabsTrigger className="shrink-0" value="contagem">Contagem</TabsTrigger>}{acessoRecontagem.visivel && <TabsTrigger className="shrink-0" value="recontagem">Recontagem</TabsTrigger>}{gestor && <TabsTrigger className="shrink-0" value="painel">Painel da gestão</TabsTrigger>}{((isAdmin && (auditado ? inv.status !== "planejado" : ["em_recontagem", "finalizado"].includes(inv.status))) || fazTerceira) && <TabsTrigger className="shrink-0" value="terceira">3ª contagem</TabsTrigger>}{gestor && <TabsTrigger className="shrink-0" value="faturamento">Conciliação de faturamento</TabsTrigger>}{isAdmin && inv.status === "finalizado" && <TabsTrigger className="shrink-0" value="acoes">Ações pós-inventário</TabsTrigger>}</TabsList>
         {acessoContagem.visivel && <TabsContent value="contagem"><Conferencia inv={inv} fase="contagem" aberta={acessoContagem.podeLancar && ["lista_gerada", "em_contagem"].includes(inv.status)} visaoAdministrativa={acessoContagem.visaoAdministrativa} uid={uid} /></TabsContent>}
-        {acessoRecontagem.visivel && <TabsContent value="recontagem"><Conferencia inv={inv} fase="recontagem" aberta={acessoRecontagem.podeLancar && inv.status === "em_recontagem"} visaoAdministrativa={acessoRecontagem.visaoAdministrativa} uid={uid} /></TabsContent>}
+        {acessoRecontagem.visivel && <TabsContent value="recontagem"><Conferencia inv={inv} fase="recontagem" aberta={acessoRecontagem.podeLancar && (auditado ? aberto : inv.status === "em_recontagem")} visaoAdministrativa={acessoRecontagem.visaoAdministrativa} uid={uid} /></TabsContent>}
+        {fazTerceira && <TabsContent value="terceira"><Conferencia inv={inv} fase="terceira" aberta={aberto} visaoAdministrativa={false} uid={uid} /></TabsContent>}
         {gestor && <TabsContent value="painel"><Painel inv={inv} duplas={duplas} /></TabsContent>}
-        {isAdmin && ["em_recontagem", "finalizado"].includes(inv.status) && <TabsContent value="terceira"><TerceiraContagem inv={inv} /></TabsContent>}
+        {isAdmin && (auditado ? inv.status !== "planejado" : ["em_recontagem", "finalizado"].includes(inv.status)) && <TabsContent value="terceira"><TerceiraContagem inv={inv} /></TabsContent>}
         {gestor && <TabsContent value="faturamento"><ConciliacaoFaturamento inv={inv} /></TabsContent>}
         {isAdmin && inv.status === "finalizado" && <TabsContent value="acoes"><AcoesPosInventario inv={inv} /></TabsContent>}
       </Tabs>
       {!minhas.length && !gestor && <p className="text-sm text-muted-foreground">Você não está escalado neste inventário.</p>}
+      {isAdmin && <FinalizarDialog inv={inv} aberto={finalizando} onFechar={() => setFinalizando(false)} onFinalizado={() => { setFinalizando(false); r(); qc.invalidateQueries({ queryKey: ["inv-painel", id] }); gerarFechamento(); }} />}
     </div>
   );
 }
@@ -98,14 +106,14 @@ function feedback(tipo: "ok" | "divergente" | "erro" | "salvo") {
 }
 
 /** Lista de contagem no modelo da Contagem Cíclica: um SKU por linha, contagem por lote, trânsito, baixas em aprovação e status. */
-function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any; uid: string; fase: "contagem" | "recontagem"; aberta: boolean; visaoAdministrativa: boolean }) {
+function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any; uid: string; fase: "contagem" | "recontagem" | "terceira"; aberta: boolean; visaoAdministrativa: boolean }) {
   const qc = useQueryClient(); const tol = Number(inv.tolerancia_pct ?? TOL_PADRAO);
   const cacheKey = `inv-tarefas-cache:${uid}:${inv.id}:${fase}${visaoAdministrativa ? ":admin" : ""}`; // por usuário: aparelho compartilhado não mostra a lista de outra dupla
-  const q = useQuery({ queryKey: ["inv-tarefas", inv.id, fase, visaoAdministrativa, uid], retry: (n) => navigator.onLine && n < 2, queryFn: async () => {
+  const q = useQuery({ queryKey: ["inv-tarefas", inv.id, fase, visaoAdministrativa, uid], retry: (n) => navigator.onLine && n < 2, refetchInterval: fase !== "contagem" && aberta ? 20_000 : visaoAdministrativa && ["lista_gerada", "em_contagem", "em_recontagem"].includes(inv.status) ? 10_000 : false, queryFn: async () => {
     if (visaoAdministrativa) {
       const itens = await fetchAll<any>((a, z) => {
         const consulta = sb.from("inv_itens").select("*").eq("inventario_id", inv.id);
-        return (fase === "recontagem" ? consulta.eq("divergente", true) : consulta).order("grupo").order("codigo_produto").order("lote").order("id").range(a, z);
+        return (fase === "recontagem" ? (inv.fluxo_auditado !== false ? consulta.not("recontagem_liberada_em", "is", null) : consulta.eq("divergente", true)) : consulta).order("grupo").order("codigo_produto").order("lote").order("id").range(a, z);
       });
       return itens.map((i): Linha => ({ id: i.id, codigo_produto: i.codigo_produto, descricao: i.descricao, lote: i.lote, grupo: i.grupo, unidade: i.unidade, origem_item: i.origem_item, qtd: fase === "recontagem" ? i.qtd_recontagem : i.qtd_contagem, identificado: fase === "recontagem" ? i.identificado_recontagem : null, registrado_em: fase === "recontagem" ? i.recontado_em : i.contado_em, sistema: i.qtd_sistema, observacao: i.observacao, criado_por_mim: false }));
     }
@@ -113,7 +121,7 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
   } });
   const [fila, setFila] = useState<OpOffline[]>([]); const [online, setOnline] = useState(true); const [cache, setCache] = useState<Linha[] | null>(null);
   useEffect(() => {
-    try { for (const k of Object.keys(localStorage)) if (/^inv-tarefas-cache:[^:]+:(contagem|recontagem)/.test(k)) localStorage.removeItem(k); } catch { /* sem acesso */ }
+    try { for (const k of Object.keys(localStorage)) if (/^inv-tarefas-cache:[^:]+:(contagem|recontagem|terceira)/.test(k)) localStorage.removeItem(k); } catch { /* sem acesso */ }
     try { const c = localStorage.getItem(cacheKey); if (c) setCache(JSON.parse(c)); } catch { /* sem cache */ }
     const atualizar = () => setFila(lerFila().filter((o) => o.inv === inv.id));
     const enviar = async () => { if (!navigator.onLine || !lerFila().length) return; const n = await enviarFila(sb, (m) => toast.error(`Lançamento offline recusado: ${m}`)); if (n) { toast.success(`${n} lançamento(s) feitos sem sinal foram enviados.`); qc.invalidateQueries({ queryKey: ["inv-tarefas", inv.id] }); } };
@@ -179,7 +187,9 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
     if (r.error && ehFalhaDeRede(r.error)) return offline();
     if (r.error) { feedback("erro"); return toast.error(r.error.message); }
     if (r.data === "OK") { feedback("ok"); toast.success("Dentro da tolerância"); }
-    else if (r.data === "DIVERGENTE") { feedback("divergente"); toast.warning(fase === "recontagem" ? "Ainda divergente — confira antes de seguir" : "Divergência — reconfira a contagem deste SKU"); }
+    else if (r.data === "DIVERGENTE") { feedback("divergente"); toast.warning(fase === "recontagem" ? "Ainda divergente — confira antes de seguir" : inv.fluxo_auditado !== false ? "Divergência — SKU enviado para a recontagem de outra pessoa. Se digitou errado, corrija agora (antes da recontagem começar)." : "Divergência — reconfira a contagem deste SKU"); }
+    else if (r.data === "RECONTADO") { feedback("ok"); toast.success("SKU recontado e registrado."); }
+    else if (r.data === "RESOLVIDO_TERCEIRA") { feedback("ok"); toast.success("3ª contagem do SKU registrada."); }
     else feedback("salvo");
     setVal((s) => { const n = { ...s }; delete n[l.id]; return n; }); recarregar();
   }
@@ -236,18 +246,18 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
         {fase === "recontagem" && verSistema && <Button size="sm" variant="outline" className="h-10 w-full sm:h-9 sm:w-auto" onClick={() => setCorrecao(true)}><Download className="mr-1 size-4" />Lotes a corrigir</Button>}
         <CorrecaoLotesDialog inv={inv} open={correcao} onOpenChange={setCorrecao} />
         {aberta && <Button size="sm" variant="outline" className="col-span-2 h-10 w-full sm:col-span-1 sm:h-9 sm:w-auto" onClick={() => setAdd(true)}><PackagePlus className="mr-1 size-4" />Produto fora da lista</Button>}
-        {aberta && k.total > 0 && <Button size="sm" className="col-span-2 h-11 w-full sm:col-span-1 sm:h-9 sm:w-auto" onClick={concluir}><Check className="mr-1 size-4" />Concluir {fase === "recontagem" ? "recontagem" : "contagem"} da dupla</Button>}
+        {aberta && k.total > 0 && fase !== "terceira" && <Button size="sm" className="col-span-2 h-11 w-full sm:col-span-1 sm:h-9 sm:w-auto" onClick={concluir}><Check className="mr-1 size-4" />Concluir {fase === "recontagem" ? "recontagem" : "contagem"} da dupla</Button>}
         <span className="col-span-2 rounded-md bg-muted px-3 py-2 text-center text-xs leading-5 sm:col-span-1 sm:ml-auto sm:rounded-full sm:py-1 sm:text-left">Contagem restrita a <b>{inv.almoxarifado}</b>{verSistema ? " · saldo visível (administrador)" : " · contagem cega"}</span>
       </div>
       {(!online || fila.length > 0) && <p className={`rounded-md p-2 text-xs font-semibold ${online ? "bg-amber-100 text-amber-900" : "bg-red-100 text-red-800"}`}>{online ? "Enviando lançamentos feitos sem sinal…" : "Sem sinal — continue contando: tudo fica guardado neste aparelho."}{fila.length > 0 && ` ${fila.length} lançamento(s) aguardando envio${fila.some((o) => o.tipo === "manual") ? " (lotes manuais aparecem na lista após o envio)" : ""}.`}</p>}
-      {visaoAdministrativa ? <p className="rounded-md bg-muted p-2 text-xs">Visualização administrativa · todas as duplas · somente leitura</p> : !aberta && <p className="rounded-md bg-muted p-2 text-xs">{fase === "recontagem" ? "A recontagem abre quando a gestão encerra a 1ª contagem." : inv.status === "planejado" ? `A lista será gerada em ${dataHora(inv.data_geracao)}.` : "A contagem está encerrada para lançamentos."}</p>}
+      {visaoAdministrativa ? <p className="rounded-md bg-muted p-2 text-xs">Visualização administrativa · todas as duplas · somente leitura</p> : !aberta && <p className="rounded-md bg-muted p-2 text-xs">{fase === "terceira" ? "A 3ª contagem está fechada." : fase === "recontagem" ? (inv.fluxo_auditado !== false ? "O inventário está fechado para lançamentos." : "A recontagem abre quando a gestão encerra a 1ª contagem.") : inv.status === "planejado" ? `A lista será gerada em ${dataHora(inv.data_geracao)}.` : "A contagem está encerrada para lançamentos."}</p>}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
         <Kpi t="Total SKU" v={String(k.total)} /><Kpi t="Pendentes" v={String(k.pend)} /><Kpi t={fase === "recontagem" ? "Recontados" : "Conferidos"} v={String(k.conf)} />
         <Kpi t="Divergentes" v={verSistema ? String(k.div) : "—"} tom="text-red-600" /><Kpi t="Acurados" v={verSistema ? String(k.acur) : "—"} tom="text-emerald-700" />
         <Kpi t="% Concluído" v={`${k.pct}%`} tom="text-teal-700" /><Kpi t="Acuracidade" v={k.ac != null ? `${k.ac}%` : "—"} />
       </div>
       <Card><CardContent className="space-y-3 p-3 sm:p-4">
-        <div className="flex items-center justify-between gap-2"><b className="text-sm sm:text-base">{fase === "recontagem" ? "Itens a recontar" : "Itens a contar"}</b><span className="shrink-0 text-xs text-muted-foreground sm:text-sm">{k.conf} de {k.total} · {k.pct}%</span></div>
+        <div className="flex items-center justify-between gap-2"><b className="text-sm sm:text-base">{fase === "terceira" ? "Itens da 3ª contagem" : fase === "recontagem" ? "Itens a recontar" : "Itens a contar"}</b><span className="shrink-0 text-xs text-muted-foreground sm:text-sm">{k.conf} de {k.total} · {k.pct}%</span></div>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
           <div className="relative col-span-2 min-w-0 flex-1 sm:min-w-[200px]"><Search className="absolute left-2 top-2.5 size-4 text-muted-foreground" /><Input className="h-10 pl-8 sm:h-9" placeholder="Buscar SKU, produto ou lote" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
           <select aria-label="Filtrar por grupo" className="h-10 min-w-0 rounded-md border bg-background px-2 text-sm sm:h-9" value={fGrupo} onChange={(e) => setFGrupo(e.target.value)}><option value="">Todos os grupos</option>{grupos.map((g) => <option key={g}>{g}</option>)}</select>
@@ -273,7 +283,7 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
               <td className="w-[340px] px-2 py-3">{renderContagem(x)}</td>
               <td className="px-2 py-3"><span className={`rounded px-2 py-0.5 text-[10px] font-bold ${ST[x.st]}`}>{x.st}</span></td>
             </tr>); })}</tbody></table></div>
-        {!q.isLoading && !k.total && <p className="py-6 text-center text-sm text-muted-foreground">{fase === "recontagem" ? "Nenhum item para a sua dupla recontar." : "Nenhum item na lista da sua dupla."}</p>}
+        {!q.isLoading && !k.total && <p className="py-6 text-center text-sm text-muted-foreground">{fase === "terceira" ? "Nenhum SKU na fila da 3ª contagem para você." : fase === "recontagem" ? (inv.fluxo_auditado !== false ? "Nenhum SKU na sua fila de recontagem agora. Os SKUs que divergirem na 1ª contagem de outra dupla aparecem aqui automaticamente." : "Nenhum item para a sua dupla recontar.") : "Nenhum item na lista da sua dupla."}</p>}
       </CardContent></Card>
       <AdicionarManual inv={inv} fase={fase} aberto={add} onFechar={() => setAdd(false)} onOk={recarregar} />
     </div>
@@ -307,14 +317,15 @@ function AdicionarManual({ inv, fase, aberto, onFechar, onOk }: { inv: any; fase
 }
 
 function Painel({ inv, duplas }: { inv: any; duplas: any[] }) {
-  const q = useQuery({ queryKey: ["inv-painel", inv.id], refetchInterval: 30000, queryFn: async () => {
+  const { isAdmin } = useRole(); const aoVivo = isAdmin && ["lista_gerada", "em_contagem", "em_recontagem"].includes(inv.status);
+  const eventosQ = useQuery({ queryKey: ["inv-eventos", inv.id], refetchInterval: aoVivo ? 5000 : false, queryFn: async () => { const r = await sb.from("inv_eventos").select("id, codigo_produto, evento, detalhe, usuario, em").eq("inventario_id", inv.id).order("id", { ascending: false }).limit(40); return (r.data ?? []) as any[]; } });
+  const q = useQuery({ queryKey: ["inv-painel", inv.id], refetchInterval: aoVivo ? 5000 : 30000, queryFn: async () => {
     const [it, us] = await Promise.all([fetchAll<any>((f, t) => sb.from("inv_itens").select("*").eq("inventario_id", inv.id).order("grupo").order("descricao").range(f, t)), sb.from("profiles").select("id, nome, email")]);
     return { itens: it as any[], usuarios: new Map(((us.data ?? []) as Usuario[]).map((u) => [u.id, u])) };
   } });
   const fechOficial = useQuery({ queryKey: ["inv-painel-fech", inv.id, inv.fechamento_id], queryFn: async () => { const base = sb.from("atlas_fechamentos_inventario").select("id, valor_total_divergente"); const { data } = await (inv.fechamento_id ? base.eq("id", inv.fechamento_id) : base.like("arquivo_origem", `Contagem de Inventário #${inv.numero} ·%`)).order("id", { ascending: false }).limit(1); const f = data?.[0]; return { id: f?.id ?? null, valor: f?.valor_total_divergente ?? null }; } });
   const [filtro, setFiltro] = useState("todos"); const [correcaoPainel, setCorrecaoPainel] = useState(false);
   const [ordem, setOrdem] = useState<{ col: string; dir: 1 | -1 } | null>(null); const [buscaPainel, setBuscaPainel] = useState("");
-  const { isAdmin } = useRole();
   const qc = useQueryClient();
   const [edit, setEdit] = useState<any | null>(null);
   const [eQtd, setEQtd] = useState(""); const [eObs, setEObs] = useState(""); const [eLote, setELote] = useState(""); const [salvando, setSalvando] = useState(false);
@@ -350,7 +361,7 @@ function Painel({ inv, duplas }: { inv: any; duplas: any[] }) {
   const skuBate = (i: any) => { const t = totSku.get(i.codigo_produto)!; return Math.abs(t.fin - t.sis) < 0.0001; };
   const correcaoLote = (i: any) => i.qtd_contagem != null && difLote(i) && skuBate(i);
   const termoPainel = buscaPainel.trim().toLowerCase();
-  const filtrados = it.filter((i) => (filtro === "todos" || (filtro === "divergentes" ? (i.qtd_final != null ? Number(i.qtd_final) !== Number(i.qtd_sistema) : !!i.divergente) : filtro === "pendentes" ? (i.qtd_contagem == null || (i.divergente && i.qtd_recontagem == null)) : filtro === "lote" ? correcaoLote(i) : filtro === "real" ? difLote(i) && !skuBate(i) : i.origem_item === "manual"))
+  const filtrados = it.filter((i) => (filtro === "todos" || (filtro === "divergentes" ? (i.qtd_final != null ? Number(i.qtd_final) !== Number(i.qtd_sistema) : !!i.divergente) : filtro === "pendentes" ? (i.qtd_contagem == null || (i.divergente && i.qtd_recontagem == null)) : filtro === "fila2" ? i.etapa_auditoria === "AGUARDANDO_RECONTAGEM" : filtro === "fila3" ? i.etapa_auditoria === "AGUARDANDO_TERCEIRA" : filtro === "confirmada" ? i.etapa_auditoria === "DIVERGENCIA_CONFIRMADA" : filtro === "lote" ? correcaoLote(i) : filtro === "real" ? difLote(i) && !skuBate(i) : i.origem_item === "manual"))
     && (!termoPainel || `${i.codigo_produto} ${i.descricao ?? ""} ${i.lote ?? ""}`.toLowerCase().includes(termoPainel)));
   const nLote = new Set(it.filter(correcaoLote).map((i) => i.codigo_produto)).size;
   // Ordenação por coluna (clique no cabeçalho: crescente → decrescente → original); vazios sempre no fim
@@ -394,15 +405,16 @@ function Painel({ inv, duplas }: { inv: any; duplas: any[] }) {
         <Kpi t="Acurácia final" v={finais.length ? `${Math.round((certos / finais.length) * 1000) / 10}%` : "—"} s={`${certos} de ${finais.length} SKUs sem divergência (soma dos lotes)`} />
         <Kpi t="Valor divergente (R$)" v={valorDif.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} s={fechOficial.data?.valor != null ? `fechamento oficial #${fechOficial.data.id} · custo contábil` : "soma das diferenças por SKU, pelo custo"} />
       </div>
+      <FluxoAuditado inv={inv} itens={it} eventos={eventosQ.data ?? []} aoVivo={aoVivo} usuarios={q.data.usuarios} duplas={nomeD} />
       <Card><CardContent className="p-3"><div className="mb-2 text-xs font-bold">Duplas</div>
         <div className="space-y-2 md:hidden">{duplas.map((d) => { const c = it.filter((i) => i.dupla_id === d.id), r = it.filter((i) => i.dupla_recontagem_id === d.id); return (
           <article key={d.id} className="rounded-lg border p-3"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><b className="text-sm">{d.nome}</b><p className="mt-1 break-words text-xs text-muted-foreground">{[d.membro1, d.membro2].filter(Boolean).map((u: string) => nomeUsuario(q.data!.usuarios.get(u))).join(" e ")}</p></div><span className="shrink-0 text-[10px] text-muted-foreground">{[d.conta && "conta", d.reconta && "reconta"].filter(Boolean).join(" · ")}</span></div><div className="mt-3 grid grid-cols-2 gap-2 text-center text-xs"><div className="rounded bg-muted p-2"><div className="text-muted-foreground">Contagem</div><b>{d.conta ? `${c.filter((i) => i.qtd_contagem != null).length}/${c.length}` : "—"}</b>{d.contagem_concluida_em && <div className="text-[10px]">concluída</div>}</div><div className="rounded bg-muted p-2"><div className="text-muted-foreground">Recontagem</div><b>{d.reconta ? `${r.filter((i) => i.qtd_recontagem != null).length}/${r.length}` : "—"}</b>{d.recontagem_concluida_em && <div className="text-[10px]">concluída</div>}</div></div></article>); })}</div>
-        <table className="hidden w-full text-sm md:table"><thead className="bg-muted text-xs"><tr>{["Dupla", "Integrantes", "Papel", "Contagem", "Recontagem"].map((h) => <th key={h} className="px-2 py-1 text-left">{h}</th>)}</tr></thead>
+        <table className="hidden w-full text-sm md:table"><thead className="bg-muted text-xs"><tr>{["Dupla", "Integrantes", "Papel", "Contagem", "Recontagem", "3ª contagem"].map((h) => <th key={h} className="px-2 py-1 text-left">{h}</th>)}</tr></thead>
           <tbody>{duplas.map((d) => { const c = it.filter((i) => i.dupla_id === d.id), r = it.filter((i) => i.dupla_recontagem_id === d.id); return (
             <tr key={d.id} className="border-t"><td className="px-2 py-1 font-semibold">{d.nome}</td><td className="px-2 py-1 text-xs">{[d.membro1, d.membro2].filter(Boolean).map((u: string) => nomeUsuario(q.data!.usuarios.get(u))).join(" e ")}</td><td className="px-2 py-1 text-xs">{[d.conta && "conta", d.reconta && "reconta"].filter(Boolean).join(" · ")}</td>
-              <td className="px-2 py-1 text-xs tabular-nums">{d.conta ? `${c.filter((i) => i.qtd_contagem != null).length}/${c.length}${d.contagem_concluida_em ? " · concluída" : ""}` : "—"}</td><td className="px-2 py-1 text-xs tabular-nums">{d.reconta ? `${r.filter((i) => i.qtd_recontagem != null).length}/${r.length}${d.recontagem_concluida_em ? " · concluída" : ""}` : "—"}</td></tr>); })}</tbody></table></CardContent></Card>
+              <td className="px-2 py-1 text-xs tabular-nums">{d.conta ? `${c.filter((i) => i.qtd_contagem != null).length}/${c.length}${d.contagem_concluida_em ? " · concluída" : ""}` : "—"}</td><td className="px-2 py-1 text-xs tabular-nums">{r.length ? `${r.filter((i) => i.qtd_recontagem != null).length}/${r.length}${d.recontagem_concluida_em ? " · concluída" : ""}` : "—"}</td><td className="px-2 py-1 text-xs tabular-nums">{(() => { const t3 = it.filter((i) => i.dupla_terceira_id === d.id); return t3.length ? `${t3.filter((i) => i.qtd_terceira != null).length}/${t3.length}` : "—"; })()}</td></tr>); })}</tbody></table></CardContent></Card>
       <Card><CardContent className="p-3">
-        <div className="mb-3 grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center"><div className="col-span-2 flex flex-wrap gap-1">{[["todos", "Todos"], ["divergentes", "Divergentes"], ["real", "Divergência real"], ["lote", `Só correção de lote (${nLote} SKU)`], ["pendentes", "Pendentes"], ["manuais", "Incluídos manualmente"]].map(([v, l]) => <button key={v} onClick={() => setFiltro(v)} title={v === "lote" ? "Lotes com diferença, mas o total do SKU (soma dos lotes) bate com o sistema: ajuste de lote, não falta nem sobra" : v === "real" ? "Diferença em que o total do SKU não bate com o sistema" : undefined} className={`min-h-9 rounded-md border px-2 text-xs font-semibold ${filtro === v ? "bg-slate-900 text-white" : ""}`}>{l}</button>)}
+        <div className="mb-3 grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center"><div className="col-span-2 flex flex-wrap gap-1">{[["todos", "Todos"], ["divergentes", "Divergentes"], ["real", "Divergência real"], ["lote", `Só correção de lote (${nLote} SKU)`], ["pendentes", "Pendentes"], ["fila2", "Na fila da 2ª"], ["fila3", "Na fila da 3ª"], ["confirmada", "Divergência confirmada (1ª = 2ª)"], ["manuais", "Incluídos manualmente"]].map(([v, l]) => <button key={v} onClick={() => setFiltro(v)} title={v === "lote" ? "Lotes com diferença, mas o total do SKU (soma dos lotes) bate com o sistema: ajuste de lote, não falta nem sobra" : v === "real" ? "Diferença em que o total do SKU não bate com o sistema" : undefined} className={`min-h-9 rounded-md border px-2 text-xs font-semibold ${filtro === v ? "bg-slate-900 text-white" : ""}`}>{l}</button>)}
           <div className="relative min-w-[220px] flex-1"><input className="h-9 w-full rounded-md border bg-background pl-8 pr-2 text-sm" placeholder="Buscar SKU, produto ou lote" value={buscaPainel} onChange={(e) => setBuscaPainel(e.target.value)} /><Search className="pointer-events-none absolute left-2 top-2.5 size-4 text-muted-foreground" /></div></div>
           <Button size="sm" variant="outline" className="h-10 md:ml-auto" onClick={() => setCorrecaoPainel(true)}><Download className="mr-1 size-4" />Planilha de ajuste</Button><Button size="sm" variant="outline" className="h-10" onClick={exportar}><Download className="mr-1 size-4" />Exportar CSV</Button></div>
         <CorrecaoLotesDialog inv={inv} open={correcaoPainel} onOpenChange={setCorrecaoPainel} />
@@ -416,9 +428,9 @@ function Painel({ inv, duplas }: { inv: any; duplas: any[] }) {
           </article>); })}</div>
         <div className="hidden max-h-[520px] overflow-auto md:block"><table className="w-full text-xs"><thead className="sticky top-0 bg-muted"><tr>{["Produto", "Lote", "Dupla", "Sistema", "1ª", "Div.", "Recontagem", "2ª", "3ª", "Ident.", "Final", "Dif.", "Custo dif. (R$)", ...(isAdmin ? [""] : [])].map((h) => <th key={h} className="px-2 py-1 text-left">{h ? <button type="button" onClick={() => ordenar(h)} title="Ordenar: menor → maior / maior → menor" className="inline-flex items-center gap-1 whitespace-nowrap hover:text-foreground">{h}<span className={`text-[10px] ${ordem?.col === h ? "text-foreground" : "text-muted-foreground/50"}`}>{ordem?.col === h ? (ordem.dir === 1 ? "▲" : "▼") : "↕"}</span></button> : null}</th>)}</tr></thead>
           <tbody>{lista.map((i) => { const dif = i.qtd_final == null ? null : Number(i.qtd_final) - Number(i.qtd_sistema); return (
-            <tr key={i.id} className="border-t"><td className="px-2 py-1">{i.codigo_produto} · {i.descricao}{i.origem_item === "manual" && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] text-amber-800">manual</span>}</td><td className="px-2 py-1">{i.lote || "—"}</td><td className="px-2 py-1">{nomeD.get(i.dupla_id) ?? "—"}</td>
+            <tr key={i.id} className="border-t"><td className="px-2 py-1">{i.codigo_produto} · {i.descricao}{i.origem_item === "manual" && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] text-amber-800">manual</span>}{i.etapa_auditoria && <EtapaBadge etapa={i.etapa_auditoria} />}</td><td className="px-2 py-1">{i.lote || "—"}</td><td className="px-2 py-1">{nomeD.get(i.dupla_id) ?? "—"}</td>
               <td className="px-2 py-1 tabular-nums">{num(i.qtd_sistema)}</td><td className="px-2 py-1 tabular-nums">{num(i.qtd_contagem)}</td><td className="px-2 py-1">{i.divergente == null ? "" : i.divergente ? "⚠" : "✓"}</td><td className="px-2 py-1">{nomeD.get(i.dupla_recontagem_id) ?? ""}</td>
-              <td className="px-2 py-1 tabular-nums">{num(i.qtd_recontagem)}</td><td className="px-2 py-1 tabular-nums font-semibold text-indigo-700">{num(i.qtd_terceira)}</td><td className="px-2 py-1">{i.identificado_recontagem == null ? "" : i.identificado_recontagem ? "Sim" : "Não"}</td><td className="px-2 py-1 font-semibold tabular-nums">{num(i.qtd_final)}</td>
+              <td className="px-2 py-1 tabular-nums">{num(i.qtd_recontagem)}{i.origem_c2 === "replicado" && <span className="ml-1 text-[9px] text-muted-foreground" title="Padronização histórica: 2ª replicada da 1ª">rep.</span>}</td><td className="px-2 py-1 tabular-nums font-semibold text-indigo-700">{num(i.qtd_terceira)}{i.origem_c3 === "replicado" && <span className="ml-1 text-[9px] font-normal text-muted-foreground" title="Padronização histórica: 3ª replicada da decisão final">rep.</span>}</td><td className="px-2 py-1">{i.identificado_recontagem == null ? "" : i.identificado_recontagem ? "Sim" : "Não"}</td><td className="px-2 py-1 font-semibold tabular-nums">{num(i.qtd_final)}</td>
               <td className={`px-2 py-1 tabular-nums ${dif != null && dif < 0 ? "text-red-600" : dif ? "text-sky-700" : ""}`}>{dif == null ? "" : `${dif > 0 ? "+" : ""}${num(dif)}`}</td>
               {(() => { const v = dif == null || i.custo_unitario == null ? null : dif * Number(i.custo_unitario); return <td className={`px-2 py-1 tabular-nums ${v != null && v < 0 ? "text-red-600" : v ? "text-sky-700" : ""}`}>{v == null ? (dif ? "sem custo" : "") : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</td>; })()}{isAdmin && <td className="px-1 py-1"><button aria-label="Editar item" title="Editar (administrador)" onClick={() => abrirEdicao(i)} className="rounded p-1 hover:bg-muted"><Pencil className="size-3.5" /></button></td>}</tr>); })}</tbody></table></div>
       </CardContent></Card>
