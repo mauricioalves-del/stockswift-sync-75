@@ -694,6 +694,20 @@
       "when": 1795410000000,
       "tag": "0098_wms_operacoes_contagem",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1795500000000,
+      "tag": "0099_inventario_auditado",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1795500060000,
+      "tag": "0100_inventario_padronizacao_historica",
+      "breakpoints": true
     }
   ]
 }
