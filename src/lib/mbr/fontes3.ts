@@ -16,6 +16,7 @@ import { carregarRupturas } from "./rupturas";
 import { carregarAtlasMbr } from "./executivo";
 import { carregarFarolMov } from "./operacao";
 import { carregarAutomacoes } from "./automacoes";
+import { carregarLogistica } from "./logistica";
 export const CHAVE_METAS = "metas_individuais";
 export const SKU_TESTE_INDUSTRIAL = "05104122";
 
@@ -134,6 +135,7 @@ export async function carregarRiscos(mes: string, hoje = new Date(), progresso?:
     atlas: await seguro("Divergências do Atlas", falhas, () => carregarAtlasMbr(mes)),
     farolMov: await seguro("Farol de Movimentados", falhas, () => carregarFarolMov(mes)),
     automacoes: await seguro("Automações (log de auditoria)", falhas, () => carregarAutomacoes(mes)),
+    logistica: await seguro("Controle Logístico", falhas, () => { progresso?.("Lendo o Controle Logístico e desenhando o mapa de entregas…"); return carregarLogistica(mes); }),
   };
 }
 export type Riscos = Awaited<ReturnType<typeof carregarRiscos>>;
