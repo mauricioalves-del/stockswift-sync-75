@@ -43,7 +43,6 @@ const NAV: (NavItem | NavGroup)[] = [
       { to: "/wms", label: "Endereçamento WMS", icon: MapPin, role: "any" },
       { to: "/missoes", label: "Contagem Cíclica Lojas", icon: Target, role: "admin" },
       { to: "/atlas/mapeamento-passivos", label: "Mapeamento de Passivos", icon: AlertTriangle, role: "any" },
-      { to: "/atlas/importar", label: "Importar", icon: Upload, role: "write" },
       // Ocultados do menu (solicitação de 13/11/2026) — rotas preservadas:
       // { to: "/contar", label: "Contagem", icon: ClipboardList, role: "write" },
       // { to: "/scanner", label: "Scanner", icon: ScanLine, role: "write" },
