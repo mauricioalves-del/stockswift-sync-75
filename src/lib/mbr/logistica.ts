@@ -46,11 +46,7 @@ export type DadosLogistica = {
     imgBrasil: string | null; imgSp: string | null;
   };
   oportunidades: { titulo: string; valor: number; acao: string }[];
-  /** Trechos do PJ do mês com valor igual ao km (R$ 1/km): o valor do km não veio da planilha. */
-  alertaPJ: { trechos: number; total: number; km: number; valor: number; contrato: number } | null;
 };
-/** Contrato do PJ: R$ 4/km em ativações e R$ 2/km nas demais áreas. */
-export const valorKmContrato = (cc: string | null | undefined) => (/ATIVA/i.test(String(cc ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")) ? 4 : 2);
 
 const fimMes = (m: string) => { const [a, b] = m.split("-").map(Number); return `${m}-${String(new Date(a, b, 0).getDate()).padStart(2, "0")}`; };
 const custoEnvio = (e: Envio) => e.frete + e.isopor + e.gelox + e.seguro;
@@ -88,8 +84,6 @@ export function montarLogistica(envios: EnvioMapa[], trechos: TrechoPJ[], fixos:
     if ((z === "para_sp" || z === "sp_para") && !e.kg) z = "fora_estado";
     const a = regiao.get(z) ?? { n: 0, custo: 0 }; a.n++; a.custo += custoEnvio(e); regiao.set(z, a);
   }
-  const tMes = trechos.filter((t) => t.data >= de && t.data <= ate);
-  const iguais = tMes.filter((t) => (t.km ?? 0) > 0 && Math.abs(t.valor - (t.km ?? 0)) < 0.005);
   const zsp = new Map<ZonaSP, { n: number; custo: number }>(); const pontos: DadosLogistica["mapa"]["pontos"] = []; let corrigir = 0;
   for (const e0 of doMes) {
     const ok = coordenadaConfiavel(e0); if (!ok && e0.lat != null && e0.lng != null) corrigir++;
@@ -109,10 +103,6 @@ export function montarLogistica(envios: EnvioMapa[], trechos: TrechoPJ[], fixos:
       pontos, corrigir, imgBrasil: null, imgSp: null,
     },
     oportunidades: oportunidades(doMes, k.pj.residencia),
-    alertaPJ: iguais.length >= Math.max(3, tMes.length * 0.5) ? {
-      trechos: iguais.length, total: tMes.length, km: iguais.reduce((s, t) => s + (t.km ?? 0), 0), valor: iguais.reduce((s, t) => s + t.valor, 0),
-      contrato: Math.round(iguais.reduce((s, t) => s + (t.km ?? 0) * valorKmContrato(t.cc), 0)),
-    } : null,
   };
 }
 
