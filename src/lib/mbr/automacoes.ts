@@ -119,5 +119,6 @@ export function marcosLinhaTempo(mes: string, c: Consolidado, x: Extras) {
   add(x.dispersao?.furo.serie[0]?.mes, "Dispersão de ficha técnica com Pareto");
   add(x.atlas?.serieAcerto[0]?.mes, "Atlas com IA de causa das divergências");
   add("2026-11", "Análise da IA com sinais de todo o sistema");
+  add("2026-11", "Pilar Controle Logístico: fretes, cotações e mapa de entregas");
   return [...m].sort((a, b) => a[0].localeCompare(b[0])).map(([k, itens]) => ({ mes: k, itens: [...new Set(itens)] })).slice(-7);
 }
