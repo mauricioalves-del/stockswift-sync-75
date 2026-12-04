@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { mesesAte, fimDoMes, normSku, type DadosDispersao, type DadosFechamento, type DadosMetas, type DadosRecuperacao, type DadosSemMov } from "./dados3";
 import type { DadosRupturas } from "./rupturas";
 import type { Consolidado } from "./secao1";
+import type { DadosLogistica } from "./logistica";
 import { ALTURA, COR, LARGURA, MARGEM, fmtMoeda, fmtNum, fmtPct, fmtPP, rotuloMes } from "./formato";
 import { cabecalho, caixaLeitura, graficoBarrasH, graficoEmpilhado, graficoMulti, graficoRosca, linhaKpis, novoSlide, retangulo, tabela, texto, type Pptx, type Slide } from "./kit";
 
@@ -54,7 +55,7 @@ export async function carregarAtlasMbr(mes: string) {
 export type DadosAtlasMbr = Awaited<ReturnType<typeof carregarAtlasMbr>>;
 
 export type Extras = { mes?: string; rupturas: DadosRupturas | null; dispersao: DadosDispersao | null; semMov: DadosSemMov | null; recuperacao: DadosRecuperacao | null; fechamento: DadosFechamento | null; atlas: DadosAtlasMbr | null;
-  metas?: DadosMetas | null; automacoes?: { linhas: { envios: number | null }[] } | null };
+  metas?: DadosMetas | null; automacoes?: { linhas: { envios: number | null }[] } | null; logistica?: DadosLogistica | null };
 
 // ---------------- 1 · Scorecard executivo ----------------
 /** Metas padrão do controle (ajustáveis aqui até virarem cadastro em Configurações). */
@@ -258,6 +259,9 @@ export function linhasResultados(c: Consolidado, x: Extras) {
   if (x.atlas) add({ frente: "Atlas", ind: `Divergências resolvidas no mês · acerto da IA`, inicio: as[0] ? fmtPct(as[0].acerto, 0) : "—", anterior: as.at(-2) ? fmtPct(as.at(-2)!.acerto, 0) : "—", atual: `${fmtNum(x.atlas.resolvidas)} · ${fmtPct(x.atlas.acertoMes, 0)}`, ganho: `${fmtNum(x.atlas.abertas)} em aberto`, bom: null });
   if (x.metas?.metas.length) { const m = x.metas.metas, b = m.filter((k) => k.batidaMes ?? (k.atingMes != null && k.atingMes >= 100)).length; add({ frente: "Metas individuais", ind: "Metas batidas no mês", inicio: "—", anterior: "—", atual: `${b} de ${m.length}`, ganho: b === m.length ? "todas batidas" : `${m.length - b} não batida(s)`, bom: b === m.length }); }
   if (x.automacoes) add({ frente: "Automação", ind: "Automações ativas · execuções no mês", inicio: "—", anterior: "—", atual: `${fmtNum(x.automacoes.linhas.length)} · ${fmtNum(x.automacoes.linhas.reduce((t, a) => t + (a.envios ?? 0), 0))}`, ganho: "rotinas sem intervenção manual", bom: true });
+  const lg = x.logistica;
+  if (lg?.serie.length) { const S = lg.serie, ini = S[0], at = S.at(-1)!, an = S.at(-2); const v = an?.total ? ((at.total - an.total) / an.total) * 100 : null;
+    add({ frente: "Logística", ind: `Custo logístico total — envios + PJ (desde ${rotuloMes(ini.mes)})`, inicio: fmtMoeda(ini.total), anterior: an ? fmtMoeda(an.total) : "—", atual: fmtMoeda(at.total), ganho: v == null ? "pilar implantado no mês" : `${v > 0 ? "+" : ""}${fmtNum(v, 0)}% vs. mês ant.`, bom: v == null ? null : v <= 0 }); }
   const R = x.fechamento?.resumo ?? [];
   if (R.length) { const cri = R.reduce((a, r) => a + r.acoes_criadas, 0), con = R.reduce((a, r) => a + r.acoes_concluidas, 0); add({ frente: "Ações", ind: "Ações do Stock Savvy concluídas no mês", inicio: "—", anterior: "—", atual: `${fmtNum(con)} de ${fmtNum(cri)}`, ganho: fmtPct(cri ? (100 * con) / cri : null, 0), bom: cri ? con / cri >= 0.9 : null }); }
   return L;
