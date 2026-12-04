@@ -14,6 +14,7 @@ import { ITENS_SECAO1 } from "@/lib/mbr/secao1";
 import { ITENS_SECAO2 } from "@/lib/mbr/secao2";
 import { ITENS_SECAO3 } from "@/lib/mbr/secao3";
 import { ITENS_ATLAS } from "@/lib/mbr/secao4";
+import { ITENS_LOGISTICA } from "@/lib/mbr/secao-logistica";
 import { nomeMes } from "@/lib/mbr/formato";
 
 export const Route = createFileRoute("/_authenticated/atlas/mbr")({
@@ -25,7 +26,8 @@ const SECOES: { n: number; titulo: string; itens: string[]; fonte: string }[] = 
   { n: 1, titulo: "Resumo Executivo Geral", itens: ITENS_SECAO1, fonte: "Consolida as Seções 2 a 4" },
   { n: 2, titulo: "Inventários e Movimentados", itens: [...ITENS_SECAO2, "Atenção – Loja e Pátio Paulista"], fonte: "Fechamentos e Controle de Movimentados (Atlas)" },
   { n: 3, titulo: "Mapeamento de Riscos e Passivos", itens: ITENS_SECAO3, fonte: "Dashboards do Stock Savvy, lidos direto do banco" },
-  { n: 4, titulo: "Metas Individuais e Atlas", itens: ["Metas Individuais (upload do .html)", ...ITENS_ATLAS], fonte: "Upload de metas + Fechamento Mensal (RPCs)" },
+  { n: 4, titulo: "Controle Logístico", itens: ITENS_LOGISTICA, fonte: "Fechamento de fretes, cotações e mapa de entregas (Controle Logístico)" },
+  { n: 5, titulo: "Metas Individuais e Atlas", itens: ["Metas Individuais (upload do .html)", ...ITENS_ATLAS], fonte: "Upload de metas + Fechamento Mensal (RPCs)" },
 ];
 
 function MbrPage() {
