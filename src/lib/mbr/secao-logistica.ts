@@ -78,7 +78,7 @@ export function slideLogResultados(p: Pptx, mesLabel: string, pag: number, d: Da
     { valor: fmtMoeda(custoPJ), rotulo: `PJ · ${fmtNum(k.pj.km)} km + fixo`, ...vsAnterior(custoPJ, custoPJAnt, ma) },
     { valor: fmtMoeda(k.pj.residencia), rotulo: `PJ · km saindo da residência (${fmtNum(k.pj.trechosResidencia)})`, cor: k.pj.residencia ? COR.ATENCAO : COR.SUCESSO, contexto: k.pj.residencia ? "ponto a renegociar" : "sem trechos", corContexto: COR.CINZA_TEXTO },
     { valor: fmtMoeda(k.transf.valor), rotulo: `Transferências Pará ↔ SP (${fmtNum(k.transf.qtd)})`, contexto: `${fmtNum(k.transf.kg)} kg transferidos`, corContexto: COR.CINZA_TEXTO },
-    { valor: fmtMoeda(k.transf.porKg, 2), rotulo: "Custo por kg transferido", ...vsAnterior(k.transf.porKg, a?.transf.porKg, ma) },
+    k.transf.qtd ? { valor: fmtMoeda(k.transf.porKg, 2), rotulo: "Custo por kg transferido", ...vsAnterior(k.transf.porKg, a?.transf.porKg, ma) } : { valor: "—", rotulo: "Custo por kg transferido", contexto: "sem transferência no mês", corContexto: COR.SEM_DADO },
   ], 0.75);
   const S = d.serie.slice(-9), cats = S.map((x) => rotuloMes(x.mes));
   texto(s, MARGEM, 3.42, 8.2, 0.26, "EVOLUÇÃO MENSAL DO CUSTO LOGÍSTICO POR NATUREZA (R$)", { tamanho: 10.5, negrito: true, cor: COR.VERDE_AMAZONIA });
@@ -87,12 +87,13 @@ export function slideLogResultados(p: Pptx, mesLabel: string, pag: number, d: Da
     { nome: NAT.interno, valores: S.map((x) => x.interno), cor: COR_NAT.interno }, { nome: "PJ (km + fixo)", valores: S.map((x) => x.pj), cor: COR_NAT.pj },
   ], { totais: S.map((x) => x.total), formato: "#,##0", formatoTotais: '"R$ "#,##0' });
   const nat = k.porNatureza.map((x) => `${NAT[x.k] ?? x.k}: ${fmtMoeda(x.valor)} (${fmtPct(k.envios ? (100 * x.valor) / k.envios : null, 0)})`);
-  const pjPct = k.total ? (100 * custoPJ) / k.total : 0;
-  caixaLeitura(s, 8.95, 3.42, LARGURA - MARGEM - 8.95, 3.58, "Leitura do mês", [
+  const pjPct = k.total ? (100 * custoPJ) / k.total : 0, al = d.alertaPJ;
+  caixaLeitura(s, 8.95, 3.42, LARGURA - MARGEM - 8.95, 3.58, al ? "Leitura do mês · conferir o PJ" : "Leitura do mês", [
+    al ? `Atenção: ${fmtNum(al.trechos)} de ${fmtNum(al.total)} trechos do PJ vieram com valor igual ao km (${fmtMoeda(al.valor)} para ${fmtNum(al.km)} km). Pelo contrato (R$ 4/km em ativação, R$ 2/km nas demais) seriam ~${fmtMoeda(al.contrato)}; confirmar antes de apresentar.` : "",
     `O PJ (km + fixo) é ${fmtPct(pjPct, 0)} do custo logístico; os envios somam ${fmtMoeda(k.envios)}.`,
     nat.length ? `Envios por natureza — ${nat.join("; ")}.` : "",
     k.prejuizo < 0 ? `O frete de venda fechou em ${fmtMoeda(k.prejuizo)}: o cliente pagou ${fmtMoeda(k.freteCobrado)} de um custo maior — rever a política de cobrança do frete.` : `O frete de venda se pagou (resultado ${fmtMoeda(k.prejuizo)}).`,
-  ].filter(Boolean).join(" "), { tamanho: 10.5 });
+  ].filter(Boolean).join(" "), { tamanho: al ? 10 : 10.5, corRotulo: al ? COR.ERRO : COR.VERDE_AMAZONIA });
 }
 
 // ---------- 3 · Onde está o custo ----------
@@ -115,7 +116,8 @@ export function slideLogCusto(p: Pptx, mesLabel: string, pag: number, d: DadosLo
   texto(s, MARGEM, 5.08, 6, 0.26, `PJ — VALOR EM KM POR ÁREA (${fmtNum(k.pj.km)} KM NO MÊS)`, { tamanho: 10.5, negrito: true, cor: COR.VERDE_AMAZONIA });
   if (area.length) tabela(s, MARGEM, 5.38, 6.2, Math.min(1.6, 0.27 * (area.length + 1)), ["Área", "Valor em km", "% do km"], area.map((a) => [a.k, fmtMoeda(a.valor), fmtPct(k.pj.valorKm ? (100 * a.valor) / k.pj.valorKm : null, 0)]), { larguras: [3, 1.6, 1.6], tamanho: 10 });
   else texto(s, MARGEM, 5.4, 6.2, 0.3, "Sem trechos do PJ no mês.", { tamanho: 10, cor: COR.SEM_DADO });
-  caixaLeitura(s, 7.0, 5.08, LARGURA - MARGEM - 7.0, 1.85, "Contrato do PJ", `Fixo de ${fmtMoeda(k.pj.fixo)} no mês + ${fmtMoeda(k.pj.valorKm)} em km. ${k.pj.residencia ? `${fmtMoeda(k.pj.residencia)} vieram de ${fmtNum(k.pj.trechosResidencia)} trecho(s) saindo ou chegando na residência do prestador — contar o km a partir da fábrica ou fixar teto por trajeto.` : "Nenhum trecho saindo da residência do prestador no mês."}`, { tamanho: 10.5 });
+  const al = d.alertaPJ;
+  caixaLeitura(s, 7.0, 5.08, LARGURA - MARGEM - 7.0, 1.85, al ? "Contrato do PJ · valor do km a conferir" : "Contrato do PJ", `Fixo de ${fmtMoeda(k.pj.fixo)} no mês + ${fmtMoeda(k.pj.valorKm)} em km${al ? ` (valor igual ao km em ${fmtNum(al.trechos)} trechos; pelo contrato ~${fmtMoeda(al.contrato)})` : ""}. ${k.pj.residencia ? `${fmtMoeda(k.pj.residencia)} vieram de ${fmtNum(k.pj.trechosResidencia)} trecho(s) saindo ou chegando na residência do prestador — contar o km a partir da fábrica ou fixar teto por trajeto.` : "Nenhum trecho saindo da residência do prestador no mês."}`, { tamanho: al ? 10 : 10.5, corRotulo: al ? COR.ERRO : COR.VERDE_AMAZONIA });
 }
 
 // ---------- 4 · Mapa de entregas ----------
@@ -123,7 +125,7 @@ export function slideLogMapa(p: Pptx, mesLabel: string, pag: number, d: DadosLog
   const s = novoSlide(p);
   if (!d) return indisponivel(s, "Mapa de entregas", mesLabel, pag);
   const M = d.mapa, tot = M.total || 1, reg = new Map(M.porRegiao.map((r) => [r.zona, r]));
-  const gsp = reg.get("grande_sp")?.n ?? 0, fora = (reg.get("interior_sp")?.n ?? 0) + (reg.get("fora_estado")?.n ?? 0), pa = (reg.get("para_sp")?.n ?? 0) + (reg.get("sp_para")?.n ?? 0);
+  const gsp = reg.get("grande_sp")?.n ?? 0, fora = (reg.get("interior_sp")?.n ?? 0) + (reg.get("fora_estado")?.n ?? 0);
   const capital = M.zonasSp.filter((z) => !["metropolitana", "interior", "sem_endereco"].includes(z.id)).sort((a, b) => b.n - a.n);
   const ufsFora = M.porUf.filter((u) => u.uf !== "SP");
   cabecalho(s, `Mapa de entregas: ${fmtPct((100 * gsp) / tot, 0)} na Grande SP${capital[0] ? `; ${capital[0].nome} lidera na capital` : ""}${ufsFora.length ? ` e ${ufsFora.length} outro(s) estado(s) atendido(s)` : ""}`, mesLabel, pag, `Cada entrega de ${mesCurto(d.mes)} no mapa: Brasil por estado e as zonas da capital com uma bolha por endereço.`);
@@ -131,7 +133,7 @@ export function slideLogMapa(p: Pptx, mesLabel: string, pag: number, d: DadosLog
     { valor: fmtNum(M.total), rotulo: `Envios · ${fmtMoeda(M.custo)}`, contexto: `médio ${fmtMoeda(M.total ? M.custo / M.total : null, 2)}`, corContexto: COR.CINZA_TEXTO },
     { valor: fmtNum(gsp), rotulo: "Grande São Paulo", contexto: `${fmtPct((100 * gsp) / tot, 0)} dos envios`, corContexto: COR.CINZA_TEXTO },
     { valor: fmtNum(fora), rotulo: "Interior, litoral e outros estados", contexto: `${fmtPct((100 * fora) / tot, 0)} · capacidade de distribuição`, corContexto: COR.CINZA_TEXTO },
-    { valor: fmtNum(pa), rotulo: "Transferências Pará ↔ SP" },
+    { valor: fmtNum(d.k.transf.qtd), rotulo: "Transferências Pará ↔ SP", contexto: d.k.transf.qtd ? `${fmtNum(d.k.transf.kg)} kg` : "sem transferência no mês", corContexto: COR.CINZA_TEXTO },
   ], 0.72);
   const wMapa = 4.15, hMapa = wMapa * (880 / 900), yM = 2.5;
   const imagem = (x: number, dado: string | null, titulo: string) => {
@@ -158,6 +160,7 @@ export function slideLogMapa(p: Pptx, mesLabel: string, pag: number, d: DadosLog
 // ---------- 5 · Oportunidades e próximos passos ----------
 export function proximosPassosLogistica(d: DadosLogistica): string[] {
   const k = d.k, out: string[] = [];
+  if (d.alertaPJ) out.push(`Conferir o km do PJ de ${mesCurto(d.mes)}: ${fmtNum(d.alertaPJ.trechos)} trechos com valor igual ao km — corrigir o valor (contrato ~${fmtMoeda(d.alertaPJ.contrato)}) ou zerar se o km já está pago na NF de ajuda de custo/reembolso.`);
   if (d.uso.solicitacoesMes < k.qtdEnvios * 0.5) out.push(`Fazer toda entrega nova passar por solicitação → 3 cotações → ordem de serviço (no mês: ${fmtNum(d.uso.solicitacoesMes)} solicitação(ões) para ${fmtNum(k.qtdEnvios)} envios).`);
   if ((d.uso.analises.aprovada ?? 0) === 0) out.push("Usar a visão executiva (calculadora de custo real) para a diretoria aprovar fretes acima da tabela antes da contratação.");
   if (k.prejuizo < 0) out.push(`Rever a cobrança do frete de venda: resultado de ${fmtMoeda(k.prejuizo)} no mês (cobrado ${fmtMoeda(k.freteCobrado)}).`);
