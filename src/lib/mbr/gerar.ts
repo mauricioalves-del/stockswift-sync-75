@@ -14,8 +14,9 @@ import { slideDivergenciasAtlas, slideDoisPiores, slideEvolucaoControles, slideM
 import { DESCRICAO_SECAO3, ITENS_SECAO3, slideBaixas, slideDispersao, slideFarol, slideFefo, slideFuroFicha, slideInvestimento, slideItensSemMov, slidePacotes, slidePassivosRisco, slideRecuperacao, slideSemMovimentacao, slideTestes } from "./secao3";
 import { slideAberturaAtlas, slideAberturaMetas, slideFechamentoModulos, slideImpacto, slideMetas, slideProximosPassos, slidesFechamentoAcoes } from "./secao4";
 import type { Riscos } from "./fontes3";
+import { slideAberturaLogistica, slideLogCusto, slideLogMapa, slideLogOportunidades, slideLogPilar, slideLogResultados } from "./secao-logistica";
 
-export const TOTAL_SECOES = 5;
+export const TOTAL_SECOES = 6;
 
 /** Lê do banco tudo o que o MBR usa (tabelas atlas_* migradas do Atlas). */
 export async function carregarFontesMbr(): Promise<FontesMbr> {
@@ -49,7 +50,7 @@ export function montarMbr(F: FontesMbr, mes: string, geradoEm = new Date(), R: P
   slideCapa(p, rotulo, geradoEm.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(",", ""));
   // Seção 1
   slideAberturaSecao(p, rotulo, prox(), 1, TOTAL_SECOES, "Resumo Executivo Geral", "Leitura consolidada do mês e status por frente monitorada.", ITENS_SECAO1);
-  const X: Extras = { mes, rupturas: R?.rupturas ?? null, dispersao: R?.dispersao ?? null, semMov: R?.semMov ?? null, recuperacao: R?.recuperacao ?? null, fechamento: R?.fechamento ?? null, atlas: R?.atlas ?? null, metas: R?.metas ?? null, automacoes: R?.automacoes ?? null };
+  const X: Extras = { mes, rupturas: R?.rupturas ?? null, dispersao: R?.dispersao ?? null, semMov: R?.semMov ?? null, recuperacao: R?.recuperacao ?? null, fechamento: R?.fechamento ?? null, atlas: R?.atlas ?? null, metas: R?.metas ?? null, automacoes: R?.automacoes ?? null, logistica: R?.logistica ?? null };
   slideResultados(p, rotulo, prox(), c, X);
   slidePonteValor(p, rotulo, prox(), c, X);
   slideResumoExecutivo(p, rotulo, prox(), c);
@@ -83,7 +84,14 @@ export function montarMbr(F: FontesMbr, mes: string, geradoEm = new Date(), R: P
   slideFuroFicha(p, rotulo, prox(), R?.dispersao ?? null);
   slideTestes(p, rotulo, prox(), R?.testes ?? null);
   slideFefo(p, rotulo, prox(), R?.fefo ?? null);
-  // Seção 4
+  // Seção 4 — Controle Logístico
+  slideAberturaLogistica(p, rotulo, prox(), TOTAL_SECOES);
+  slideLogPilar(p, rotulo, prox(), R?.logistica ?? null);
+  slideLogResultados(p, rotulo, prox(), R?.logistica ?? null);
+  slideLogCusto(p, rotulo, prox(), R?.logistica ?? null);
+  slideLogMapa(p, rotulo, prox(), R?.logistica ?? null);
+  slideLogOportunidades(p, rotulo, prox(), R?.logistica ?? null);
+  // Seções 5 e 6
   slideAberturaMetas(p, rotulo, prox(), R?.metas ?? null);
   slideMetas(p, rotulo, prox(), R?.metas ?? null, R?.fechamento ?? null);
   slideAberturaAtlas(p, rotulo, prox());
