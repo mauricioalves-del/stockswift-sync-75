@@ -70,10 +70,10 @@ test("MBR com a Seção 4 de Controle Logístico preenchida", async () => {
   expect(Object.keys(zip.files).filter((f) => /^ppt\/media\//.test(f)).length).toBeGreaterThanOrEqual(2);
 });
 
-test("Alerta do PJ: valor igual ao km no mês e transferência só com peso", () => {
-  const T = Array.from({ length: 4 }, (_, i) => ({ prestador: "Nelson", data: "2026-11-0" + (i + 1), saida: "Fábrica", destino: "Cliente", operacao: "Ativação", cc: i < 2 ? "ATIVAÇÃO" : "OPERAÇÃO", km: 10, valor: 10, fonte: "t", chave: "k" + i }));
+test("Transferência Pará ↔ SP só com peso; trechos do PJ entram como estão no controle", () => {
+  const T = Array.from({ length: 4 }, (_, i) => ({ prestador: "Nelson", data: "2026-11-0" + (i + 1), saida: "Fábrica", destino: "Cliente", operacao: "Ativação", cc: "ATIVAÇÃO", km: 10, valor: 10, fonte: "t", chave: "k" + i }));
   const d = montarLogistica([env({ uf: "PA", cep: "66040000", lat: -1.44, lng: -48.48 })] as any, T as any, [], uso, "2026-11");
-  expect(d.alertaPJ).toEqual({ trechos: 4, total: 4, km: 40, valor: 40, contrato: 2 * 10 * 4 + 2 * 10 * 2 });
+  expect(d.k.kmPJ).toBe(40); // valor do controle, sem recalcular pelo contrato
   expect(d.mapa.porRegiao.map((r) => r.zona)).toEqual(["fora_estado"]); // entrega a cliente em Belém não é transferência
-  expect(proximosPassosLogistica(d)[0]).toMatch(/Conferir o km do PJ de novembro: 4 trechos/);
+  expect(proximosPassosLogistica(d).join(" ")).not.toMatch(/Conferir o km/);
 });
