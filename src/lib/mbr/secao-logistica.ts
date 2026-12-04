@@ -87,13 +87,12 @@ export function slideLogResultados(p: Pptx, mesLabel: string, pag: number, d: Da
     { nome: NAT.interno, valores: S.map((x) => x.interno), cor: COR_NAT.interno }, { nome: "PJ (km + fixo)", valores: S.map((x) => x.pj), cor: COR_NAT.pj },
   ], { totais: S.map((x) => x.total), formato: "#,##0", formatoTotais: '"R$ "#,##0' });
   const nat = k.porNatureza.map((x) => `${NAT[x.k] ?? x.k}: ${fmtMoeda(x.valor)} (${fmtPct(k.envios ? (100 * x.valor) / k.envios : null, 0)})`);
-  const pjPct = k.total ? (100 * custoPJ) / k.total : 0, al = d.alertaPJ;
-  caixaLeitura(s, 8.95, 3.42, LARGURA - MARGEM - 8.95, 3.58, al ? "Leitura do mês · conferir o PJ" : "Leitura do mês", [
-    al ? `Atenção: ${fmtNum(al.trechos)} de ${fmtNum(al.total)} trechos do PJ vieram com valor igual ao km (${fmtMoeda(al.valor)} para ${fmtNum(al.km)} km). Pelo contrato (R$ 4/km em ativação, R$ 2/km nas demais) seriam ~${fmtMoeda(al.contrato)}; confirmar antes de apresentar.` : "",
+  const pjPct = k.total ? (100 * custoPJ) / k.total : 0;
+  caixaLeitura(s, 8.95, 3.42, LARGURA - MARGEM - 8.95, 3.58, "Leitura do mês", [
     `O PJ (km + fixo) é ${fmtPct(pjPct, 0)} do custo logístico; os envios somam ${fmtMoeda(k.envios)}.`,
     nat.length ? `Envios por natureza — ${nat.join("; ")}.` : "",
     k.prejuizo < 0 ? `O frete de venda fechou em ${fmtMoeda(k.prejuizo)}: o cliente pagou ${fmtMoeda(k.freteCobrado)} de um custo maior — rever a política de cobrança do frete.` : `O frete de venda se pagou (resultado ${fmtMoeda(k.prejuizo)}).`,
-  ].filter(Boolean).join(" "), { tamanho: al ? 10 : 10.5, corRotulo: al ? COR.ERRO : COR.VERDE_AMAZONIA });
+  ].filter(Boolean).join(" "), { tamanho: 10.5 });
 }
 
 // ---------- 3 · Onde está o custo ----------
@@ -116,8 +115,7 @@ export function slideLogCusto(p: Pptx, mesLabel: string, pag: number, d: DadosLo
   texto(s, MARGEM, 5.08, 6, 0.26, `PJ — VALOR EM KM POR ÁREA (${fmtNum(k.pj.km)} KM NO MÊS)`, { tamanho: 10.5, negrito: true, cor: COR.VERDE_AMAZONIA });
   if (area.length) tabela(s, MARGEM, 5.38, 6.2, Math.min(1.6, 0.27 * (area.length + 1)), ["Área", "Valor em km", "% do km"], area.map((a) => [a.k, fmtMoeda(a.valor), fmtPct(k.pj.valorKm ? (100 * a.valor) / k.pj.valorKm : null, 0)]), { larguras: [3, 1.6, 1.6], tamanho: 10 });
   else texto(s, MARGEM, 5.4, 6.2, 0.3, "Sem trechos do PJ no mês.", { tamanho: 10, cor: COR.SEM_DADO });
-  const al = d.alertaPJ;
-  caixaLeitura(s, 7.0, 5.08, LARGURA - MARGEM - 7.0, 1.85, al ? "Contrato do PJ · valor do km a conferir" : "Contrato do PJ", `Fixo de ${fmtMoeda(k.pj.fixo)} no mês + ${fmtMoeda(k.pj.valorKm)} em km${al ? ` (valor igual ao km em ${fmtNum(al.trechos)} trechos; pelo contrato ~${fmtMoeda(al.contrato)})` : ""}. ${k.pj.residencia ? `${fmtMoeda(k.pj.residencia)} vieram de ${fmtNum(k.pj.trechosResidencia)} trecho(s) saindo ou chegando na residência do prestador — contar o km a partir da fábrica ou fixar teto por trajeto.` : "Nenhum trecho saindo da residência do prestador no mês."}`, { tamanho: al ? 10 : 10.5, corRotulo: al ? COR.ERRO : COR.VERDE_AMAZONIA });
+  caixaLeitura(s, 7.0, 5.08, LARGURA - MARGEM - 7.0, 1.85, "Contrato do PJ", `Fixo de ${fmtMoeda(k.pj.fixo)} no mês + ${fmtMoeda(k.pj.valorKm)} em km. ${k.pj.residencia ? `${fmtMoeda(k.pj.residencia)} vieram de ${fmtNum(k.pj.trechosResidencia)} trecho(s) saindo ou chegando na residência do prestador — contar o km a partir da fábrica ou fixar teto por trajeto.` : "Nenhum trecho saindo da residência do prestador no mês."}`, { tamanho: 10.5 });
 }
 
 // ---------- 4 · Mapa de entregas ----------
@@ -160,7 +158,6 @@ export function slideLogMapa(p: Pptx, mesLabel: string, pag: number, d: DadosLog
 // ---------- 5 · Oportunidades e próximos passos ----------
 export function proximosPassosLogistica(d: DadosLogistica): string[] {
   const k = d.k, out: string[] = [];
-  if (d.alertaPJ) out.push(`Conferir o km do PJ de ${mesCurto(d.mes)}: ${fmtNum(d.alertaPJ.trechos)} trechos com valor igual ao km — corrigir o valor (contrato ~${fmtMoeda(d.alertaPJ.contrato)}) ou zerar se o km já está pago na NF de ajuda de custo/reembolso.`);
   if (d.uso.solicitacoesMes < k.qtdEnvios * 0.5) out.push(`Fazer toda entrega nova passar por solicitação → 3 cotações → ordem de serviço (no mês: ${fmtNum(d.uso.solicitacoesMes)} solicitação(ões) para ${fmtNum(k.qtdEnvios)} envios).`);
   if ((d.uso.analises.aprovada ?? 0) === 0) out.push("Usar a visão executiva (calculadora de custo real) para a diretoria aprovar fretes acima da tabela antes da contratação.");
   if (k.prejuizo < 0) out.push(`Rever a cobrança do frete de venda: resultado de ${fmtMoeda(k.prejuizo)} no mês (cobrado ${fmtMoeda(k.freteCobrado)}).`);
