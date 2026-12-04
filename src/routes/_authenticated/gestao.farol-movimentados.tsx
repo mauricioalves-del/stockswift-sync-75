@@ -152,7 +152,7 @@ export function FarolMovimentadosPage() {
       </div>
 
       <p className="text-[11px] text-muted-foreground">
-        Bases de movimentação lidas na janela: livro-caixa do Atlas ({q.data?.bases.brutas ?? 0} linhas, importado em <Link to="/atlas/importar" className="underline">Atlas › Importar</Link>),
+        Bases de movimentação lidas na janela: livro-caixa do Atlas ({q.data?.bases.brutas ?? 0} linhas, importado em <Link to="/atlas/painel" search={{ importar: true }} className="underline">Contagem Cíclica Fabril › Importar dados</Link>),
         planilha diária do ERP ({q.data?.bases.erp ?? 0}, em <Link to="/suprimentos/fefo/movimentacoes" className="underline">Controle FEFO › Importar Movimentação Diária</Link>) e movimentação por lote ({q.data?.bases.lote ?? 0}). Dias sem nenhuma dessas bases usam os itens da conciliação do Atlas como movimento ({q.data?.bases.atlas ?? 0} linhas).
         Conciliação = indicador de Movimentados do Atlas (itens sem divergência e divergências de origem movimentação).
         {" "}Últimas datas: {ALMOX_FAROL.map((a) => `${a.nome}: ${(q.data?.frescor ?? []).filter((f) => f[1] === a.id).map((f) => `${f[0]} ${f[2] ? dm(String(f[2]).slice(0, 10)) : "—"}`).join(", ")}`).join(" · ")}.
