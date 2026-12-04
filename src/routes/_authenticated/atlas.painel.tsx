@@ -9,11 +9,12 @@ import { DivergenciasPage } from "@/routes/_authenticated/atlas.divergencias";
 import { Secao, Th } from "@/components/abast-dash/comum";
 import { faixaAcuracia } from "@/lib/atlas-inventario";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ImportarContagemCiclicaDialog } from "@/components/atlas/ImportadoresAtlas";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_authenticated/atlas/painel")({
   component: AtlasPainel,
-  validateSearch: (s: Record<string, unknown>): { visao?: Visao; div?: number } => ({ ...(s.visao === "farol" || s.visao === "divergencias" || s.visao === "painel" ? { visao: s.visao } : {}), ...(Number(s.div) > 0 ? { div: Number(s.div) } : {}) }),
+  validateSearch: (s: Record<string, unknown>): { visao?: Visao; div?: number; importar?: boolean } => ({ ...(s.visao === "farol" || s.visao === "divergencias" || s.visao === "painel" ? { visao: s.visao } : {}), ...(Number(s.div) > 0 ? { div: Number(s.div) } : {}), ...(s.importar === true || s.importar === "1" || s.importar === 1 ? { importar: true } : {}) }),
   head: () => ({ meta: [{ title: "Contagem Cíclica Fabril — Atlas" }, { name: "description", content: "Acurácia das contagens diárias, Farol de Movimentados e lista de divergências do Atlas." }, { property: "og:title", content: "Contagem Cíclica Fabril — Atlas" }, { property: "og:description", content: "Acurácia das contagens diárias, Farol de Movimentados e lista de divergências do Atlas." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
 });
 
@@ -55,6 +56,8 @@ function AtlasPainel() {
   const [visao, setVisao] = useState<Visao>(busca.visao ?? "painel");
   const [mostrTabelaF, setMostrTabelaF] = useState(false);
   useEffect(() => { if (busca.visao) setVisao(busca.visao); }, [busca.visao]);
+  const [importando, setImportando] = useState(!!busca.importar);
+  useEffect(() => { if (busca.importar) setImportando(true); }, [busca.importar]);
   const [almox, setAlmox] = useState("todos");
   const q = useQuery({
     queryKey: ["atlas-painel-dados"],
@@ -158,7 +161,7 @@ function AtlasPainel() {
             </TabsList>
           </Tabs>
         </div>
-        <div className="text-xs text-slate-300">Leitura: {atualizado}</div>
+        <div className="flex flex-wrap items-center gap-3"><ImportarContagemCiclicaDialog aberto={importando} onAberto={setImportando} /><div className="text-xs text-slate-300">Leitura: {atualizado}</div></div>
       </div>
 
       {visao === "farol" ? <FarolMovimentadosPage /> : visao === "divergencias" ? <DivergenciasPage embutido abrirId={busca.div} /> : q.isLoading || !r ? <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Carregando o histórico…</div> : (
