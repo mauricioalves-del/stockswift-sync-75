@@ -10,6 +10,7 @@ import { Secao, Th } from "@/components/abast-dash/comum";
 import { faixaAcuracia } from "@/lib/atlas-inventario";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ImportarContagemCiclicaDialog } from "@/components/atlas/ImportadoresAtlas";
+import { useDescricoesProdutos } from "@/lib/atlas-descricoes";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_authenticated/atlas/painel")({
@@ -62,16 +63,16 @@ function AtlasPainel() {
   const q = useQuery({
     queryKey: ["atlas-painel-dados"],
     queryFn: async () => {
-      const [hist, divs, hip, prod] = await Promise.all([
+      const [hist, divs, hip] = await Promise.all([
         lerTudo<Hist>("atlas_movimentacoes_historico", "sku, almoxarifado, data_movimento, divergencia, hipotese_confirmada, saldo_sistema, saldo_fisico", (x) => x.or("origem.is.null,origem.neq.fechamento_inventario")),
         lerTudo<Dv>("atlas_divergencias", "sku, almoxarifado, data_deteccao, status, valor_estimado, hipotese_ia, hipotese_confirmada, saldo_sistema, saldo_fisico, divergencia_qtd", (x) => x.or("origem.is.null,origem.neq.fechamento_inventario")),
         sb.from("atlas_hipoteses").select("codigo, nome"),
-        sb.from("atlas_produtos").select("sku, descricao").limit(5000),
       ]);
-      return { hist, divs, nomes: new Map<string, string>((hip.data ?? []).map((h: any) => [h.codigo, h.nome])), desc: new Map<string, string>((prod.data ?? []).map((p: any) => [p.sku, p.descricao])) };
+      return { hist, divs, nomes: new Map<string, string>((hip.data ?? []).map((h: any) => [h.codigo, h.nome])) };
     },
     staleTime: 120000,
   });
+  const desc = useDescricoesProdutos().data;
   const nome = (c: string) => q.data?.nomes.get(c) ?? c.replace(/_/g, " ");
 
   const r = useMemo(() => {
@@ -225,13 +226,13 @@ function AtlasPainel() {
 
           <div className="grid gap-4 lg:grid-cols-3">
             <Secao letra="I" titulo="SKUs mais recorrentes">
-              <table className="w-full text-xs"><thead><tr><Th c="SKU" /><Th c="Produto" /><Th c="Vezes" d /></tr></thead><tbody>{r.topSku.map(([s, n]) => <tr key={s} className="border-t"><td className="p-1.5 font-mono">{s}</td><td className="max-w-[160px] truncate p-1.5 text-muted-foreground">{q.data?.desc.get(s) ?? ""}</td><td className="p-1.5 text-right">{n}</td></tr>)}</tbody></table>
+              <table className="w-full text-xs"><thead><tr><Th c="SKU" /><Th c="Produto" /><Th c="Vezes" d /></tr></thead><tbody>{r.topSku.map(([s, n]) => <tr key={s} className="border-t"><td className="p-1.5 font-mono">{s}</td><td className="max-w-[160px] truncate p-1.5 text-muted-foreground">{desc?.get(s) ?? "Sem descrição no estoque"}</td><td className="p-1.5 text-right">{n}</td></tr>)}</tbody></table>
             </Secao>
             <Secao letra="J" titulo="Almoxarifados com mais apontamentos">
               <table className="w-full text-xs"><thead><tr><Th c="Almoxarifado" /><Th c="Apontamentos" d /></tr></thead><tbody>{r.topAlmox.map(([a, n]) => <tr key={a} className="border-t"><td className="p-1.5">{a}</td><td className="p-1.5 text-right">{un(n)}</td></tr>)}</tbody></table>
             </Secao>
             <Secao letra="K" titulo="Maiores divergências (quantidade)">
-              <table className="w-full text-xs"><thead><tr><Th c="Produto" /><Th c="Qtd" d /><Th c="Status" d /></tr></thead><tbody>{r.maiores.map((m, i) => <tr key={i} className="border-t"><td className="p-1.5"><div className="font-mono">{m.sku}</div><div className="max-w-[150px] truncate text-muted-foreground">{q.data?.desc.get(m.sku) ?? m.almox}</div></td><td className={`p-1.5 text-right ${m.qtd < 0 ? "text-destructive" : "text-emerald-700"}`}>{un(m.qtd, 2)}</td><td className="p-1.5 text-right text-[10px] text-muted-foreground">{m.status}</td></tr>)}</tbody></table>
+              <table className="w-full text-xs"><thead><tr><Th c="Produto" /><Th c="Qtd" d /><Th c="Status" d /></tr></thead><tbody>{r.maiores.map((m, i) => <tr key={i} className="border-t"><td className="p-1.5"><div className="font-mono">{m.sku}</div><div className="max-w-[150px] truncate text-muted-foreground">{desc?.get(m.sku) ?? "Sem descrição no estoque"}</div></td><td className={`p-1.5 text-right ${m.qtd < 0 ? "text-destructive" : "text-emerald-700"}`}>{un(m.qtd, 2)}</td><td className="p-1.5 text-right text-[10px] text-muted-foreground">{m.status}</td></tr>)}</tbody></table>
             </Secao>
           </div>
         </>
