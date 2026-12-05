@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { AnaliseDivergencia } from "@/components/atlas/AnaliseDivergencia";
 import { ValidacaoLotes } from "@/components/atlas/ConferenciaLotes";
 import { AjusteFefoMovimentadosDialog } from "@/components/atlas/AjusteFefoMovimentadosDialog";
+import { useDescricoesProdutos } from "@/lib/atlas-descricoes";
 import { COLS_DIV, avisoBaixaPendente, carregarBase, investigarEGravar, investigarLote, logAtlas, normDiv, resolverDivergencia, type Base, type Div } from "@/lib/atlas-investigacao";
 
 export const Route = createFileRoute("/_authenticated/atlas/divergencias")({
@@ -60,19 +61,20 @@ export function DivergenciasPage({ embutido = false, abrirId }: { embutido?: boo
   const auxQ = useQuery({
     queryKey: ["atlas-div-aux"],
     queryFn: async () => {
-      const [a, h, p] = await Promise.all([
+      const [a, h] = await Promise.all([
         sb.from("atlas_almoxarifados").select("codigo, nome_exibicao").order("codigo"),
         sb.from("atlas_hipoteses").select("codigo, nome, ativo").order("nome"),
-        sb.from("atlas_produtos").select("sku, descricao").limit(5000),
       ]);
-      return { almox: a.data ?? [], hip: (h.data ?? []) as { codigo: string; nome: string; ativo: boolean }[], desc: new Map<string, string>((p.data ?? []).map((x: any) => [x.sku, x.descricao])) };
+      return { almox: a.data ?? [], hip: (h.data ?? []) as { codigo: string; nome: string; ativo: boolean }[] };
     },
     staleTime: 300000,
   });
+  const descQ = useDescricoesProdutos();
+  const desc = descQ.data;
   const nomeHip = (c: string | null | undefined) => (c ? auxQ.data?.hip.find((h) => h.codigo === c)?.nome ?? c : "—");
 
   const listaQ = useQuery({
-    queryKey: ["atlas-divergencias", f, ordem, pag],
+    queryKey: ["atlas-divergencias", f, ordem, pag, !!f.busca.trim() && !!desc],
     queryFn: async () => {
       let skusRec: string[] | null = null;
       if (f.recorrentes) {
@@ -92,7 +94,7 @@ export function DivergenciasPage({ embutido = false, abrirId }: { embutido?: boo
       if (f.hip === "sem") q = q.is("hipotese_regras", null); else if (f.hip !== "todas") q = q.eq("hipotese_ia", f.hip);
       const b = f.busca.trim();
       if (b) {
-        const porDesc = [...(auxQ.data?.desc ?? new Map()).entries()].filter(([, d]) => d?.toLowerCase().includes(b.toLowerCase())).map(([s]) => s).slice(0, 200);
+        const porDesc = [...(desc ?? new Map<string, string>()).entries()].filter(([, d]) => d?.toLowerCase().includes(b.toLowerCase())).map(([s]) => s).slice(0, 200);
         q = q.or([`sku.ilike.%${b.replace(/[,()]/g, " ")}%`, ...(porDesc.length ? [`sku.in.(${porDesc.map((s) => `"${s}"`).join(",")})`] : [])].join(","));
       }
       if (skusRec) q = q.in("sku", skusRec.length ? skusRec : ["__nenhum__"]);
@@ -183,7 +185,7 @@ export function DivergenciasPage({ embutido = false, abrirId }: { embutido?: boo
                 {pode && <td className="p-2" onClick={(e) => e.stopPropagation()}>{x.status !== "Resolvida" && <input type="checkbox" checked={sel.has(x.id)} onChange={(e) => { const s = new Set(sel); if (e.target.checked) s.add(x.id); else s.delete(x.id); setSel(s); }} />}</td>}
                 <td className="p-2 text-xs">{x.id}</td>
                 <td className="p-2 whitespace-nowrap text-xs">{dt(x.data_deteccao)}</td>
-                <td className="p-2"><div className="font-mono text-xs">{x.sku} {pendenteInv(x) && <AlertTriangle className="inline size-3.5 text-amber-600" aria-label="Há outro caso deste SKU em investigação" />}</div><div className="max-w-[280px] truncate text-xs text-muted-foreground">{auxQ.data?.desc.get(x.sku) ?? x.categoria_produto ?? ""}</div></td>
+                <td className="p-2"><div className="font-mono text-xs">{x.sku} {pendenteInv(x) && <AlertTriangle className="inline size-3.5 text-amber-600" aria-label="Há outro caso deste SKU em investigação" />}</div><div className="max-w-[320px] truncate text-xs text-muted-foreground" title={desc?.get(x.sku) ?? undefined}>{desc?.get(x.sku) ?? (descQ.isLoading ? "…" : <span className="italic">Sem descrição no estoque{x.categoria_produto ? ` · ${x.categoria_produto}` : ""}</span>)}</div></td>
                 <td className="p-2 text-xs">{x.almoxarifado}</td>
                 <td className={`p-2 text-right text-xs ${Number(x.divergencia_qtd) < 0 ? "text-destructive" : "text-emerald-700"}`}>{un(x.divergencia_qtd, 3)}</td>
                 <td className="p-2 text-right text-xs">{brl(x.valor_estimado)}</td>
@@ -203,8 +205,8 @@ export function DivergenciasPage({ embutido = false, abrirId }: { embutido?: boo
         <button type="button" className="rounded border px-2 py-1 disabled:opacity-40" disabled={(pag + 1) * POR_PAGINA >= total} onClick={() => setPag(pag + 1)}>Próxima</button>
       </div>
 
-      {aberta != null && <Detalhe id={aberta} pode={pode} hipoteses={auxQ.data?.hip ?? []} nomeHip={nomeHip} desc={auxQ.data?.desc} onClose={() => setAberta(null)} onMudou={recarregar} />}
-      <AjusteFefoMovimentadosDialog ids={[...sel]} open={ajuste} onOpenChange={setAjuste} descricao={auxQ.data?.desc} />
+      {aberta != null && <Detalhe id={aberta} pode={pode} hipoteses={auxQ.data?.hip ?? []} nomeHip={nomeHip} desc={desc} onClose={() => setAberta(null)} onMudou={recarregar} />}
+      <AjusteFefoMovimentadosDialog ids={[...sel]} open={ajuste} onOpenChange={setAjuste} descricao={desc} />
       {lote && <ResolverLote ids={[...sel]} hipoteses={auxQ.data?.hip ?? []} onClose={() => setLote(false)} onOk={() => { setLote(false); setSel(new Set()); recarregar(); }} />}
     </div>
   );
