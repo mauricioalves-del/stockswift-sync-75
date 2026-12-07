@@ -19,7 +19,7 @@ import { CampanhaDialog, type CampanhaDraft } from "@/components/shelf-life/Camp
 import { EnviarSlackDialog } from "@/components/shelf-life/EnviarSlackDialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { chaveEnvio, indexarEnviosPorLote, type EnvioSlack } from "@/lib/shelf-slack";
+import { chaveEnvio, emTrend, indexarEnviosPorLote, opcoesTrend, type EnvioSlack } from "@/lib/shelf-slack";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { completarLinksTrendsShelf, redispararTrendShelf } from "@/lib/shelf-slack.functions";
@@ -46,10 +46,12 @@ type FiltrosRisco = {
   faixas: string[];
   acao: string[];
   slack?: string[];
+  /** Números das Trends criadas em que o lote já foi enviado. */
+  trends?: string[];
   busca: string;
 };
 
-const FILTROS_PADRAO: FiltrosRisco = { almox: [], grupos: [], familias: [], faixas: [], acao: [], slack: [], busca: "" };
+const FILTROS_PADRAO: FiltrosRisco = { almox: [], grupos: [], familias: [], faixas: [], acao: [], slack: [], trends: [], busca: "" };
 
 type SortKey = "dias" | "valor" | "quantidade" | "sku" | "descricao" | "lote" | "almoxarifado" | "data_validade";
 
@@ -80,6 +82,8 @@ function MapeamentoRisco() {
     },
   });
   const enviosPorLote = useMemo(() => indexarEnviosPorLote(envios.data), [envios.data]);
+  // Trends criadas, para filtrar a rastreabilidade de um envio específico.
+  const opcoesTrends = useMemo(() => opcoesTrend(envios.data), [envios.data]);
 
   // Trends criadas antes da numeração: podem ser republicadas com o número (gestores).
   const { isAdmin, role } = useRole();
@@ -155,6 +159,7 @@ function MapeamentoRisco() {
         if (slack[0] === "ENVIADO" && !enviado) return false;
         if (slack[0] === "NAO" && enviado) return false;
       }
+      if (!emTrend(enviosPorLote.get(chaveEnvio(r)), f.trends ?? [])) return false;
       if (q && !(`${r.sku} ${r.descricao} ${r.lote}`.toUpperCase().includes(q))) return false;
       return true;
     });
@@ -301,6 +306,16 @@ function MapeamentoRisco() {
               options={[{ value: "NAO", label: "Não enviado" }, { value: "ENVIADO", label: "Já em Trend" }]}
               value={f.slack ?? []}
               onChange={(v) => set("slack", v)}
+            />
+          </div>
+          <div>
+            <Label className="text-xs">Trend criada</Label>
+            <MultiSelect
+              options={opcoesTrends}
+              value={f.trends ?? []}
+              onChange={(v) => set("trends", v)}
+              placeholder="Buscar Trend"
+              emptyLabel="Nenhuma Trend criada"
             />
           </div>
         </CardContent>

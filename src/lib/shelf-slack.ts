@@ -66,6 +66,29 @@ export function separarJaEnviados<T extends { sku: string; lote: string; almoxar
   return { novos, enviados };
 }
 
+/** Opções de Trends já criadas (mais recente primeiro), para rastreabilidade na tela de risco. */
+export function opcoesTrend(envios: EnvioSlack[] | null | undefined): { value: string; label: string }[] {
+  const vistas = new Set<string>();
+  const out: { value: string; label: string }[] = [];
+  const ordenadas = [...(envios ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.numero - a.numero);
+  for (const e of ordenadas) {
+    const v = String(e.numero);
+    if (vistas.has(v)) continue;
+    vistas.add(v);
+    const obs = (e.observacao ?? "").trim().replace(/\s+/g, " ");
+    const curto = obs.length > 28 ? obs.slice(0, 27) + "…" : obs;
+    const dia = new Date(e.created_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+    out.push({ value: v, label: `#${v} · ${dia}${curto ? ` · ${curto}` : ""}` });
+  }
+  return out;
+}
+
+/** O lote pertence a alguma das Trends selecionadas? Sem seleção, todos passam. */
+export function emTrend(envios: EnvioSlack[] | null | undefined, selecionadas: string[]): boolean {
+  if (!selecionadas.length) return true;
+  return (envios ?? []).some((e) => selecionadas.includes(String(e.numero)));
+}
+
 export function totalCusto(lotes: LoteSlack[]): number {
   return Math.round(lotes.reduce((s, l) => s + (Number(l.custo_contabil) || 0), 0) * 100) / 100;
 }
