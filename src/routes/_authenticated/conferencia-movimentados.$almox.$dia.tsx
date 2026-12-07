@@ -5,7 +5,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, CloudUpload, Layers, Loader2, MapPin, MapPinPlus, Plus, Save, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, FileSpreadsheet, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, CloudUpload, Layers, Loader2, MapPin, MapPinPlus, Plus, Save, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAll } from "@/lib/fetch-all";
@@ -14,7 +14,8 @@ import {
   ALMOX_FAROL, ORIGEM_SALDO, chaveSku, conciliacaoPorDia, diaSP, diferencaConciliacao, movimentosPorDia, saldoECustoPorSku, situacaoDia, statusConciliacao,
   type AlmoxFarol, type Conferencia, type StatusConc,
 } from "@/lib/farol-movimentados";
-import { enderecoNovo, lotesDivergentes, lotesDoSku, lotesPendentes, totalLotes, type LoteConf } from "@/lib/conferencia-movimentados-lotes";
+import { CAB_MODELO, lotesParaCorrecao } from "@/lib/inventario-correcao-lotes";
+import { enderecoNovo, itensCorrecaoLote, lotesDivergentes, lotesDoSku, lotesPendentes, totalLotes, type LoteConf } from "@/lib/conferencia-movimentados-lotes";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -186,6 +187,16 @@ function ConferenciaMovimentadosPage() {
     NAO_CONFERIDO: { t: "Pendente", c: "bg-muted text-muted-foreground" },
   };
   const carregando = movQ.isLoading || !linhas;
+  async function baixarCorrecaoLote() {
+    const cor = lotesParaCorrecao(itensCorrecaoLote(ls));
+    if (!cor.length) { toast.info("Nenhum lote com diferença: abra os lotes e conte para gerar a correção."); return; }
+    const XLSX = await import("xlsx");
+    const ws = XLSX.utils.aoa_to_sheet([CAB_MODELO, ...cor.map((l) => [l.sku, origem ?? "", l.lote, null, l.contado])]);
+    ws["!cols"] = [{ wch: 14 }, { wch: 18 }, { wch: 24 }, { wch: 10 }, { wch: 10 }];
+    const det = XLSX.utils.aoa_to_sheet([["SKU", "Produto", "Lote", "Sistema", "Contado", "Diferença", "Tipo"], ...cor.map((l) => [l.sku, l.descricao, l.lote, l.sistema, l.contado, l.diferenca, l.tipo === "DIVERGENTE" ? "Divergente" : "Correção de lote"])]);
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Modelo_Inventário"); XLSX.utils.book_append_sheet(wb, det, "Detalhe");
+    XLSX.writeFile(wb, `correcao-lotes-movimentados-${almox}-${dia}.xlsx`);
+  }
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4 pb-28">
@@ -210,6 +221,7 @@ function ConferenciaMovimentadosPage() {
         <div className="relative min-w-56 flex-1"><Search className="absolute left-2 top-2.5 size-4 text-muted-foreground" /><Input className="pl-8" placeholder="Buscar SKU, produto ou lote" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
         {(["todos", "pendentes", "divergentes"] as const).map((f) => <Button key={f} size="sm" variant={filtro === f ? "default" : "outline"} onClick={() => setFiltro(f)}>{f === "todos" ? "Todos" : f === "pendentes" ? "Pendentes" : "Divergentes"}</Button>)}
         <Button size="sm" variant="outline" onClick={() => setLinhas((x) => x!.map((l) => { const s = sistemaDe(l); return !l.ja_conciliado && contadaDe(l) === null && s !== null ? { ...l, qtd_contada: s } : l; }))}>Marcar pendentes como OK</Button>
+        <Button size="sm" variant="outline" className="gap-1" onClick={() => void baixarCorrecaoLote()}><FileSpreadsheet className="size-4 text-emerald-700" />Excel correção de lote</Button>
       </div>
       {(estoqueQ.isLoading || wmsQ.isLoading) && <p className="flex items-center gap-1 text-xs text-muted-foreground"><Loader2 className="size-3 animate-spin" />Lendo saldo por lote e endereços do WMS…</p>}
 

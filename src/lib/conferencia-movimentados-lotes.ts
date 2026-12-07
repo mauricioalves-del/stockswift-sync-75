@@ -57,3 +57,11 @@ export function lotesDivergentes(lotes: readonly LoteConf[]) {
 
 /** O endereço digitado ainda não existe no mapeamento do WMS do almoxarifado? */
 export const enderecoNovo = (endereco: string, conhecidos: ReadonlySet<string>) => !!endereco.trim() && !conhecidos.has(endereco.trim().toUpperCase());
+
+// Itens para a planilha de correção sistêmica de lote (mesma lógica do inventário: lotesParaCorrecao).
+// Só SKUs contados lote a lote; lote não contado mantém o saldo do sistema para não ser zerado por engano.
+export function itensCorrecaoLote(linhas: readonly { sku: string; descricao: string; lotes: readonly LoteConf[] | null }[]) {
+  return linhas.filter((l) => l.lotes?.some((x) => x.contagem !== null)).flatMap((l) => l.lotes!.map((x) => ({
+    codigo_produto: l.sku, descricao: l.descricao, lote: x.lote, qtd_sistema: x.sistema, qtd_contagem: x.contagem ?? x.sistema, qtd_recontagem: null, qtd_final: null,
+  })));
+}
