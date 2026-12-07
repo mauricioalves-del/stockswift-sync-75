@@ -29,7 +29,7 @@ export const AUTOMACOES: Automacao[] = [
   { nome: "Resumo de tarefas", canal: "E-mail", frequencia: "Segunda e quinta, 12h", desde: "2026-08-24", acao: "RESUMO_TAREFAS_ENVIADO", entrega: "Pendências por responsável" },
   { nome: "Tarefas atribuídas", canal: "E-mail", frequencia: "A cada tarefa", desde: "2026-08-21", acao: "TAREFA_EMAIL_ENVIADO", entrega: "Aviso ao responsável da tarefa" },
   { nome: "Sincronização de estoque com o ERP", canal: "Sistema", frequencia: "Contínua (API)", desde: "2026-08-28", acao: "SINCRONIZAR_ESTOQUE_API", entrega: "Saldo do ERP no Stock Savvy sem upload manual" },
-  { nome: "Contagem cíclica automática", canal: "Sistema", frequencia: "Diária, 08h30", desde: "2026-07-04", acao: "CRIAR_MISSAO", entrega: "Missões de inventário geradas pelos planos de contagem" },
+  { nome: "Contagem cíclica automática", canal: "Sistema", frequencia: "Diária, 09h05", desde: "2026-07-04", acao: "CRIAR_MISSAO", entrega: "Missões de inventário geradas pelos planos de contagem" },
   { nome: "Foto diária de disponibilidade", canal: "Sistema", frequencia: "Diária, 09h", desde: "2026-10-01", entrega: "Ruptura e venda perdida por loja e SKU" },
   { nome: "Congelamento do consumo de produção", canal: "Sistema", frequencia: "Diária, 00h30", desde: "2026-09-01", entrega: "Dispersão do mês fechada para o MBR" },
   { nome: "Alerta de assinatura do inventário", canal: "E-mail", frequencia: "Diária, 12h", desde: "2026-10-01", entrega: "Fechamentos aguardando assinatura" },
