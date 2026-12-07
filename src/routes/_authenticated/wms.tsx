@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { CardKpi, Hero, inputCls, nf, sb } from "@/components/logistica/ui";
 import { useRole } from "@/hooks/useRole";
 
-export const Route = createFileRoute("/_authenticated/wms")({ component: Wms, head: () => ({ meta: [{ title: "Endereçamento WMS — Inventário" }] }) });
+export const Route = createFileRoute("/_authenticated/wms")({ component: Wms, head: () => ({ meta: [{ title: "Endereçamento WMS — Suprimentos" }] }) });
 
 type Endereco = { id: string; almoxarifado: string; codigo: string; tipo: string; rua: string | null; nivel: string | null; descricao: string | null; ativo: boolean };
 type Saldo = { id: string; endereco_id: string; codigo_produto: string; lote: string; descricao: string | null; unidade: string | null; quantidade: number; atualizado_em: string };
