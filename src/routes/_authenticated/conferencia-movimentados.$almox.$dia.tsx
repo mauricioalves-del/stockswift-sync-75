@@ -3,9 +3,9 @@
 // do produto (sistema × WMS) para contar lote a lote, com endereço — e cadastro do local se estiver fora do WMS.
 // Acesso direto pelo link do e-mail diário da lista de movimentados.
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Layers, Loader2, MapPin, MapPinPlus, Plus, Save, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, CloudUpload, Layers, Loader2, MapPin, MapPinPlus, Plus, Save, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAll } from "@/lib/fetch-all";
@@ -77,6 +77,15 @@ function ConferenciaMovimentadosPage() {
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<"todos" | "pendentes" | "divergentes">("todos");
   const [salvando, setSalvando] = useState(false);
+  // Salvamento automático: grava no servidor ~1,5 s depois da última informação digitada.
+  const [auto, setAuto] = useState<{ estado: "ok" | "pendente" | "salvando" | "erro"; em: Date | null; erro?: string }>({ estado: "ok", em: null });
+  const ultimaChave = useRef<string | null>(null);
+  const wmsEnviado = useRef(new Map<string, string>());
+  const erroAvisado = useRef<string | null>(null);
+  const wmsAvisado = useRef<string | null>(null);
+  const chaveSujo = `${chaveRascunho}:pendente`; // marca de alteração ainda não gravada no servidor
+  const [rascunhoSujo] = useState(() => { try { return localStorage.getItem(`conf-mov:${String(almoxParam).toUpperCase()}:${dia}:pendente`) === "1"; } catch { return false; } });
+  const marcarSujo = (v: boolean) => { try { if (v) localStorage.setItem(chaveSujo, "1"); else localStorage.removeItem(chaveSujo); } catch { /* ok */ } };
   const [cadastro, setCadastro] = useState<{ codigo: string; onOk: (c: string) => void } | null>(null);
 
   // Monta as linhas uma vez (conferência anterior + rascunho local deste aparelho).
@@ -129,29 +138,46 @@ function ConferenciaMovimentadosPage() {
   const visiveis = calc.filter((c) => (!q || c.l.sku.toLowerCase().includes(q) || c.l.descricao.toLowerCase().includes(q) || (c.l.lotes ?? []).some((lo) => lo.lote.toLowerCase().includes(q)))
     && (filtro === "todos" || (filtro === "pendentes" ? c.status === "NAO_CONFERIDO" : c.status === "DIVERGENTE")));
 
-  async function registrar() {
-    setSalvando(true);
+  const montarItens = () => calc.map(({ l, sistema, contada, status }) => ({
+    sku: l.sku, descricao: l.descricao, qtd: l.qtd, lotes_mov: l.lotesMov, movimentos: 0, saldo: l.saldo,
+    ja_conciliado: l.ja_conciliado, status, saldo_sistema: sistema, qtd_contada: l.ja_conciliado ? null : contada, obs: l.obs || null,
+    lotes: l.lotes?.map((lo) => ({ lote: lo.lote, validade: lo.validade, endereco: lo.endereco, sistema: lo.sistema, contagem: lo.contagem, novo: lo.novo })) ?? null,
+    lotes_divergentes: l.lotes ? lotesDivergentes(l.lotes) : [],
+  }));
+  const chaveAtual = linhas && novos ? JSON.stringify([montarItens(), obs]) : null;
+
+  /** Grava a conferência. No automático só leva ao WMS lotes com endereço já cadastrado e que mudaram desde a última gravação. */
+  async function registrar(automatico = false) {
+    const chave = JSON.stringify([montarItens(), obs]);
+    setSalvando(true); setAuto((a) => ({ ...a, estado: "salvando" }));
     try {
-      const p_itens = calc.map(({ l, sistema, contada, status }) => ({
-        sku: l.sku, descricao: l.descricao, qtd: l.qtd, lotes_mov: l.lotesMov, movimentos: 0, saldo: l.saldo,
-        ja_conciliado: l.ja_conciliado, status, saldo_sistema: sistema, qtd_contada: l.ja_conciliado ? null : contada, obs: l.obs || null,
-        lotes: l.lotes?.map((lo) => ({ lote: lo.lote, validade: lo.validade, endereco: lo.endereco, sistema: lo.sistema, contagem: lo.contagem, novo: lo.novo })) ?? null,
-        lotes_divergentes: l.lotes ? lotesDivergentes(l.lotes) : [],
-      }));
+      const p_itens = montarItens();
       const { data, error } = await sb.rpc("registrar_conferencia_movimentados", { p_almox: almox, p_data: dia, p_itens, p_observacao: obs });
       if (error) throw error;
       // WMS: posição contada de cada lote (código × lote × almox), criando o endereço quando for novo.
       let wmsOk = 0; const wmsErros: string[] = [];
       for (const { l } of calc) for (const lo of l.lotes ?? []) {
         if (lo.contagem === null || !lo.endereco.trim()) continue;
+        if (automatico && !conhecidos.has(lo.endereco.trim().toUpperCase())) continue; // endereço novo: só depois de cadastrado (evita criar local com o código pela metade)
+        const kw = `${l.sku}|${lo.lote}`; const vw = `${lo.endereco.trim().toUpperCase()}|${lo.contagem}`;
+        if (wmsEnviado.current.get(kw) === vw) continue;
         const r = await sb.rpc("wms_registrar_contagem", { p_almox: origem, p_codigo: l.sku, p_lote: lo.lote, p_endereco: lo.endereco.trim(), p_qtd: lo.contagem, p_descricao: l.descricao, p_referencia: `Conferência movimentados ${info!.nome} ${dm(dia)}` });
-        if (r.error) wmsErros.push(`${l.sku}/${lo.lote || "s/ lote"}: ${r.error.message}`); else wmsOk++;
+        if (r.error) wmsErros.push(`${l.sku}/${lo.lote || "s/ lote"}: ${r.error.message}`); else { wmsOk++; wmsEnviado.current.set(kw, vw); }
       }
-      try { localStorage.removeItem(chaveRascunho); } catch { /* ok */ }
+      ultimaChave.current = chave; erroAvisado.current = null;
+      if (JSON.stringify([montarItens(), obs]) === chave) marcarSujo(false);
+      setAuto({ estado: "ok", em: new Date() });
+      if (wmsErros.length && (!automatico || wmsAvisado.current !== wmsErros[0])) { wmsAvisado.current = wmsErros[0]; toast.warning(`WMS não atualizado em ${wmsErros.length} lote(s)`, { description: wmsErros.slice(0, 3).join(" · ") }); }
+      await qc.invalidateQueries({ queryKey: ["farol-movimentados"] });
+      await qc.invalidateQueries({ queryKey: ["conf-mov", "mov", almox, dia] });
+      if (wmsOk) await qc.invalidateQueries({ queryKey: ["conf-mov", "wms", origem] });
+      if (automatico) return;
       toast.success(`Conferência de ${info!.nome} · ${dm(dia)} registrada`, { description: `${data?.itens_conferidos ?? novos} item(ns) conferido(s), ${data?.divergentes ?? divergentes} divergente(s)${wmsOk ? ` · ${wmsOk} posição(ões) de lote no WMS` : ""}.` });
-      if (wmsErros.length) toast.warning(`WMS não atualizado em ${wmsErros.length} lote(s)`, { description: wmsErros.slice(0, 3).join(" · ") });
-      await qc.invalidateQueries({ queryKey: ["farol-movimentados"] }); await qc.invalidateQueries({ queryKey: ["conf-mov"] });
-    } catch (e: any) { toast.error(e?.message ?? "Não foi possível registrar a conferência"); } finally { setSalvando(false); }
+    } catch (e: any) {
+      const msg = e?.message ?? "Não foi possível salvar a conferência";
+      setAuto((a) => ({ ...a, estado: "erro", erro: msg }));
+      if (!automatico || erroAvisado.current !== msg) { erroAvisado.current = msg; toast.error(msg, { description: automatico ? "A contagem continua guardada neste aparelho; o sistema tenta salvar de novo sozinho." : undefined }); }
+    } finally { setSalvando(false); }
   }
 
   const STATUS: Record<StatusConc, { t: string; c: string }> = {
@@ -232,10 +258,18 @@ function ConferenciaMovimentadosPage() {
 
       <Textarea placeholder="Observação geral (opcional): o que foi encontrado, tratativa das divergências…" value={obs} maxLength={1000} onChange={(e) => setObs(e.target.value)} className="min-h-16" />
 
+      <AutoSalvar chave={chaveAtual} ultima={ultimaChave} ocupado={salvando} pronto={!!linhas && !estoqueQ.isLoading && !wmsQ.isLoading} sujo={rascunhoSujo} erro={auto.estado === "erro"} onPendente={() => { marcarSujo(true); setAuto((a) => (a.estado === "pendente" ? a : { ...a, estado: "pendente" })); }} onSalvar={() => void registrar(true)} />
+
       <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 p-3 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
-          <span className="text-sm">{conferidos}/{ls.length} conferido(s) · <b className={divergentes ? "text-destructive" : ""}>{divergentes} divergente(s)</b> · rascunho salvo neste aparelho</span>
-          <Button onClick={() => void registrar()} disabled={salvando || !novos}>{salvando ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}Registrar conferência ({novos})</Button>
+          <span className="flex flex-wrap items-center gap-x-2 text-sm">{conferidos}/{ls.length} conferido(s) · <b className={divergentes ? "text-destructive" : ""}>{divergentes} divergente(s)</b> ·
+            {auto.estado === "salvando" ? <span className="inline-flex items-center gap-1 text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />Salvando…</span>
+              : auto.estado === "pendente" ? <span className="inline-flex items-center gap-1 text-amber-700"><CloudUpload className="size-3.5" />Salvando em instantes…</span>
+              : auto.estado === "erro" ? <span className="inline-flex items-center gap-1 text-destructive" title={auto.erro}><AlertTriangle className="size-3.5" />Não salvou — guardado neste aparelho</span>
+              : auto.em ? <span className="inline-flex items-center gap-1 text-emerald-700"><CheckCircle2 className="size-3.5" />Salvo automaticamente às {auto.em.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
+              : <span className="text-muted-foreground">Salvamento automático ativo</span>}
+          </span>
+          <Button variant="outline" onClick={() => void registrar()} disabled={salvando || !novos} title="O salvamento é automático; use para gravar já, inclusive endereços novos no WMS">{salvando ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}Salvar agora ({novos})</Button>
         </div>
       </div>
 
@@ -309,4 +343,19 @@ function CadastroEndereco({ origem, codigo, onClose, onOk }: { origem: string; c
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Dispara o salvamento 1,5 s depois da última alteração (sem gravar de novo o que já está salvo; após falha, nova tentativa a cada 20 s). */
+function AutoSalvar({ chave, ultima, ocupado, pronto, sujo, erro, onPendente, onSalvar }: { chave: string | null; ultima: { current: string | null }; ocupado: boolean; pronto: boolean; sujo: boolean; erro: boolean; onPendente: () => void; onSalvar: () => void }) {
+  const base = useRef(false);
+  const cb = useRef(onSalvar); cb.current = onSalvar;
+  useEffect(() => {
+    // Abrir a tela não grava nada — salvo se o rascunho deste aparelho tinha alteração que não chegou ao servidor.
+    if (!base.current) { if (!pronto) return; base.current = true; if (!sujo) { ultima.current = chave; return; } }
+    if (!chave || chave === ultima.current || ocupado) return;
+    if (!erro) onPendente();
+    const t = setTimeout(() => cb.current(), erro ? 20000 : 1500); // depois de uma falha, tenta de novo a cada 20 s
+    return () => clearTimeout(t);
+  }, [chave, ocupado, pronto]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
 }
