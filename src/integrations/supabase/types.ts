@@ -9721,6 +9721,7 @@ export type Database = {
       }
     }
     Functions: {
+      _erp_almox_atlas: { Args: { p: string }; Returns: string }
       _inv_avaliar_sku: {
         Args: { p_codigo: string; p_encerrar?: boolean; p_inv: string }
         Returns: string
@@ -9993,6 +9994,10 @@ export type Database = {
         Returns: boolean
       }
       atlas_resolver_por_baixa: { Args: { p_baixa: string }; Returns: number }
+      atlas_sincronizar_transferencias_erp: {
+        Args: { p_desde?: string }
+        Returns: Json
+      }
       atualizar_custos_contabeis: { Args: { p_linhas: Json }; Returns: Json }
       baixa_resolver_centro_custo: {
         Args: { centro_almox: string; centro_contexto: string; motivo: string }
@@ -10357,6 +10362,15 @@ export type Database = {
       }
       usuario_aprovado: { Args: { _uid: string }; Returns: boolean }
       wms_aplicar_inventario: { Args: { p_inv: string }; Returns: Json }
+      wms_cadastrar_endereco: {
+        Args: {
+          p_almox: string
+          p_codigo: string
+          p_descricao?: string
+          p_tipo?: string
+        }
+        Returns: Json
+      }
       wms_carregar_inventario: { Args: { p_inv: string }; Returns: Json }
       wms_endereco_sugerido: {
         Args: { p_almox: string; p_codigo: string; p_lote: string }
