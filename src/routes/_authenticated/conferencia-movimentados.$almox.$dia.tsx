@@ -189,12 +189,28 @@ function ConferenciaMovimentadosPage() {
   const carregando = movQ.isLoading || !linhas;
   async function baixarCorrecaoLote() {
     const cor = lotesParaCorrecao(itensCorrecaoLote(ls));
-    if (!cor.length) { toast.info("Nenhum lote com diferença: abra os lotes e conte para gerar a correção."); return; }
+    const divs = calc.filter((c) => c.status === "DIVERGENTE");
+    if (!cor.length && !divs.length) { toast.info("Nenhuma divergência nem lote com diferença para exportar."); return; }
+    const tratativa = new Map(ls.map((l) => [chaveSku(l.sku), l.obs.trim()]));
+    const tr = (sku: string) => tratativa.get(chaveSku(sku)) || "";
     const XLSX = await import("xlsx");
-    const ws = XLSX.utils.aoa_to_sheet([CAB_MODELO, ...cor.map((l) => [l.sku, origem ?? "", l.lote, null, l.contado])]);
-    ws["!cols"] = [{ wch: 14 }, { wch: 18 }, { wch: 24 }, { wch: 10 }, { wch: 10 }];
-    const det = XLSX.utils.aoa_to_sheet([["SKU", "Produto", "Lote", "Sistema", "Contado", "Diferença", "Tipo"], ...cor.map((l) => [l.sku, l.descricao, l.lote, l.sistema, l.contado, l.diferenca, l.tipo === "DIVERGENTE" ? "Divergente" : "Correção de lote"])]);
-    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Modelo_Inventário"); XLSX.utils.book_append_sheet(wb, det, "Detalhe");
+    const wb = XLSX.utils.book_new();
+    if (cor.length) {
+      // Modelo_Inventário segue o layout padrão de importação (sem colunas extras).
+      const ws = XLSX.utils.aoa_to_sheet([CAB_MODELO, ...cor.map((l) => [l.sku, origem ?? "", l.lote, null, l.contado])]);
+      ws["!cols"] = [{ wch: 14 }, { wch: 18 }, { wch: 24 }, { wch: 10 }, { wch: 10 }];
+      XLSX.utils.book_append_sheet(wb, ws, "Modelo_Inventário");
+      const det = XLSX.utils.aoa_to_sheet([["SKU", "Produto", "Lote", "Sistema", "Contado", "Diferença", "Tipo", "Tratativa"], ...cor.map((l) => [l.sku, l.descricao, l.lote, l.sistema, l.contado, l.diferenca, l.tipo === "DIVERGENTE" ? "Divergente" : "Correção de lote", tr(l.sku)])]);
+      det["!cols"] = [{ wch: 14 }, { wch: 36 }, { wch: 24 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 16 }, { wch: 50 }];
+      XLSX.utils.book_append_sheet(wb, det, "Detalhe");
+    }
+    if (divs.length) {
+      const dv = XLSX.utils.aoa_to_sheet([["SKU", "Produto", "Sistema", "Contagem", "Diferença", "Impacto (custo contábil)", "Contado por lote", "Lotes com diferença", "Tratativa"],
+        ...divs.map(({ l, sistema, contada, dif }) => [l.sku, l.descricao, l.ja_conciliado ? null : sistema, l.ja_conciliado ? null : contada, dif.qtd, dif.custo, l.lotes && totalLotes(l.lotes) !== null ? "Sim" : "Não",
+          l.lotes ? lotesDivergentes(l.lotes).map((x) => `${x.lote || "s/ lote"} (${x.diferenca > 0 ? "+" : ""}${x.diferenca})`).join("; ") : "", l.obs.trim() || "(sem tratativa)"])]);
+      dv["!cols"] = [{ wch: 14 }, { wch: 36 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 14 }, { wch: 10 }, { wch: 40 }, { wch: 50 }];
+      XLSX.utils.book_append_sheet(wb, dv, "Divergências");
+    }
     XLSX.writeFile(wb, `correcao-lotes-movimentados-${almox}-${dia}.xlsx`);
   }
 
