@@ -65,7 +65,7 @@ function EventosAtivacao() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link to="/ativacao/perfis" className="flex h-8 items-center gap-1 rounded-md border border-slate-600 px-3 text-xs font-semibold text-white hover:bg-slate-800"><Tags className="size-3.5" />Perfis de abastecimento</Link>
-          {papeis?.gestor && <button type="button" onClick={() => setNovo(true)} className="flex h-8 items-center gap-1 rounded-md bg-white px-3 text-xs font-semibold text-slate-900 hover:bg-slate-100"><CalendarPlus className="size-3.5" />Novo evento</button>}
+          {papeis?.cadastrar && <button type="button" onClick={() => setNovo(true)} className="flex h-8 items-center gap-1 rounded-md bg-white px-3 text-xs font-semibold text-slate-900 hover:bg-slate-100"><CalendarPlus className="size-3.5" />Novo evento</button>}
         </div>
       </div>
 
@@ -95,7 +95,7 @@ function EventosAtivacao() {
       <Secao letra="C" titulo={`Eventos (${lista.length})`}>
         {q.isLoading ? <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Carregando eventos…</div>
           : q.isError ? <div className="p-4 text-sm text-destructive">{String((q.error as Error)?.message ?? q.error)}</div>
-          : !lista.length ? <div className="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">Nenhum evento neste filtro.{papeis?.gestor && <> <button type="button" className="font-semibold text-primary underline" onClick={() => setNovo(true)}>Cadastrar evento</button></>}</div>
+          : !lista.length ? <div className="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">Nenhum evento neste filtro.{papeis?.cadastrar && <> <button type="button" className="font-semibold text-primary underline" onClick={() => setNovo(true)}>Cadastrar evento</button></>}</div>
           : <div className="overflow-x-auto"><table className="w-full text-sm">
             <thead><tr className="border-b text-left text-[11px] uppercase text-muted-foreground"><th className="p-2">Nº</th><th className="p-2">Evento</th><th className="p-2">Período</th><th className="p-2">Perfil</th><th className="p-2">Almoxarifado</th><th className="p-2">Situação</th><th className="p-2">Pedido</th><th className="p-2">SLA</th><th className="p-2">Próximo passo</th></tr></thead>
             <tbody>{lista.map((e: any) => {
