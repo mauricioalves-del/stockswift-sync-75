@@ -5,6 +5,6 @@ import { supabase } from "@/integrations/supabase/client";
 export function useAtivPapeis() {
   return useQuery({
     queryKey: ["ativ-papeis"], staleTime: 300000,
-    queryFn: async () => ((await (supabase as any).rpc("ativ_meus_papeis")).data ?? { gestor: false, comercial: false, operar: false }) as { gestor: boolean; comercial: boolean; operar: boolean },
+    queryFn: async () => ((await (supabase as any).rpc("ativ_meus_papeis")).data ?? { gestor: false, comercial: false, operar: false, cadastrar: false }) as { gestor: boolean; comercial: boolean; operar: boolean; cadastrar: boolean },
   });
 }
