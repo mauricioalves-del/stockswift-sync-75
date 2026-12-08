@@ -5,6 +5,12 @@ const sb = supabase as any;
 
 /** Descrições genéricas (grupo do item, "Desconhecido") que não identificam o produto. */
 const GENERICAS = new Set(["", "desconhecido", "embalagem", "subconjunto", "produto acabado", "materia prima", "matéria prima", "matéria-prima", "insumo", "outros"]);
+const semZeros = (s: string) => s.replace(/^0+(?=.)/, "");
+/** Descrição do SKU no mapa, com ou sem zeros à esquerda. */
+export const descricaoDe = (m: Map<string, string> | undefined, sku: unknown) => {
+  const s = String(sku ?? "").trim();
+  return m?.get(s) ?? m?.get(semZeros(s));
+};
 export const descricaoUtil = (d: string | null | undefined) => !!d && !GENERICAS.has(d.trim().toLowerCase());
 
 async function paginas(tabela: string, colunas: string, ordem: string): Promise<any[]> {
@@ -27,8 +33,15 @@ export async function carregarDescricoes(): Promise<Map<string, string>> {
     paginas("atlas_produtos", "sku, descricao", "sku").catch(() => []),
   ]);
   const m = new Map<string, string>();
-  for (const e of est) { const sku = String(e.id_produto ?? "").trim(); const d = String(e.descricao ?? "").trim(); if (sku && descricaoUtil(d) && !m.has(sku)) m.set(sku, d); }
-  for (const c of cad) { const sku = String(c.sku ?? "").trim(); const d = String(c.descricao ?? "").trim(); if (sku && descricaoUtil(d) && !m.has(sku)) m.set(sku, d); }
+  // Indexa o código nativo e o código sem zeros à esquerda: o Atlas grava parte dos SKUs sem os zeros (ex.: 5004003 × 05004003).
+  const add = (sku: string, d: string) => {
+    if (!sku || !descricaoUtil(d)) return;
+    if (!m.has(sku)) m.set(sku, d);
+    const k = semZeros(sku);
+    if (k && !m.has(k)) m.set(k, d);
+  };
+  for (const e of est) add(String(e.id_produto ?? "").trim(), String(e.descricao ?? "").trim());
+  for (const c of cad) add(String(c.sku ?? "").trim(), String(c.descricao ?? "").trim());
   return m;
 }
 
