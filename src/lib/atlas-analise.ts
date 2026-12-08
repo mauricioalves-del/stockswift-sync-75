@@ -17,7 +17,7 @@ export type LinkSinal =
   | { tipo: "inventario"; busca: string }
   | { tipo: "divergencia"; id: number }
   | { tipo: "op"; material: string };
-export type Sinal = { fonte: string; titulo: string; detalhe: string; hipotese: string; compat: Compat; qtd?: number | null; data?: string | null; link?: LinkSinal };
+export type Sinal = { fonte: string; titulo: string; detalhe: string; hipotese: string; compat: Compat; qtd?: number | null; data?: string | null; link?: LinkSinal; local?: string; statusRef?: string };
 export type DivAnalise = { id: number; sku: string; almoxarifado: string; data_deteccao: string; divergencia_qtd: number; categoria_produto?: string | null; lote?: string | null };
 
 const RAZAO: Record<Compat, number> = { exata: 6, compativel: 3, parcial: 1.8, presenca: 1.3 };
@@ -94,7 +94,7 @@ export async function coletarSinais(d: DivAnalise, descricao: string | null) {
   for (const [loc, x] of ultMissao) {
     const dv = x.cont - x.prev; if (Math.abs(dv) < 1e-9) continue;
     const oposto = Math.sign(dv) !== Math.sign(div) && div !== 0;
-    sinais.push({ fonte: "Contagem de loja / inventário", titulo: `Contagem cíclica em ${loc}: ${dv > 0 ? "sobra" : "falta"} de ${Math.abs(dv).toLocaleString("pt-BR")} un`, detalhe: `${String(x.m.data_execucao ?? "").slice(0, 10)} · ${x.m.titulo ?? "missão"} · sistema ${x.prev.toLocaleString("pt-BR")} × contado ${x.cont.toLocaleString("pt-BR")}${x.lotes.length ? ` · lote(s) ${[...new Set(x.lotes)].slice(0, 3).join(", ")}` : ""}${oposto ? " · sinal oposto ao desta divergência: o material pode ter ido para a loja sem transferência" : ""}`, hipotese: oposto ? "Transferencia_Pendente" : "Falha_Inventario", compat: oposto ? compatibilidade(dv, div) : "presenca", qtd: dv, data: x.m.data_execucao, link: { tipo: "missao", id: String(x.m.id) } });
+    sinais.push({ fonte: "Contagem de loja / inventário", titulo: `Contagem cíclica em ${loc}: ${dv > 0 ? "sobra" : "falta"} de ${Math.abs(dv).toLocaleString("pt-BR")} un`, detalhe: `${String(x.m.data_execucao ?? "").slice(0, 10)} · ${x.m.titulo ?? "missão"} · sistema ${x.prev.toLocaleString("pt-BR")} × contado ${x.cont.toLocaleString("pt-BR")}${x.lotes.length ? ` · lote(s) ${[...new Set(x.lotes)].slice(0, 3).join(", ")}` : ""}${oposto ? " · sinal oposto ao desta divergência: o material pode ter ido para a loja sem transferência" : ""}`, hipotese: oposto ? "Transferencia_Pendente" : "Falha_Inventario", compat: oposto ? compatibilidade(dv, div) : "presenca", qtd: dv, data: x.m.data_execucao, link: { tipo: "missao", id: String(x.m.id) }, local: loc });
   }
   for (const [loc, c] of ultimas) {
     const dv = Number(c.divergencia ?? (Number(c.quantidade_contada) - Number(c.saldo_sistemico))) || 0;
@@ -107,7 +107,7 @@ export async function coletarSinais(d: DivAnalise, descricao: string | null) {
     const q = Number(o.divergencia_qtd) || 0;
     if (o.almoxarifado === d.almoxarifado) { sinais.push({ fonte: "Movimentados", titulo: `Nova divergência no mesmo almox em ${String(o.data_deteccao).slice(0, 10)}`, detalhe: `${q.toLocaleString("pt-BR")} un · ${o.status}${o.hipotese_confirmada ? ` · ${o.hipotese_confirmada}` : ""}`, hipotese: q === -div ? "Movimentacao_Duplicada" : "Erro_Operacional", compat: q === -div ? "exata" : "presenca", qtd: q, data: o.data_deteccao, link: { tipo: "divergencia", id: Number(o.id) } }); continue; }
     const oposto = Math.sign(q) !== Math.sign(div);
-    sinais.push({ fonte: "Movimentados", titulo: `${q > 0 ? "Sobra" : "Falta"} de ${Math.abs(q).toLocaleString("pt-BR")} un em ${o.almoxarifado}`, detalhe: `${String(o.data_deteccao).slice(0, 10)} · ${o.status}${oposto ? " · compensa esta divergência: movimentação física sem transferência ou apontamento no almox errado" : ""}`, hipotese: oposto ? "Transferencia_Pendente" : "Erro_Operacional", compat: oposto ? compatibilidade(q, div) : "presenca", qtd: q, data: o.data_deteccao, link: { tipo: "divergencia", id: Number(o.id) } });
+    sinais.push({ fonte: "Movimentados", titulo: `${q > 0 ? "Sobra" : "Falta"} de ${Math.abs(q).toLocaleString("pt-BR")} un em ${o.almoxarifado}`, detalhe: `${String(o.data_deteccao).slice(0, 10)} · ${o.status}${oposto ? " · compensa esta divergência: movimentação física sem transferência ou apontamento no almox errado" : ""}`, hipotese: oposto ? "Transferencia_Pendente" : "Erro_Operacional", compat: oposto ? compatibilidade(q, div) : "presenca", qtd: q, data: o.data_deteccao, link: { tipo: "divergencia", id: Number(o.id) }, local: o.almoxarifado, statusRef: o.status });
   }
   // 5) Apontamento de OP do material (−5 a +2 dias)
   for (const p of ops) {
