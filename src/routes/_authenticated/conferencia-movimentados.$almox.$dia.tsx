@@ -15,7 +15,7 @@ import {
   type AlmoxFarol, type Conferencia, type StatusConc,
 } from "@/lib/farol-movimentados";
 import { CAB_MODELO, lotesParaCorrecao } from "@/lib/inventario-correcao-lotes";
-import { enderecoNovo, itensCorrecaoLote, lotesDivergentes, lotesDoSku, lotesPendentes, totalLotes, type LoteConf } from "@/lib/conferencia-movimentados-lotes";
+import { enderecoNovo, itensCorrecaoLote, lotesDivergentes, lotesDoSku, lotesPendentes, normalizarLotes, totalLotes, type LoteConf } from "@/lib/conferencia-movimentados-lotes";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -102,7 +102,7 @@ function ConferenciaMovimentadosPage() {
         sku: i.sku, descricao: i.descricao, qtd: i.qtd, lotesMov: i.lotes ?? [], saldo: a?.saldo_sistema ?? i.saldo ?? null,
         ja_conciliado: externo, conc_status: externo ? (c!.divergente ? "DIVERGENTE" : "OK") : null,
         qtd_contada: externo ? null : r?.qtd_contada ?? a?.qtd_contada ?? null, obs: r?.obs ?? a?.obs ?? "",
-        aberto: r?.aberto ?? false, lotes: r?.lotes ?? (Array.isArray(a?.lotes) ? a.lotes : null),
+        aberto: r?.aberto ?? false, lotes: normalizarLotes(r?.lotes) ?? normalizarLotes(a?.lotes),
       };
     }));
     setObs(conf?.observacao ?? "");
@@ -312,7 +312,7 @@ function SublistaLotes({ l, conhecidos, onLote, onAdd, onRemove, onCadastrar }: 
                 {novoEnd && <Button type="button" size="icon" variant="outline" className="size-8 shrink-0" title="Endereço fora do WMS: cadastrar local" onClick={() => onCadastrar(lo.endereco, (c) => onLote(lo.chave, { endereco: c }))}><MapPinPlus className="size-4 text-amber-700" /></Button>}
               </div>
               {lo.novo ? <Input className="h-8 font-mono text-xs" placeholder="Lote fora do sistema" value={lo.lote} onChange={(e) => onLote(lo.chave, { lote: e.target.value.trim() })} />
-                : <span className="truncate font-mono text-xs" title={lo.lote}>{lo.lote || "(sem lote)"}{lo.enderecosWms.length > 1 && <span className="ml-1 text-[10px] text-muted-foreground">também em {lo.enderecosWms.slice(1).join(", ")}</span>}</span>}
+                : <span className="truncate font-mono text-xs" title={lo.lote}>{lo.lote || "(sem lote)"}{(lo.enderecosWms?.length ?? 0) > 1 && <span className="ml-1 text-[10px] text-muted-foreground">também em {lo.enderecosWms.slice(1).join(", ")}</span>}</span>}
               {lo.novo ? <Input type="date" className="h-8 text-xs" value={lo.validade ?? ""} onChange={(e) => onLote(lo.chave, { validade: e.target.value || null })} />
                 : <span className="text-xs tabular-nums">{lo.validade ? new Date(lo.validade + "T12:00:00").toLocaleDateString("pt-BR") : "—"}</span>}
               <span className="text-right text-xs font-semibold tabular-nums">{nf(lo.sistema)}</span>
