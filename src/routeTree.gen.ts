@@ -51,6 +51,8 @@ import { Route as AuthenticatedAbastecimentoPortfolioRouteImport } from './route
 import { Route as AuthenticatedAbastecimentoProjecaoCdRouteImport } from './routes/_authenticated/abastecimento.projecao-cd'
 import { Route as AuthenticatedAbastecimentoReposicaoRouteImport } from './routes/_authenticated/abastecimento.reposicao'
 import { Route as AuthenticatedAbastecimentoValidacaoRouteImport } from './routes/_authenticated/abastecimento.validacao'
+import { Route as AuthenticatedAtivacaoIndexRouteImport } from './routes/_authenticated/ativacao.index'
+import { Route as AuthenticatedAtivacaoPerfisRouteImport } from './routes/_authenticated/ativacao.perfis'
 import { Route as AuthenticatedAtlasAcuraciaPonderadaRouteImport } from './routes/_authenticated/atlas.acuracia-ponderada'
 import { Route as AuthenticatedAtlasCadastrosRouteImport } from './routes/_authenticated/atlas.cadastros'
 import { Route as AuthenticatedAtlasDivergenciasRouteImport } from './routes/_authenticated/atlas.divergencias'
@@ -120,6 +122,7 @@ import { Route as ApiPublicImportFichaTecnicaBomRouteImport } from './routes/api
 import { Route as ApiPublicImportMovimentacaoErpRouteImport } from './routes/api/public/import-movimentacao-erp'
 import { Route as ApiPublicImportMovimentacaoFefoRouteImport } from './routes/api/public/import-movimentacao-fefo'
 import { Route as ApiPublicImportRecebimentoTransferenciaRouteImport } from './routes/api/public/import-recebimento-transferencia'
+import { Route as AuthenticatedAtivacaoEventoIdRouteImport } from './routes/_authenticated/ativacao.evento.$id'
 import { Route as AuthenticatedAtlasAssinaturaFechamentoIdRouteImport } from './routes/_authenticated/atlas.assinatura-fechamento.$id'
 import { Route as AuthenticatedAtlasModuloIdRouteImport } from './routes/_authenticated/atlas.modulo.$id'
 import { Route as AuthenticatedConferenciaMovimentadosAlmoxDiaRouteImport } from './routes/_authenticated/conferencia-movimentados.$almox.$dia'
@@ -362,6 +365,18 @@ const AuthenticatedAbastecimentoValidacaoRoute =
   AuthenticatedAbastecimentoValidacaoRouteImport.update({
     id: '/abastecimento/validacao',
     path: '/abastecimento/validacao',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAtivacaoIndexRoute =
+  AuthenticatedAtivacaoIndexRouteImport.update({
+    id: '/ativacao/',
+    path: '/ativacao/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAtivacaoPerfisRoute =
+  AuthenticatedAtivacaoPerfisRouteImport.update({
+    id: '/ativacao/perfis',
+    path: '/ativacao/perfis',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedAtlasAcuraciaPonderadaRoute =
@@ -776,6 +791,12 @@ const ApiPublicImportRecebimentoTransferenciaRoute =
     path: '/api/public/import-recebimento-transferencia',
     getParentRoute: () => rootRouteImport,
   } as any)
+const AuthenticatedAtivacaoEventoIdRoute =
+  AuthenticatedAtivacaoEventoIdRouteImport.update({
+    id: '/ativacao/evento/$id',
+    path: '/ativacao/evento/$id',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedAtlasAssinaturaFechamentoIdRoute =
   AuthenticatedAtlasAssinaturaFechamentoIdRouteImport.update({
     id: '/atlas/assinatura-fechamento/$id',
@@ -885,6 +906,7 @@ export interface FileRoutesByFullPath {
   '/abastecimento/projecao-cd': typeof AuthenticatedAbastecimentoProjecaoCdRoute
   '/abastecimento/reposicao': typeof AuthenticatedAbastecimentoReposicaoRoute
   '/abastecimento/validacao': typeof AuthenticatedAbastecimentoValidacaoRoute
+  '/ativacao/perfis': typeof AuthenticatedAtivacaoPerfisRoute
   '/atlas/acuracia-ponderada': typeof AuthenticatedAtlasAcuraciaPonderadaRoute
   '/atlas/cadastros': typeof AuthenticatedAtlasCadastrosRoute
   '/atlas/divergencias': typeof AuthenticatedAtlasDivergenciasRoute
@@ -949,11 +971,13 @@ export interface FileRoutesByFullPath {
   '/api/public/import-movimentacao-erp': typeof ApiPublicImportMovimentacaoErpRoute
   '/api/public/import-movimentacao-fefo': typeof ApiPublicImportMovimentacaoFefoRoute
   '/api/public/import-recebimento-transferencia': typeof ApiPublicImportRecebimentoTransferenciaRoute
+  '/ativacao/': typeof AuthenticatedAtivacaoIndexRoute
   '/baixas/': typeof AuthenticatedBaixasIndexRoute
   '/config/': typeof AuthenticatedConfigIndexRoute
   '/inventario-geral/': typeof AuthenticatedInventarioGeralIndexRoute
   '/logistica/': typeof AuthenticatedLogisticaIndexRoute
   '/missoes/': typeof AuthenticatedMissoesIndexRoute
+  '/ativacao/evento/$id': typeof AuthenticatedAtivacaoEventoIdRoute
   '/atlas/assinatura-fechamento/$id': typeof AuthenticatedAtlasAssinaturaFechamentoIdRoute
   '/atlas/modulo/$id': typeof AuthenticatedAtlasModuloIdRoute
   '/conferencia-movimentados/$almox/$dia': typeof AuthenticatedConferenciaMovimentadosAlmoxDiaRoute
@@ -1008,6 +1032,7 @@ export interface FileRoutesByTo {
   '/abastecimento/projecao-cd': typeof AuthenticatedAbastecimentoProjecaoCdRoute
   '/abastecimento/reposicao': typeof AuthenticatedAbastecimentoReposicaoRoute
   '/abastecimento/validacao': typeof AuthenticatedAbastecimentoValidacaoRoute
+  '/ativacao/perfis': typeof AuthenticatedAtivacaoPerfisRoute
   '/atlas/acuracia-ponderada': typeof AuthenticatedAtlasAcuraciaPonderadaRoute
   '/atlas/cadastros': typeof AuthenticatedAtlasCadastrosRoute
   '/atlas/divergencias': typeof AuthenticatedAtlasDivergenciasRoute
@@ -1072,11 +1097,13 @@ export interface FileRoutesByTo {
   '/api/public/import-movimentacao-erp': typeof ApiPublicImportMovimentacaoErpRoute
   '/api/public/import-movimentacao-fefo': typeof ApiPublicImportMovimentacaoFefoRoute
   '/api/public/import-recebimento-transferencia': typeof ApiPublicImportRecebimentoTransferenciaRoute
+  '/ativacao': typeof AuthenticatedAtivacaoIndexRoute
   '/baixas': typeof AuthenticatedBaixasIndexRoute
   '/config': typeof AuthenticatedConfigIndexRoute
   '/inventario-geral': typeof AuthenticatedInventarioGeralIndexRoute
   '/logistica': typeof AuthenticatedLogisticaIndexRoute
   '/missoes': typeof AuthenticatedMissoesIndexRoute
+  '/ativacao/evento/$id': typeof AuthenticatedAtivacaoEventoIdRoute
   '/atlas/assinatura-fechamento/$id': typeof AuthenticatedAtlasAssinaturaFechamentoIdRoute
   '/atlas/modulo/$id': typeof AuthenticatedAtlasModuloIdRoute
   '/conferencia-movimentados/$almox/$dia': typeof AuthenticatedConferenciaMovimentadosAlmoxDiaRoute
@@ -1133,6 +1160,7 @@ export interface FileRoutesById {
   '/_authenticated/abastecimento/projecao-cd': typeof AuthenticatedAbastecimentoProjecaoCdRoute
   '/_authenticated/abastecimento/reposicao': typeof AuthenticatedAbastecimentoReposicaoRoute
   '/_authenticated/abastecimento/validacao': typeof AuthenticatedAbastecimentoValidacaoRoute
+  '/_authenticated/ativacao/perfis': typeof AuthenticatedAtivacaoPerfisRoute
   '/_authenticated/atlas/acuracia-ponderada': typeof AuthenticatedAtlasAcuraciaPonderadaRoute
   '/_authenticated/atlas/cadastros': typeof AuthenticatedAtlasCadastrosRoute
   '/_authenticated/atlas/divergencias': typeof AuthenticatedAtlasDivergenciasRoute
@@ -1197,11 +1225,13 @@ export interface FileRoutesById {
   '/api/public/import-movimentacao-erp': typeof ApiPublicImportMovimentacaoErpRoute
   '/api/public/import-movimentacao-fefo': typeof ApiPublicImportMovimentacaoFefoRoute
   '/api/public/import-recebimento-transferencia': typeof ApiPublicImportRecebimentoTransferenciaRoute
+  '/_authenticated/ativacao/': typeof AuthenticatedAtivacaoIndexRoute
   '/_authenticated/baixas/': typeof AuthenticatedBaixasIndexRoute
   '/_authenticated/config/': typeof AuthenticatedConfigIndexRoute
   '/_authenticated/inventario-geral/': typeof AuthenticatedInventarioGeralIndexRoute
   '/_authenticated/logistica/': typeof AuthenticatedLogisticaIndexRoute
   '/_authenticated/missoes/': typeof AuthenticatedMissoesIndexRoute
+  '/_authenticated/ativacao/evento/$id': typeof AuthenticatedAtivacaoEventoIdRoute
   '/_authenticated/atlas/assinatura-fechamento/$id': typeof AuthenticatedAtlasAssinaturaFechamentoIdRoute
   '/_authenticated/atlas/modulo/$id': typeof AuthenticatedAtlasModuloIdRoute
   '/_authenticated/conferencia-movimentados/$almox/$dia': typeof AuthenticatedConferenciaMovimentadosAlmoxDiaRoute
@@ -1258,6 +1288,7 @@ export interface FileRouteTypes {
     | '/abastecimento/projecao-cd'
     | '/abastecimento/reposicao'
     | '/abastecimento/validacao'
+    | '/ativacao/perfis'
     | '/atlas/acuracia-ponderada'
     | '/atlas/cadastros'
     | '/atlas/divergencias'
@@ -1322,11 +1353,13 @@ export interface FileRouteTypes {
     | '/api/public/import-movimentacao-erp'
     | '/api/public/import-movimentacao-fefo'
     | '/api/public/import-recebimento-transferencia'
+    | '/ativacao/'
     | '/baixas/'
     | '/config/'
     | '/inventario-geral/'
     | '/logistica/'
     | '/missoes/'
+    | '/ativacao/evento/$id'
     | '/atlas/assinatura-fechamento/$id'
     | '/atlas/modulo/$id'
     | '/conferencia-movimentados/$almox/$dia'
@@ -1381,6 +1414,7 @@ export interface FileRouteTypes {
     | '/abastecimento/projecao-cd'
     | '/abastecimento/reposicao'
     | '/abastecimento/validacao'
+    | '/ativacao/perfis'
     | '/atlas/acuracia-ponderada'
     | '/atlas/cadastros'
     | '/atlas/divergencias'
@@ -1445,11 +1479,13 @@ export interface FileRouteTypes {
     | '/api/public/import-movimentacao-erp'
     | '/api/public/import-movimentacao-fefo'
     | '/api/public/import-recebimento-transferencia'
+    | '/ativacao'
     | '/baixas'
     | '/config'
     | '/inventario-geral'
     | '/logistica'
     | '/missoes'
+    | '/ativacao/evento/$id'
     | '/atlas/assinatura-fechamento/$id'
     | '/atlas/modulo/$id'
     | '/conferencia-movimentados/$almox/$dia'
@@ -1505,6 +1541,7 @@ export interface FileRouteTypes {
     | '/_authenticated/abastecimento/projecao-cd'
     | '/_authenticated/abastecimento/reposicao'
     | '/_authenticated/abastecimento/validacao'
+    | '/_authenticated/ativacao/perfis'
     | '/_authenticated/atlas/acuracia-ponderada'
     | '/_authenticated/atlas/cadastros'
     | '/_authenticated/atlas/divergencias'
@@ -1569,11 +1606,13 @@ export interface FileRouteTypes {
     | '/api/public/import-movimentacao-erp'
     | '/api/public/import-movimentacao-fefo'
     | '/api/public/import-recebimento-transferencia'
+    | '/_authenticated/ativacao/'
     | '/_authenticated/baixas/'
     | '/_authenticated/config/'
     | '/_authenticated/inventario-geral/'
     | '/_authenticated/logistica/'
     | '/_authenticated/missoes/'
+    | '/_authenticated/ativacao/evento/$id'
     | '/_authenticated/atlas/assinatura-fechamento/$id'
     | '/_authenticated/atlas/modulo/$id'
     | '/_authenticated/conferencia-movimentados/$almox/$dia'
@@ -1898,6 +1937,20 @@ declare module '@tanstack/react-router' {
       path: '/abastecimento/validacao'
       fullPath: '/abastecimento/validacao'
       preLoaderRoute: typeof AuthenticatedAbastecimentoValidacaoRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/ativacao/': {
+      id: '/_authenticated/ativacao/'
+      path: '/ativacao'
+      fullPath: '/ativacao/'
+      preLoaderRoute: typeof AuthenticatedAtivacaoIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/ativacao/perfis': {
+      id: '/_authenticated/ativacao/perfis'
+      path: '/ativacao/perfis'
+      fullPath: '/ativacao/perfis'
+      preLoaderRoute: typeof AuthenticatedAtivacaoPerfisRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/atlas/acuracia-ponderada': {
@@ -2383,6 +2436,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicImportRecebimentoTransferenciaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/ativacao/evento/$id': {
+      id: '/_authenticated/ativacao/evento/$id'
+      path: '/ativacao/evento/$id'
+      fullPath: '/ativacao/evento/$id'
+      preLoaderRoute: typeof AuthenticatedAtivacaoEventoIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/atlas/assinatura-fechamento/$id': {
       id: '/_authenticated/atlas/assinatura-fechamento/$id'
       path: '/atlas/assinatura-fechamento/$id'
@@ -2517,6 +2577,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAbastecimentoProjecaoCdRoute: typeof AuthenticatedAbastecimentoProjecaoCdRoute
   AuthenticatedAbastecimentoReposicaoRoute: typeof AuthenticatedAbastecimentoReposicaoRoute
   AuthenticatedAbastecimentoValidacaoRoute: typeof AuthenticatedAbastecimentoValidacaoRoute
+  AuthenticatedAtivacaoPerfisRoute: typeof AuthenticatedAtivacaoPerfisRoute
   AuthenticatedAtlasAcuraciaPonderadaRoute: typeof AuthenticatedAtlasAcuraciaPonderadaRoute
   AuthenticatedAtlasCadastrosRoute: typeof AuthenticatedAtlasCadastrosRoute
   AuthenticatedAtlasDivergenciasRoute: typeof AuthenticatedAtlasDivergenciasRoute
@@ -2572,11 +2633,13 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSuprimentosEstoqueRoute: typeof AuthenticatedSuprimentosEstoqueRoute
   AuthenticatedSuprimentosFarolRecebimentoRoute: typeof AuthenticatedSuprimentosFarolRecebimentoRoute
   AuthenticatedSuprimentosRiscoObsoletosRoute: typeof AuthenticatedSuprimentosRiscoObsoletosRoute
+  AuthenticatedAtivacaoIndexRoute: typeof AuthenticatedAtivacaoIndexRoute
   AuthenticatedBaixasIndexRoute: typeof AuthenticatedBaixasIndexRoute
   AuthenticatedConfigIndexRoute: typeof AuthenticatedConfigIndexRoute
   AuthenticatedInventarioGeralIndexRoute: typeof AuthenticatedInventarioGeralIndexRoute
   AuthenticatedLogisticaIndexRoute: typeof AuthenticatedLogisticaIndexRoute
   AuthenticatedMissoesIndexRoute: typeof AuthenticatedMissoesIndexRoute
+  AuthenticatedAtivacaoEventoIdRoute: typeof AuthenticatedAtivacaoEventoIdRoute
   AuthenticatedAtlasAssinaturaFechamentoIdRoute: typeof AuthenticatedAtlasAssinaturaFechamentoIdRoute
   AuthenticatedAtlasModuloIdRoute: typeof AuthenticatedAtlasModuloIdRoute
   AuthenticatedConferenciaMovimentadosAlmoxDiaRoute: typeof AuthenticatedConferenciaMovimentadosAlmoxDiaRoute
@@ -2643,6 +2706,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
     AuthenticatedAbastecimentoReposicaoRoute,
   AuthenticatedAbastecimentoValidacaoRoute:
     AuthenticatedAbastecimentoValidacaoRoute,
+  AuthenticatedAtivacaoPerfisRoute: AuthenticatedAtivacaoPerfisRoute,
   AuthenticatedAtlasAcuraciaPonderadaRoute:
     AuthenticatedAtlasAcuraciaPonderadaRoute,
   AuthenticatedAtlasCadastrosRoute: AuthenticatedAtlasCadastrosRoute,
@@ -2714,12 +2778,14 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
     AuthenticatedSuprimentosFarolRecebimentoRoute,
   AuthenticatedSuprimentosRiscoObsoletosRoute:
     AuthenticatedSuprimentosRiscoObsoletosRoute,
+  AuthenticatedAtivacaoIndexRoute: AuthenticatedAtivacaoIndexRoute,
   AuthenticatedBaixasIndexRoute: AuthenticatedBaixasIndexRoute,
   AuthenticatedConfigIndexRoute: AuthenticatedConfigIndexRoute,
   AuthenticatedInventarioGeralIndexRoute:
     AuthenticatedInventarioGeralIndexRoute,
   AuthenticatedLogisticaIndexRoute: AuthenticatedLogisticaIndexRoute,
   AuthenticatedMissoesIndexRoute: AuthenticatedMissoesIndexRoute,
+  AuthenticatedAtivacaoEventoIdRoute: AuthenticatedAtivacaoEventoIdRoute,
   AuthenticatedAtlasAssinaturaFechamentoIdRoute:
     AuthenticatedAtlasAssinaturaFechamentoIdRoute,
   AuthenticatedAtlasModuloIdRoute: AuthenticatedAtlasModuloIdRoute,
