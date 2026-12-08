@@ -1,5 +1,9 @@
 # Correção de grupos das Baixas Operacionais
 
+## Pedidos e requisições: códigos nativos
+- [x] Corrigir códigos sem zeros pela referência nativa do estoque, sem alterar quantidades ou apagar registros.
+- [x] 57 itens de pedidos e 56 de requisições corrigidos; 32 verificações de inclusão/edição passaram sem persistir testes. Os seis produtos destacados exibem código nativo e estoque na separação real, sem confirmar baixas; nenhuma divergência de código restante contra a referência nativa.
+
 ## Investimento Operacional: detalhes do gráfico
 - [x] Abrir os lançamentos do mês por duplo clique no gráfico, com NF e todos os detalhes registrados.
 - [x] Filtrar a janela por motivo, almoxarifado e busca de produto; quatro testes passaram e a tela autenticada confirmou 227 lançamentos, NF, busca por SKU e filtros combinados, sem alterar cálculos ou baixas.
