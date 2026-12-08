@@ -10,7 +10,7 @@ import {
   PackageCheck, Hourglass, Gem, SearchCheck, Store, FileSpreadsheet,
  TrendingDown,
  ReceiptText,
- SlidersHorizontal, UserPlus, Orbit, Scale, ListChecks, Gauge, Upload, ClipboardCheck, MapPin } from "lucide-react";
+ SlidersHorizontal, UserPlus, Orbit, Scale, ListChecks, Gauge, Upload, ClipboardCheck, MapPin, PartyPopper } from "lucide-react";
 import oncaIcono from "@/assets/onca-icono.png";
 import { supabase } from "@/integrations/supabase/client";
 import { useRole } from "@/hooks/useRole";
@@ -85,6 +85,14 @@ const NAV: (NavItem | NavGroup)[] = [
           // { to: "/config/sazonalidade", label: "Sazonalidade", icon: Sparkles, role: "admin" },
         ],
       },
+    ],
+  },
+  {
+    // Pilar Ativação (08/12/2026): abastecimento dos eventos de ativação nos almox rotativos, por perfil P/M/G.
+    id: "ativacao", label: "Ativação", icon: PartyPopper, role: "any",
+    items: [
+      { to: "/ativacao", label: "Eventos e Pedidos", icon: PartyPopper, role: "any" },
+      { to: "/ativacao/perfis", label: "Perfis de Abastecimento", icon: Tags, role: "gestor" },
     ],
   },
   {
