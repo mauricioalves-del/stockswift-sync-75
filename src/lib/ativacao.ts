@@ -111,3 +111,60 @@ export function resumoConferencia(itens: ItemConf[]) {
 }
 /** Pós-evento: disponível = saldo antes do pedido + recebido; consumo = disponível − restante. */
 export const consumoEvento = (disponivel: number, restante: number) => r3(Math.max(0, disponivel - restante));
+
+// ---------- catálogo dos perfis: portfólio aprovado + incluídos − removidos ----------
+export type ClassePortfolioRow = { sku: string; descricao: string; classe: string; vigencia: string; registrado_em: string };
+export type AjusteCatalogo = { chave: string; id_produto: string; descricao: string | null; unidade: string | null; acao: "INCLUIDO" | "REMOVIDO"; por_nome: string | null; em: string };
+export type ItemPerfilRow = { perfil: Perfil; id_produto: string; descricao: string | null; unidade: string | null; quantidade: number };
+export type LinhaCatalogo = { sku: string; descricao: string; unidade: string | null; classe: string | null; origem: "PORTFOLIO" | "INCLUIDO" | "PERFIL"; qtd: Record<Perfil, number | null> };
+
+/** Portfólio em vigor na data: última classificação de cada SKU com vigência até a data (REMOVIDO tira o SKU). */
+export function portfolioVigente(rows: readonly ClassePortfolioRow[], data: string): Map<string, ClassePortfolioRow> {
+  const out = new Map<string, ClassePortfolioRow>(); const vistos = new Set<string>();
+  const ord = rows.filter((r) => r.vigencia <= data).sort((a, b) => b.vigencia.localeCompare(a.vigencia) || b.registrado_em.localeCompare(a.registrado_em));
+  for (const r of ord) {
+    const k = chaveSku(r.sku); if (!k || vistos.has(k)) continue;
+    vistos.add(k);
+    if (String(r.classe).toUpperCase() !== "REMOVIDO") out.set(k, r);
+  }
+  return out;
+}
+
+/**
+ * Lista única dos perfis P/M/G: portfólio vigente, mais os incluídos à mão e os que já têm quantidade em algum perfil,
+ * menos os removidos. Quantidades por perfil vêm de ativ_perfis_itens (null = sem quantidade).
+ */
+export function montarCatalogoPerfis(p: { portfolio: Map<string, ClassePortfolioRow>; ajustes: readonly AjusteCatalogo[]; itens: readonly ItemPerfilRow[]; catalogo?: Map<string, Produto> }): { linhas: LinhaCatalogo[]; removidos: AjusteCatalogo[] } {
+  const aj = new Map(p.ajustes.map((a) => [chaveSku(a.chave || a.id_produto), a]));
+  const linhas = new Map<string, LinhaCatalogo>();
+  const nova = (sku: string, descricao: string, unidade: string | null, classe: string | null, origem: LinhaCatalogo["origem"]): LinhaCatalogo => ({ sku, descricao, unidade, classe, origem, qtd: { P: null, M: null, G: null } });
+  for (const [k, r] of p.portfolio) {
+    if (aj.get(k)?.acao === "REMOVIDO") continue;
+    const c = p.catalogo?.get(k);
+    linhas.set(k, nova(c?.sku ?? r.sku, r.descricao || c?.descricao || "", c?.unidade ?? null, r.classe, "PORTFOLIO"));
+  }
+  for (const [k, a] of aj) {
+    if (a.acao !== "INCLUIDO" || linhas.has(k)) continue;
+    const c = p.catalogo?.get(k);
+    linhas.set(k, nova(a.id_produto, a.descricao || c?.descricao || "", a.unidade ?? c?.unidade ?? null, null, "INCLUIDO"));
+  }
+  for (const i of p.itens) {
+    const k = chaveSku(i.id_produto);
+    if (aj.get(k)?.acao === "REMOVIDO") continue;
+    let l = linhas.get(k);
+    if (!l) { l = nova(i.id_produto, i.descricao ?? p.catalogo?.get(k)?.descricao ?? "", i.unidade, null, "PERFIL"); linhas.set(k, l); }
+    l.qtd[i.perfil] = Number(i.quantidade);
+    if (!l.unidade && i.unidade) l.unidade = i.unidade;
+    if (!l.descricao && i.descricao) l.descricao = i.descricao;
+  }
+  return {
+    linhas: [...linhas.values()].sort((a, b) => a.descricao.localeCompare(b.descricao, "pt-BR") || a.sku.localeCompare(b.sku)),
+    removidos: p.ajustes.filter((a) => a.acao === "REMOVIDO").sort((a, b) => b.em.localeCompare(a.em)),
+  };
+}
+
+/** Texto digitado na célula de quantidade → número (vazio = null). NaN quando inválido. */
+export function lerQuantidade(s: string): number | null {
+  const t = s.trim(); if (!t) return null;
+  const n = num(t); return Number.isFinite(n) && n >= 0 ? r3(n) : NaN;
+}
