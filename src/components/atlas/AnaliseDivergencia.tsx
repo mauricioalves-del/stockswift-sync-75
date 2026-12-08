@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Link } from "@tanstack/react-router";
-import { Brain, Layers, Loader2, PackageSearch, Truck, ClipboardList, Factory, Receipt, History, Boxes, ExternalLink } from "lucide-react";
+import { Brain, Layers, Link2, Loader2, PackageSearch, Truck, ClipboardList, Factory, Receipt, History, Boxes, ExternalLink } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { supabase } from "@/integrations/supabase/client";
 import { analisarIA, coletarSinais, type DivAnalise, type LinkSinal, type Sinal } from "@/lib/atlas-analise";
@@ -32,13 +32,24 @@ function LinkEvidencia({ l }: { l: LinkSinal }) {
   }
 }
 
-export function AnaliseDivergencia({ d, motor, nomeHip, descricao, onUsar, onValidarLotes }: { d: DivAnalise; motor: { hipotese: string; confianca: number }[]; nomeHip: (c?: string | null) => string; descricao: string | null; onUsar?: (hipotese: string) => void; onValidarLotes?: () => void }) {
+export function AnaliseDivergencia({ d, motor, nomeHip, descricao, onUsar, onValidarLotes, onVincularTransferencia }: { d: DivAnalise; motor: { hipotese: string; confianca: number }[]; nomeHip: (c?: string | null) => string; descricao: string | null; onUsar?: (hipotese: string) => void; onValidarLotes?: () => void; onVincularTransferencia?: (s: Sinal) => Promise<void> }) {
   const [aba, setAba] = useState<"ia" | "sinais" | "graficos">("ia");
   const sinaisQ = useQuery({ queryKey: ["atlas-analise-sinais", d.id], queryFn: () => coletarSinais(d, descricao), staleTime: 60_000 });
   // Baixas vinculadas: quando faturada (NF de baixa) ou executada, a divergência é resolvida automaticamente
   const qc = useQueryClient();
   const vincQ = useQuery({ queryKey: ["atlas-div-baixas", d.id], queryFn: async () => { const r = await (supabase as any).from("atlas_divergencia_baixas").select("baixa_id, vinculado_em, baixa:baixa_operacional(id, quantidade, status_fluxo, nfe_baixa_numero, lote)").eq("divergencia_id", d.id); return (r.data ?? []) as any[]; } });
   const vinculadas = new Set((vincQ.data ?? []).map((v) => String(v.baixa_id)));
+  // Ocorrências vinculadas (contagem de loja ou outra divergência): explicam a diferença por falta de transferência
+  const ocorrQ = useQuery({ queryKey: ["atlas-div-vinculos", d.id], queryFn: async () => { const r = await sb.from("atlas_divergencia_vinculos").select("tipo, ref_id, local, quantidade, descricao, vinculado_por_nome, vinculado_em").eq("divergencia_id", d.id).order("vinculado_em"); return (r.data ?? []) as any[]; } });
+  const ocorrVinc = new Set((ocorrQ.data ?? []).map((v) => `${v.tipo}:${v.ref_id}`));
+  const [confirmando, setConfirmando] = useState<string | null>(null);
+  const [vinculando, setVinculando] = useState<string | null>(null);
+  async function vincular(s: Sinal, chave: string) {
+    if (!onVincularTransferencia) return;
+    if (confirmando !== chave) { setConfirmando(chave); return; }
+    setVinculando(chave);
+    try { await onVincularTransferencia(s); qc.invalidateQueries({ queryKey: ["atlas-div-vinculos"] }); } finally { setVinculando(null); setConfirmando(null); }
+  }
   async function alternarVinculo(baixaId: string) {
     const sb = supabase as any;
     const r = vinculadas.has(baixaId) ? await sb.from("atlas_divergencia_baixas").delete().eq("divergencia_id", d.id).eq("baixa_id", baixaId) : await sb.from("atlas_divergencia_baixas").insert({ divergencia_id: d.id, baixa_id: baixaId });
@@ -121,6 +132,7 @@ export function AnaliseDivergencia({ d, motor, nomeHip, descricao, onUsar, onVal
         </div>
       </div>}
 
+      {(ocorrQ.data ?? []).length > 0 && <div className="mb-3 rounded-lg border border-sky-300 bg-sky-50/70 p-2 text-xs dark:bg-sky-950/30"><b>Ocorrências vinculadas (falta de transferência):</b> {(ocorrQ.data ?? []).map((v) => `${v.descricao ?? `${v.tipo} ${v.ref_id}`}${v.vinculado_por_nome ? ` — ${v.vinculado_por_nome}, ${new Date(v.vinculado_em).toLocaleDateString("pt-BR")}` : ""}`).join(" · ")}</div>}
       {aba === "sinais" && (vincQ.data ?? []).length > 0 && <div className="mb-3 rounded-lg border border-emerald-300 bg-emerald-50/60 p-2 text-xs dark:bg-emerald-950/30"><b>Baixas vinculadas:</b> {(vincQ.data ?? []).map((v) => `${Number(v.baixa?.quantidade ?? 0).toLocaleString("pt-BR")} un${v.baixa?.lote ? ` · lote ${v.baixa.lote}` : ""} (${v.baixa?.nfe_baixa_numero ? `faturada NF ${v.baixa.nfe_baixa_numero}` : v.baixa?.status_fluxo === "EXECUTADA" ? "executada" : "em aprovação"})`).join(" · ")} — a divergência é resolvida automaticamente quando a baixa for faturada.</div>}
       {aba === "sinais" && <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{FONTES.map((f) => { const ss = porFonte.find(([k]) => k === f)?.[1] ?? []; const Ic = ICONE[f] ?? History; return (
         <div key={f} className={`rounded-lg border bg-background p-3 ${ss.some((s) => s.compat === "exata" || s.compat === "compativel") ? "ring-1 ring-violet-400" : ""}`}>
@@ -128,7 +140,16 @@ export function AnaliseDivergencia({ d, motor, nomeHip, descricao, onUsar, onVal
           {ss.length === 0 ? <p className="text-xs text-muted-foreground">Sem registro na janela da divergência.</p> : <ul className="space-y-1.5">{ss.slice(0, 6).map((s, i) => <li key={i} className="text-xs">
             <div className="flex items-start gap-1.5"><span className={`shrink-0 rounded px-1.5 text-[10px] font-semibold ${COMPAT[s.compat].cls}`}>{COMPAT[s.compat].rot}</span><span className="font-medium">{s.titulo}</span></div>
             <div className="pl-1 text-muted-foreground">{s.detalhe} → <span className="text-foreground">{nomeHip(s.hipotese)}</span></div>
-            {s.link && <div className="mt-0.5 flex flex-wrap gap-1 pl-1"><LinkEvidencia l={s.link} />{s.link.tipo === "baixa" && <button type="button" onClick={() => alternarVinculo(String((s.link as any).id))} className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium ${vinculadas.has(String((s.link as any).id)) ? "border-emerald-400 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200" : "border-slate-300 hover:bg-muted"}`} title="Ao faturar a baixa, a divergência é resolvida automaticamente">{vinculadas.has(String((s.link as any).id)) ? "✓ Vinculada a esta divergência" : "Vincular a esta divergência"}</button>}</div>}</li>)}</ul>}
+            {s.link && <div className="mt-0.5 flex flex-wrap gap-1 pl-1"><LinkEvidencia l={s.link} />{s.link.tipo === "baixa" && <button type="button" onClick={() => alternarVinculo(String((s.link as any).id))} className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium ${vinculadas.has(String((s.link as any).id)) ? "border-emerald-400 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200" : "border-slate-300 hover:bg-muted"}`} title="Ao faturar a baixa, a divergência é resolvida automaticamente">{vinculadas.has(String((s.link as any).id)) ? "✓ Vinculada a esta divergência" : "Vincular a esta divergência"}</button>}
+              {(s.link.tipo === "missao" || s.link.tipo === "divergencia") && s.hipotese === "Transferencia_Pendente" && (() => {
+                const ch = `${s.link.tipo}:${s.link.id}`;
+                if (ocorrVinc.has(ch)) return <span className="inline-flex items-center gap-1 rounded border border-sky-400 bg-sky-50 px-1.5 py-0.5 text-[11px] font-medium text-sky-800 dark:bg-sky-950/40 dark:text-sky-200">✓ Vinculada · falta de transferência</span>;
+                if (!onVincularTransferencia) return null;
+                return <button type="button" disabled={!!vinculando} onClick={() => void vincular(s, ch)} onBlur={() => setConfirmando((c) => (c === ch ? null : c))}
+                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium ${confirmando === ch ? "border-sky-600 bg-sky-600 text-white" : "border-sky-300 text-sky-800 hover:bg-sky-50 dark:text-sky-200"}`}
+                  title={`Vincula esta ocorrência à divergência e resolve ${s.link.tipo === "divergencia" ? "as duas divergências" : "a divergência"} como Transferência Pendente: o material foi movimentado sem a transferência no sistema`}>
+                  {vinculando === ch ? <Loader2 className="size-3 animate-spin" /> : <Link2 className="size-3" />}{confirmando === ch ? "Confirmar: resolver por falta de transferência" : "Vincular e resolver por falta de transferência"}</button>;
+              })()}</div>}</li>)}</ul>}
         </div>); })}</div>}
 
       {aba === "graficos" && <div className="grid gap-4 lg:grid-cols-2">
