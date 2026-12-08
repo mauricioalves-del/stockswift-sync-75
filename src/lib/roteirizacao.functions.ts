@@ -7,7 +7,7 @@ import { metrosParaKm, ordenarPelaViagem, urlViagem, type Parada, type Ponto } f
 const OSRM = "https://router.project-osrm.org";
 const UA = { "User-Agent": "Magio-Logistica/1.0 (roteirizacao)" };
 
-async function geocodificar(p: Parada): Promise<{ lat: number; lng: number } | null> {
+export async function geocodificar(p: Parada): Promise<{ lat: number; lng: number } | null> {
   const cep = String(p.cep ?? "").replace(/\D/g, "");
   const consultas = [[p.endereco, p.numero, p.cidade, p.uf].filter(Boolean).join(", "), [p.endereco, p.cidade, p.uf].filter(Boolean).join(", ")];
   for (const q of consultas) {
