@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { AnaliseDivergencia } from "@/components/atlas/AnaliseDivergencia";
+import type { Sinal } from "@/lib/atlas-analise";
 import { ValidacaoLotes } from "@/components/atlas/ConferenciaLotes";
 import { AjusteFefoMovimentadosDialog } from "@/components/atlas/AjusteFefoMovimentadosDialog";
 import { useDescricoesProdutos } from "@/lib/atlas-descricoes";
@@ -274,6 +275,33 @@ function Detalhe({ id, pode, hipoteses, nomeHip, desc, onClose, onMudou }: { id:
     setOcupado(null);
   }
 
+  /** Vincula a ocorrência de sinal oposto (contagem de loja ou divergência de outro almox) e resolve por falta de transferência. */
+  async function vincularTransferencia(s: Sinal) {
+    if (!d || !s.link || (s.link.tipo !== "missao" && s.link.tipo !== "divergencia")) return;
+    try {
+      const base = baseQ.data ?? await carregarBase(); const u = await usuarioAtual();
+      const ref = s.link; const refId = String(ref.id);
+      const q = (n: unknown) => `${Number(n) > 0 ? "+" : ""}${Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 })}`;
+      const aqui = `${d.almoxarifado} ${q(d.divergencia_qtd)} un (divergência #${d.id})`;
+      const la = `${s.local ?? "outro local"} ${q(s.qtd)} un (${ref.tipo === "divergencia" ? `divergência #${refId}` : s.titulo})`;
+      const solucao = (x: string, y: string) => `Falta de transferência: ${x} × ${y}. Material movimentado fisicamente sem a transferência no sistema; ocorrências vinculadas para regularizar a transferência.`;
+      const v1 = await sb.from("atlas_divergencia_vinculos").upsert({ divergencia_id: d.id, tipo: ref.tipo, ref_id: refId, local: s.local ?? null, quantidade: s.qtd ?? null, descricao: ref.tipo === "divergencia" ? `Divergência #${refId} · ${s.titulo}` : s.titulo, vinculado_por_nome: u }, { onConflict: "divergencia_id,tipo,ref_id", ignoreDuplicates: true });
+      if (v1.error) throw v1.error;
+      if (d.status !== "Resolvida") await resolverDivergencia(base, normDiv(d), "Transferencia_Pendente", solucao(aqui, la), u, null, u);
+      await logAtlas(u, "vincular_ocorrencia_transferencia", { tipo: ref.tipo, ref_id: refId, local: s.local, quantidade: s.qtd, titulo: s.titulo }, d.id);
+      let outra = false;
+      if (ref.tipo === "divergencia") {
+        const v2 = await sb.from("atlas_divergencia_vinculos").upsert({ divergencia_id: Number(refId), tipo: "divergencia", ref_id: String(d.id), local: d.almoxarifado, quantidade: Number(d.divergencia_qtd) || 0, descricao: `Divergência #${d.id} · ${Number(d.divergencia_qtd) > 0 ? "Sobra" : "Falta"} de ${Math.abs(Number(d.divergencia_qtd)).toLocaleString("pt-BR")} un em ${d.almoxarifado}`, vinculado_por_nome: u }, { onConflict: "divergencia_id,tipo,ref_id", ignoreDuplicates: true });
+        if (v2.error) throw v2.error;
+        const { data: o } = await sb.from("atlas_divergencias").select(COLS_DIV).eq("id", Number(refId)).single();
+        if (o && o.status !== "Resolvida") { await resolverDivergencia(base, normDiv(o), "Transferencia_Pendente", solucao(la, aqui), u, null, u); outra = true; }
+        await logAtlas(u, "vincular_ocorrencia_transferencia", { tipo: "divergencia", ref_id: String(d.id), local: d.almoxarifado, quantidade: d.divergencia_qtd }, Number(refId));
+      }
+      toast.success(outra ? `Divergências #${d.id} e #${refId} vinculadas e resolvidas por falta de transferência.` : "Ocorrência vinculada; divergência resolvida por falta de transferência.", { description: "Regularize a transferência no sistema entre os dois locais." });
+      onMudou(); onClose();
+    } catch (e: any) { toast.error(e?.message ?? String(e)); }
+  }
+
   const dist: { hipotese: string; confianca: number }[] = !d?.distribuicao_probabilidades ? [] : Array.isArray(d.distribuicao_probabilidades) ? d.distribuicao_probabilidades : Object.entries(d.distribuicao_probabilidades).map(([hipotese, confianca]) => ({ hipotese, confianca: Number(confianca) }));
   const evid: any[] = Array.isArray(d?.evidencias) ? d.evidencias : [];
   const casos: any[] = Array.isArray(d?.casos_similares) ? d.casos_similares : [];
@@ -298,7 +326,8 @@ function Detalhe({ id, pode, hipoteses, nomeHip, desc, onClose, onMudou }: { id:
             {d.observacao_investigacao && <div className="rounded-md bg-sky-50 px-3 py-2 text-xs dark:bg-sky-950/30"><span className="font-medium">Em investigação:</span> {d.observacao_investigacao} <span className="text-muted-foreground">— {d.observacao_investigacao_por}, {dt(d.observacao_investigacao_em)}</span></div>}
             <AnaliseDivergencia d={{ id: d.id, sku: d.sku, almoxarifado: d.almoxarifado, data_deteccao: String(d.data_deteccao ?? "").slice(0, 10), divergencia_qtd: Number(d.divergencia_qtd) || 0, categoria_produto: d.categoria_produto, lote: d.lote ?? null }}
               motor={dist} nomeHip={nomeHip} descricao={desc?.get(d.sku) ?? null} onUsar={pode && d.status !== "Resolvida" ? (h) => { setConf((c) => ({ ...c, hip: h })); toast.success(`Causa "${nomeHip(h)}" selecionada para a confirmação.`); } : undefined}
-              onValidarLotes={d.status !== "Resolvida" && !lotesAberto ? () => setLotesAberto(true) : undefined} />
+              onValidarLotes={d.status !== "Resolvida" && !lotesAberto ? () => setLotesAberto(true) : undefined}
+              onVincularTransferencia={pode && d.status !== "Resolvida" ? vincularTransferencia : undefined} />
             {lotesAberto && <ValidacaoLotes sku={d.sku} almoxarifado={d.almoxarifado} origemDiv={d.origem ?? null} descricao={desc?.get(d.sku) ?? null} gestao={gestaoLotes} podeContar={podeContarLotes} onFechar={() => setLotesAberto(false)} onResolvida={() => { setLotesAberto(false); onMudou(); onClose(); }} />}
             {aviso && <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200"><Clock className="mt-0.5 size-4 shrink-0" />{aviso}</div>}
 
