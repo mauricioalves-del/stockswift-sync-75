@@ -3,7 +3,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Ban, Check, ClipboardCheck, ClipboardList, ExternalLink, Loader2, PackagePlus, Pencil, Plus, Save, Send, Trash2, Truck, X } from "lucide-react";
+import { ArrowLeft, Ban, Check, MapPin, Navigation, Phone, RefreshCw, ClipboardCheck, ClipboardList, ExternalLink, Loader2, PackagePlus, Pencil, Plus, Save, Send, Trash2, Truck, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Secao } from "@/components/abast-dash/comum";
 import { EventoDialog } from "@/components/ativacao/EventoDialog";
 import { useAtivPapeis } from "@/components/ativacao/papeis";
+import { useServerFn } from "@tanstack/react-start";
+import { calcularRotaEvento } from "@/lib/ativacao-rota.functions";
 import { ETAPAS, ROT_PERFIL, STATUS_EVENTO, STATUS_PEDIDO, carregarCatalogo, chaveSku, consumoEvento, dmy, r3, resumoConferencia, rotAlmox, situacaoSla, sugestaoPerfil, type Perfil } from "@/lib/ativacao";
 
 const sb = supabase as any;
@@ -45,8 +47,10 @@ function EventoAtivacao() {
         pedido.requisicao_id ? sb.from("requisicoes").select("id, numero, status, valor_total").eq("id", pedido.requisicao_id).maybeSingle() : Promise.resolve({ data: null }),
         pedido.requisicao_id ? sb.from("requisicao_itens").select("id_produto, descricao, unidade, quantidade_solicitada, quantidade_separada, quantidade_atendida, lotes_separados, status_item").eq("requisicao_id", pedido.requisicao_id).order("descricao") : Promise.resolve({ data: [] }),
       ]) : [{ data: [] }, { data: null }, { data: [] }];
+      const its = ((await sb.from("log_itinerarios").select("id, ativ_etapa, status, data, km_total, finalizado_em, motivo_cancelamento").eq("ativ_evento_id", id).order("data")).data ?? []) as any[];
+      const lancs = its.length ? ((await sb.from("log_lancamentos").select("id, itinerario_id, status, valor, quantidade, data").in("itinerario_id", its.map((i) => i.id))).data ?? []) as any[] : [];
       const conf = new Map<string, any>((cf.data ?? []).map((c: any) => [c.tipo, c]));
-      return { e, pedido, cancelados: pedidos.filter((p: any) => p.status === "CANCELADO"), itens: it.data ?? [], req: rq.data, reqItens: ri.data ?? [], rec: conf.get("RECEBIMENTO") ?? null, pos: conf.get("POS_EVENTO") ?? null, perfil: pf.data ?? [] };
+      return { e, pedido, cancelados: pedidos.filter((p: any) => p.status === "CANCELADO"), itens: it.data ?? [], req: rq.data, reqItens: ri.data ?? [], rec: conf.get("RECEBIMENTO") ?? null, pos: conf.get("POS_EVENTO") ?? null, perfil: pf.data ?? [], its, lancs };
     },
   });
   const recarregar = () => { void qc.invalidateQueries({ queryKey: ["ativ-evento", id] }); void qc.invalidateQueries({ queryKey: ["ativ-eventos"] }); };
@@ -75,8 +79,8 @@ function EventoAtivacao() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span className={`rounded px-2 py-1 text-xs font-semibold ${STATUS_EVENTO[e.status]?.cls}`}>{STATUS_EVENTO[e.status]?.rot}</span>
-          {papeis?.gestor && !fechado && <button type="button" onClick={() => setEditar(true)} className="flex h-8 items-center gap-1 rounded-md border border-slate-600 px-3 text-xs font-semibold hover:bg-slate-800"><Pencil className="size-3.5" />Editar evento</button>}
-          {papeis?.gestor && !fechado && (!pedido || ["ABERTO", "AGUARD_COMERCIAL", "APROVADO", "EM_SEPARACAO"].includes(pedido.status)) && <BotaoMotivo rot="Cancelar evento" icon={Ban} claro onConfirmar={(m) => rpc("ativ_cancelar_evento", { p_evento: e.id, p_motivo: m }, "Evento cancelado.")} />}
+          {papeis?.cadastrar && !fechado && <button type="button" onClick={() => setEditar(true)} className="flex h-8 items-center gap-1 rounded-md border border-slate-600 px-3 text-xs font-semibold hover:bg-slate-800"><Pencil className="size-3.5" />Editar evento</button>}
+          {papeis?.cadastrar && !fechado && (!pedido || ["ABERTO", "AGUARD_COMERCIAL", "APROVADO", "EM_SEPARACAO"].includes(pedido.status)) && <BotaoMotivo rot="Cancelar evento" icon={Ban} claro onConfirmar={(m) => rpc("ativ_cancelar_evento", { p_evento: e.id, p_motivo: m }, "Evento cancelado.")} />}
         </div>
       </div>
 
@@ -92,6 +96,8 @@ function EventoAtivacao() {
           {e.cancelado_motivo && <div className="col-span-full rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">Cancelado: {e.cancelado_motivo}</div>}
         </div>
       </Secao>
+
+      <Logistica e={e} its={q.data.its} lancs={q.data.lancs} pode={!!papeis?.cadastrar || !!papeis?.operar} onMudou={recarregar} />
 
       <Pedido e={e} pedido={pedido} itens={itens} perfil={q.data.perfil} cancelados={q.data.cancelados} papeis={papeis} ocupado={ocupado} rpc={rpc} hoje={hoje} />
 
@@ -116,7 +122,7 @@ function EventoAtivacao() {
       {["RECEBIDO", "ENCERRADO"].includes(e.status) && <Conferencia letra="E" tipo="POS_EVENTO" e={e} salva={pos} podeEditar={!!papeis?.operar} onSalvar={(itensC, obs) => rpc("ativ_registrar_conferencia", { p_evento: e.id, p_tipo: "POS_EVENTO", p_itens: itensC, p_obs: obs }, "Checklist pós-evento registrado; evento encerrado.", "pos")} ocupado={ocupado === "pos"}
         base={baseposEvento(itens, rec)} />}
 
-      <EventoDialog aberto={editar} travarPerfil={!!pedido && pedido.status !== "ABERTO"} inicial={{ id: e.id, nome: e.nome, cliente: e.cliente ?? "", local: e.local ?? "", data_inicio: e.data_inicio, data_fim: e.data_fim, perfil: e.perfil, almoxarifado: e.almoxarifado, responsavel: e.responsavel ?? "", observacao: e.observacao ?? "" }}
+      <EventoDialog aberto={editar} travarPerfil={!!pedido && pedido.status !== "ABERTO"} inicial={e}
         onFechar={() => setEditar(false)} onSalvo={() => { setEditar(false); recarregar(); }} />
     </div>
   );
@@ -130,8 +136,8 @@ function baseposEvento(itens: any[], rec: any) {
   return [...m.values()].sort((a, b) => a.descricao.localeCompare(b.descricao));
 }
 
-function Pedido({ e, pedido, itens, perfil, cancelados, papeis, ocupado, rpc, hoje }: { e: any; pedido: any; itens: any[]; perfil: any[]; cancelados: any[]; papeis?: { gestor: boolean; comercial: boolean; operar: boolean }; ocupado: string | null; rpc: (n: string, a: Record<string, unknown>, ok: string, k?: string) => Promise<boolean>; hoje: string }) {
-  const editavel = !!papeis?.gestor && pedido?.status === "ABERTO";
+function Pedido({ e, pedido, itens, perfil, cancelados, papeis, ocupado, rpc, hoje }: { e: any; pedido: any; itens: any[]; perfil: any[]; cancelados: any[]; papeis?: { gestor: boolean; comercial: boolean; operar: boolean; cadastrar: boolean }; ocupado: string | null; rpc: (n: string, a: Record<string, unknown>, ok: string, k?: string) => Promise<boolean>; hoje: string }) {
+  const editavel = !!papeis?.cadastrar && pedido?.status === "ABERTO";
   type Linha = { sku: string; descricao: string; unidade: string | null; origem: string; padrao: number; saldo: number; qtd: string; obs: string };
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [obs, setObs] = useState("");
@@ -164,7 +170,7 @@ function Pedido({ e, pedido, itens, perfil, cancelados, papeis, ocupado, rpc, ho
         <div className="space-y-3">
           <p className="text-sm">O pedido nasce do <b>{ROT_PERFIL[e.perfil as Perfil]}</b> ({perfil.length} item(ns) no padrão), descontando o saldo que já está em {rotAlmox(e.almoxarifado)}. Depois de criado, dá para ajustar quantidades e incluir itens manuais. A entrega tem SLA de 3 dias a partir do pedido.</p>
           {!perfil.length && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">O perfil {e.perfil} ainda não tem itens. Importe os padrões em <Link to="/ativacao/perfis" className="font-semibold underline">Perfis de abastecimento</Link> ou crie o pedido e inclua os itens manualmente.</p>}
-          {papeis?.gestor && !["ENCERRADO", "CANCELADO"].includes(e.status) && <Button onClick={() => void rpc("ativ_criar_pedido", { p_evento: e.id }, "Pedido criado a partir do perfil.", "criar")} disabled={!!ocupado}>{ocupado === "criar" ? <Loader2 className="size-4 animate-spin" /> : <PackagePlus className="size-4" />}Criar pedido do perfil {e.perfil}</Button>}
+          {papeis?.cadastrar && !["ENCERRADO", "CANCELADO"].includes(e.status) && <Button onClick={() => void rpc("ativ_criar_pedido", { p_evento: e.id }, "Pedido criado a partir do perfil.", "criar")} disabled={!!ocupado}>{ocupado === "criar" ? <Loader2 className="size-4 animate-spin" /> : <PackagePlus className="size-4" />}Criar pedido do perfil {e.perfil}</Button>}
           {cancelados.length > 0 && <p className="text-xs text-muted-foreground">Pedidos cancelados: {cancelados.map((c) => `nº ${c.numero} (${c.cancelado_motivo ?? "sem motivo"})`).join(" · ")}</p>}
         </div>
       ) : (
@@ -212,7 +218,7 @@ function Pedido({ e, pedido, itens, perfil, cancelados, papeis, ocupado, rpc, ho
             <Button onClick={() => void rpc("ativ_aprovar", { p_pedido: pedido.id, p_aprovado: true, p_obs: null }, "Pedido aprovado: requisição de separação gerada.", "aprovar")} disabled={!!ocupado}>{ocupado === "aprovar" ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}Aprovar pedido</Button>
           </div> : <p className="text-xs text-violet-800">Aguardando a aprovação do gerente comercial.</p>)}
 
-          {papeis?.gestor && ["ABERTO", "AGUARD_COMERCIAL", "APROVADO", "EM_SEPARACAO"].includes(pedido.status) && <div className="flex justify-end"><BotaoMotivo rot="Cancelar pedido" icon={Ban} onConfirmar={(m) => rpc("ativ_cancelar_pedido", { p_pedido: pedido.id, p_motivo: m }, "Pedido cancelado.")} /></div>}
+          {papeis?.cadastrar && ["ABERTO", "AGUARD_COMERCIAL", "APROVADO", "EM_SEPARACAO"].includes(pedido.status) && <div className="flex justify-end"><BotaoMotivo rot="Cancelar pedido" icon={Ban} onConfirmar={(m) => rpc("ativ_cancelar_pedido", { p_pedido: pedido.id, p_motivo: m }, "Pedido cancelado.")} /></div>}
           {hoje > pedido.prazo_entrega && !["ENVIADO", "RECEBIDO"].includes(pedido.status) && <p className="text-xs font-semibold text-red-600">Pedido fora do SLA: a entrega era até {dmy(pedido.prazo_entrega)}.</p>}
         </div>
       )}
@@ -283,3 +289,64 @@ function BotaoMotivo({ rot, icon: Icon, claro, onConfirmar }: { rot: string; ico
   </div>;
 }
 function Campo({ t, v }: { t: string; v: React.ReactNode }) { return <div><div className="text-xs text-muted-foreground">{t}</div><div>{v || "—"}</div></div>; }
+
+const ETAPA_ROT: Record<string, string> = { ABASTECIMENTO: "Abastecimento", RETIRADA: "Retirada do equipamento" };
+const ITIN_ROT: Record<string, { t: string; c: string }> = {
+  planejado: { t: "Planejada", c: "bg-slate-100 text-slate-700" }, em_rota: { t: "Em rota", c: "bg-amber-100 text-amber-800" },
+  finalizado: { t: "Finalizada", c: "bg-emerald-100 text-emerald-800" }, cancelado: { t: "Cancelada", c: "bg-red-100 text-red-700" },
+};
+const LANC_ROT: Record<string, string> = { pendente: "Lançamento pendente de aprovação", aprovado: "Lançamento aprovado", rejeitado: "Lançamento rejeitado" };
+const brl = (v: number | null | undefined) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
+const km = (v: number | null | undefined) => (v == null ? "—" : `${Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km`);
+
+/** Logística da entrega com o prestador: local, contato, rota (ida e volta × 2) e as corridas no portal do prestador. */
+function Logistica({ e, its, lancs, pode, onMudou }: { e: any; its: any[]; lancs: any[]; pode: boolean; onMudou: () => void }) {
+  const rota = useServerFn(calcularRotaEvento);
+  const [calc, setCalc] = useState(false);
+  async function recalcular() {
+    setCalc(true);
+    try { const r = await rota({ data: { id: e.id } }); toast.success(`Rota: ${km(r.km_ida)} ida + ${km(r.km_volta)} volta · ${km(r.km_previsto)} previstos.`); onMudou(); }
+    catch (x: any) { toast.error(x?.message ?? "Não foi possível calcular a rota"); } finally { setCalc(false); }
+  }
+  if (!e.entrega_cep) return (
+    <Secao letra="L" titulo="Logística da entrega">
+      <p className="rounded-md border border-dashed p-4 text-sm text-amber-800">Evento sem local de entrega cadastrado. Edite o evento e informe o CEP, o contato e as datas de entrega e retirada para gerar a rota do prestador.</p>
+    </Secao>);
+  const endereco = [`${e.entrega_endereco}, ${e.entrega_numero}`, e.entrega_complemento, e.entrega_bairro, `${e.entrega_cidade}/${e.entrega_uf}`, String(e.entrega_cep).replace(/(\d{5})(\d{3})/, "$1-$2")].filter(Boolean).join(" · ");
+  const maps = e.entrega_lat != null ? `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${e.entrega_lat},${e.entrega_lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(endereco)}`;
+  const lancDe = (id: string) => lancs.find((l) => l.itinerario_id === id);
+  const realizado = lancs.filter((l) => l.status !== "rejeitado").reduce((s, l) => s + (Number(l.valor) || 0), 0);
+  return (
+    <Secao letra="L" titulo="Logística da entrega · prestador" acao={pode && !["ENCERRADO", "CANCELADO"].includes(e.status) ? <Button size="sm" variant="outline" onClick={() => void recalcular()} disabled={calc}>{calc ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}Recalcular rota</Button> : undefined}>
+      <div className="grid gap-3 md:grid-cols-3">
+        <div className="space-y-1 text-sm md:col-span-2">
+          <div className="flex items-start gap-2"><MapPin className="mt-0.5 size-4 shrink-0 text-amber-700" /><div><b>{e.local}</b><div className="text-muted-foreground">{endereco}</div><a href={maps} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-primary underline"><Navigation className="size-3" />Abrir no mapa</a></div></div>
+          <div className="flex items-center gap-2"><Phone className="size-4 shrink-0 text-muted-foreground" /><span>{e.contato_nome} · {e.contato_telefone}{e.contato_email ? ` · ${e.contato_email}` : ""}</span></div>
+          <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
+            <div className="rounded-md bg-muted/50 p-2"><div className="text-muted-foreground">Entrega (abastecimento)</div><b>{dmy(e.data_entrega)}</b>{e.janela_entrega ? ` · ${e.janela_entrega}` : ""}</div>
+            <div className="rounded-md bg-muted/50 p-2"><div className="text-muted-foreground">Retirada do equipamento</div><b>{dmy(e.data_retirada)}</b>{e.janela_retirada ? ` · ${e.janela_retirada}` : ""}</div>
+          </div>
+          {e.instrucoes_acesso && <p className="text-xs"><span className="text-muted-foreground">Acesso:</span> {e.instrucoes_acesso}</p>}
+        </div>
+        <div className="rounded-lg border p-3 text-sm">
+          <div className="text-[11px] uppercase text-muted-foreground">Rota prevista (saindo da fábrica)</div>
+          {e.km_previsto != null ? <>
+            <div className="mt-1 text-2xl font-bold tabular-nums">{km(e.km_previsto)}</div>
+            <div className="text-xs text-muted-foreground">{km(e.km_ida)} ida + {km(e.km_volta)} volta, × 2 viagens{e.duracao_min ? ` · ~${e.duracao_min} min por viagem` : ""}</div>
+            <div className="mt-2 text-xs">Estimado: <b>{brl(e.valor_estimado)}</b>{e.valor_km ? ` (R$ ${Number(e.valor_km).toLocaleString("pt-BR")}/km)` : ""}</div>
+            {realizado > 0 && <div className="text-xs">Lançado pelo prestador: <b>{brl(realizado)}</b></div>}
+          </> : <p className="mt-1 text-xs text-amber-700">{e.rota_erro ?? "Rota ainda não calculada."}</p>}
+        </div>
+      </div>
+      <div className="mt-3 overflow-x-auto"><table className="w-full text-sm">
+        <thead><tr className="border-b text-left text-[11px] uppercase text-muted-foreground"><th className="p-2">Corrida do prestador</th><th className="p-2">Data</th><th className="p-2">Situação</th><th className="p-2 text-right">Km</th><th className="p-2">Lançamento</th></tr></thead>
+        <tbody>{its.map((it) => { const l = lancDe(it.id); return <tr key={it.id} className="border-b">
+          <td className="p-2">{ETAPA_ROT[it.ativ_etapa] ?? it.ativ_etapa} · ida e volta</td><td className="p-2 text-xs">{dmy(it.data)}</td>
+          <td className="p-2"><span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${ITIN_ROT[it.status]?.c ?? ""}`}>{ITIN_ROT[it.status]?.t ?? it.status}</span>{it.motivo_cancelamento ? <span className="ml-1 text-[11px] text-muted-foreground">{it.motivo_cancelamento}</span> : null}</td>
+          <td className="p-2 text-right tabular-nums">{km(it.km_total)}</td>
+          <td className="p-2 text-xs">{l ? `${LANC_ROT[l.status] ?? l.status} · ${brl(l.valor)}` : it.status === "finalizado" ? "—" : "Gerado ao finalizar a corrida"}</td></tr>; })}
+          {!its.length && <tr><td colSpan={5} className="p-3 text-center text-xs text-muted-foreground">As corridas aparecem aqui depois que o evento é salvo com o local de entrega.</td></tr>}</tbody></table></div>
+      <p className="mt-2 text-[11px] text-muted-foreground">As duas corridas ficam no portal do prestador. Ao finalizar cada uma, o km apurado vira lançamento de quilometragem para aprovação em Controle Logístico › Ordens.</p>
+    </Secao>
+  );
+}
