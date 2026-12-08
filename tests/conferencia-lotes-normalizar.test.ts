@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { normalizarLotes, totalLotes } from "../src/lib/conferencia-movimentados-lotes";
 
 describe("normalizarLotes", () => {
