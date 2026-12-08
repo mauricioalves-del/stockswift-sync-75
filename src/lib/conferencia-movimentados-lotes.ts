@@ -41,6 +41,23 @@ export function lotesDoSku(sku: string, estoque: readonly Estoque[], wms: readon
   return out.sort((a, b) => (a.validade ?? "9999").localeCompare(b.validade ?? "9999") || a.lote.localeCompare(b.lote));
 }
 
+/** Lotes vindos da conferência gravada no servidor (ou de rascunho antigo) não têm chave/enderecosWms: completa os campos. */
+export function normalizarLotes(raw: unknown): LoteConf[] | null {
+  if (!Array.isArray(raw)) return null;
+  const usadas = new Set<string>();
+  return raw.filter((x) => x && typeof x === "object").map((x: any, i) => {
+    const lote = String(x.lote ?? "").trim();
+    const novo = !!x.novo;
+    let chave = typeof x.chave === "string" && x.chave ? x.chave : novo ? `novo:${i}` : `sis:${lote}`;
+    if (usadas.has(chave)) chave = `${chave}#${i}`;
+    usadas.add(chave);
+    const endereco = String(x.endereco ?? "");
+    const ends = Array.isArray(x.enderecosWms) ? x.enderecosWms.map(String) : endereco ? [endereco] : [];
+    const n = (v: unknown) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+    return { chave, lote, validade: x.validade ?? null, sistema: n(x.sistema) ?? 0, endereco, enderecosWms: ends, contagem: n(x.contagem), novo };
+  });
+}
+
 /** Soma da contagem por lote (null enquanto nenhum lote foi contado). */
 export function totalLotes(lotes: readonly LoteConf[]): number | null {
   if (!lotes.some((l) => l.contagem !== null)) return null;
