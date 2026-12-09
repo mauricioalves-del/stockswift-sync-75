@@ -1,0 +1,77 @@
+import { describe, expect, test } from "bun:test";
+import { agruparRotas, diasDoPeriodo, lerConfigRota, linksGoogleMaps, planejar, proximaSemana, somaHora } from "../src/lib/rota-propria";
+import { cargaEntrega, catalogoDoLote, grandeSP, prepararLote, resumoLote } from "../src/lib/cotacao-lote";
+
+const fab = { lat: -23.592, lng: -46.679 };
+// 40 pontos em volta da fábrica (raio 3–25 km)
+const pts = Array.from({ length: 40 }, (_, i) => { const a = (i / 40) * 2 * Math.PI, r = 0.03 + (i % 5) * 0.045; return { id: `p${i}`, lat: fab.lat + r * Math.sin(a), lng: fab.lng + r * Math.cos(a) }; });
+
+describe("rota própria", () => {
+  test("próxima semana e dias do período", () => {
+    expect(proximaSemana("2026-12-09")).toEqual({ inicio: "2026-12-14", fim: "2026-12-18" });
+    expect(proximaSemana("2026-12-14")).toEqual({ inicio: "2026-12-21", fim: "2026-12-25" });
+    expect(diasDoPeriodo({ inicio: "2026-12-12", fim: "2026-12-18", dias_semana: [1, 2, 3, 4, 5] })).toEqual(["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]);
+  });
+  test("agrupa respeitando jornada e limite de paradas, sem perder entregas", () => {
+    const c = lerConfigRota({ inicio: "2026-12-14", fim: "2026-12-18", max_paradas: 12 }, "2026-12-09");
+    const g = agruparRotas(pts, fab, c);
+    expect(g.flat().length).toBe(40);
+    expect(new Set(g.flat().map((p) => p.id)).size).toBe(40);
+    expect(Math.max(...g.map((x) => x.length))).toBeLessThanOrEqual(12);
+  });
+  test("cedo usa o mínimo de rotas; equilibrar espalha nos dias do período", () => {
+    const c = lerConfigRota({ inicio: "2026-12-14", fim: "2026-12-18", jornada_h: 12 }, "2026-12-09");
+    const cedo = planejar(pts, fab, c);
+    const eq = planejar(pts, fab, { ...c, distribuir: "equilibrar" });
+    expect(eq.rotas.length).toBe(5);
+    expect(eq.rotas.map((r) => r.dia)).toEqual(diasDoPeriodo(c));
+    expect(cedo.rotas.length).toBeLessThanOrEqual(eq.rotas.length);
+    expect(cedo.rotas[0].dia).toBe("2026-12-14");
+  });
+  test("rotas além da capacidade do período ficam sem dia", () => {
+    const c = lerConfigRota({ inicio: "2026-12-14", fim: "2026-12-14", max_paradas: 10 }, "2026-12-09");
+    const p = planejar(pts, fab, c);
+    expect(p.cabe).toBe(false);
+    expect(p.rotas.filter((r) => r.dia === null).length).toBe(p.rotas.length - 1);
+  });
+  test("horário e links do Maps em trechos de até 10 pontos", () => {
+    expect(somaHora("08:00", 95)).toBe("09:35");
+    const l = linksGoogleMaps(fab, pts.slice(0, 15));
+    expect(l.length).toBe(2);
+    expect(decodeURIComponent(l[0]).split("|").length).toBe(9);
+  });
+});
+
+describe("itens do lote", () => {
+  test("lote antigo vira item Padrão com os parâmetros", () => {
+    const c = catalogoDoLote({ valor_declarado: 549.9, peso_kg: 1, volumes: 1, altura: 15, largura: 20, comprimento: 25 });
+    expect(c).toHaveLength(1); expect(c[0].id).toBe("padrao"); expect(c[0].valor).toBe(549.9);
+  });
+  test("carga = item × quantidade; planilha manda no valor", () => {
+    const cat = catalogoDoLote({ itens: [{ id: "kit-p", nome: "Kit P", valor: 200, peso_kg: 0.8, volumes: 1, altura: 10, largura: 20, comprimento: 30 }, { id: "kit-g", nome: "Kit G", valor: 550, peso_kg: 2, volumes: 2, altura: 20, largura: 30, comprimento: 40 }] });
+    expect(cargaEntrega({ item_id: "kit-g", qtd: 3 }, cat)).toMatchObject({ volumes: 6, peso: 12, valor: 1650 });
+    expect(cargaEntrega({ item_id: "x", qtd: 2, valor: 999 }, cat)).toMatchObject({ volumes: 2, valor: 999 });
+  });
+  test("Grande SP pelo CEP e colunas Item/Quantidade", () => {
+    expect(grandeSP("05382070")).toBe(true); expect(grandeSP("8710000")).toBe(true); expect(grandeSP("13010000")).toBe(false); expect(grandeSP("45816000")).toBe(false);
+    const [l] = prepararLote([{ Endereço: "Rua A", CEP: "1310100", Item: "Kit G", Quantidade: "2" }]);
+    expect(l.item).toBe("Kit G"); expect(l.qtd).toBe(2);
+  });
+  test("resumo separa rota própria", () => {
+    const r = resumoLote([{ uf: "SP", status: "COTADO", escolha_fonte: "MELHOR_ENVIO", escolha_preco: 10, modo: "ROTA_PROPRIA", rota_id: "x" }, { uf: "BA", status: "COTADO", escolha_fonte: "MELHOR_ENVIO", escolha_preco: 30, modo: "COTAR" }]);
+    expect(r.total).toBe(30); expect(r.rotaPropria).toEqual({ n: 1, roteirizadas: 1, referencia: 10 });
+  });
+});
+
+describe("isopor e Gelo-X", () => {
+  test("isopor vira a caixa externa e soma peso; Gelo-X soma peso e custo por volume", async () => {
+    const { lerTermico, precoCobrar } = await import("../src/lib/cotacao-lote");
+    const cat = catalogoDoLote({ itens: [{ id: "k", nome: "Kit", valor: 300, peso_kg: 1, volumes: 1, altura: 15, largura: 20, comprimento: 25, isopor: 1, gelox: 2 }] });
+    const t = lerTermico({ isopor_altura: 30, isopor_largura: 35, isopor_comprimento: 45, isopor_peso_kg: 0.4, isopor_custo: 12, gelox_peso_kg: 0.5, gelox_custo: 3, repassar: 1 });
+    const c = cargaEntrega({ item_id: "k", qtd: 2 }, cat, t);
+    expect(c).toMatchObject({ volumes: 2, altura: 30, largura: 35, comprimento: 45, peso: 4.8, peso_mercadoria: 2, custoTermico: 36 });
+    expect(precoCobrar(20, { margem_pct: 10 }, c.custoTermico)).toBe(58);
+    const sem = cargaEntrega({ item_id: "k" }, catalogoDoLote({ itens: [{ id: "k", nome: "Kit", valor: 300 }] }), t);
+    expect(sem).toMatchObject({ altura: 15, peso: 1, custoTermico: 0 });
+  });
+});
