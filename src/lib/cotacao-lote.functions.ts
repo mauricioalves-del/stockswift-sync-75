@@ -11,7 +11,10 @@ export const statusCotacaoLote = createServerFn({ method: "GET" }).middleware([r
   const { configMelhorEnvio } = await import("./melhor-envio.server");
   const { configLalamove } = await import("./lalamove.server");
   const me = configMelhorEnvio(), ll = configLalamove();
-  return { melhorEnvio: me.ok, lalamove: ll.ok, lalamoveSandbox: ll.sandbox };
+  // conta e ambiente do token — para conferir que as cotações vêm da mesma conta usada no painel
+  let conta: string | null = null;
+  if (me.ok) { try { const { chamarMelhorEnvio } = await import("./melhor-envio.server"); const u: any = await chamarMelhorEnvio("/api/v2/me"); conta = [[u?.firstname, u?.lastname].filter(Boolean).join(" "), u?.email].filter(Boolean).join(" · ") || null; } catch { conta = null; } }
+  return { melhorEnvio: me.ok, melhorEnvioSandbox: me.sandbox, melhorEnvioConta: conta, lalamove: ll.ok, lalamoveSandbox: ll.sandbox };
 });
 
 async function cotarMelhorEnvio(origem: string, destino: string, cat: ItemCatalogo[], term: Termico, entrega: any): Promise<Cotacao[]> {
