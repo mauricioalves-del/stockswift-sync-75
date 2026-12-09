@@ -7,11 +7,12 @@ import { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import * as XLSX from "xlsx";
-import { AlertTriangle, Car, CheckCircle2, Download, FileSpreadsheet, Loader2, Play, RefreshCw, Search, Truck, Upload, X } from "lucide-react";
+import { AlertTriangle, Car, CheckCircle2, Download, FileSpreadsheet, Loader2, Pencil, Play, Trash2, RefreshCw, Search, Truck, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Secao } from "@/components/abast-dash/comum";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { brl, CardKpi, Campo, Hero, inputCls, nf, sb } from "@/components/logistica/ui";
 import { cotarItemLote, statusCotacaoLote } from "@/lib/cotacao-lote.functions";
 import { ROT_FONTE, ROT_MODO, cargaEntrega, chaveOpcao, escolherCotacao, modoDoLote, opcoesDoModo, type ModoCotacao, catalogoDoLote, lerTermico, cotaLalamove, grandeSP, lerParametros, novoItem, precoCobrar, prepararLote, resumoLote, type Cotacao, type LinhaLote } from "@/lib/cotacao-lote";
@@ -43,6 +44,8 @@ function CotacaoLote() {
   const [loteId, setLoteId] = useState<string | null>(null);
   const [prog, setProg] = useState<{ feito: number; total: number } | null>(null);
   const [busca, setBusca] = useState(""); const [filtro, setFiltro] = useState<"todos" | "transp" | "propria" | "sp" | "fora" | "erros">("todos");
+  const [edEnd, setEdEnd] = useState<Record<string, string> | null>(null);
+  const [salvandoEnd, setSalvandoEnd] = useState(false);
   const parar = useRef(false); const arq = useRef<HTMLInputElement>(null);
   const [edCat, setEdCat] = useState<{ itens: ItemEdit[]; margem_pct: string; arredondar: string; termico: TermicoEdit } | null>(null);
 
@@ -163,6 +166,30 @@ function CotacaoLote() {
       toast.success(`Cotação ${ROT_MODO[novo]}: ${alvo.length} entrega(s) recalculadas com as cotações já feitas.${novo === "GERAL" ? " Para incluir a Lalamove (SP), use Recotar transportadoras." : ""}`);
     } catch (e: any) { toast.error(e?.message ?? "Não consegui trocar o modo de cotação."); }
     finally { setTrocandoModo(false); }
+  }
+
+  /** Corrige o endereço de uma entrega e recota só ela (cotações antigas deixam de valer). */
+  async function salvarEndereco() {
+    if (!edEnd || !atual) return;
+    const cep = edEnd.cep.replace(/\D/g, "");
+    if (cep.length !== 8) { toast.error("CEP deve ter 8 dígitos."); return; }
+    if (!edEnd.endereco.trim() || !edEnd.cidade.trim() || edEnd.uf.trim().length !== 2) { toast.error("Preencha endereço, cidade e UF."); return; }
+    setSalvandoEnd(true);
+    const c = (k: string) => edEnd[k].trim() || null;
+    const r = await sb.from("log_lote_itens").update({ cliente: c("cliente"), endereco: edEnd.endereco.trim(), numero: c("numero"), complemento: c("complemento"), bairro: c("bairro"), cidade: edEnd.cidade.trim(), uf: edEnd.uf.trim().toUpperCase(), cep,
+      status: "PENDENTE", erro: null, cotacoes: [], escolha_fonte: null, escolha_servico: null, escolha_preco: null, escolha_prazo: null, escolha_manual: false, lat: null, lng: null, cotado_em: null }).eq("id", edEnd.id);
+    setSalvandoEnd(false);
+    if (r.error) { toast.error(r.error.message); return; }
+    const id = edEnd.id, pr = edEnd.modo === "ROTA_PROPRIA"; setEdEnd(null); await recarregar();
+    if (!pr) { toast.success("Endereço atualizado. Recotando…"); await processar(atual, [id]); } else toast.success("Endereço atualizado.");
+  }
+
+  async function removerEntrega(i: any) {
+    if (!window.confirm(`Remover a entrega #${i.linha} (${[i.endereco, i.numero].filter(Boolean).join(", ")}) da lista?`)) return;
+    const r = await sb.from("log_lote_itens").delete().eq("id", i.id);
+    if (r.error) { toast.error(r.error.message); return; }
+    setSel((s) => { const n = new Set(s); n.delete(i.id); return n; });
+    await recarregar(); toast.success("Entrega removida da lista.");
   }
 
   /** Item, quantidade ou modo (transportadora × rota própria) de uma ou mais entregas. */
@@ -309,6 +336,8 @@ function CotacaoLote() {
                 <td className="p-2 text-xs text-muted-foreground">{i.linha}</td>
                 <td className="p-2"><div className="leading-tight">{i.cliente && <b>{i.cliente} · </b>}{[i.endereco, i.numero].filter(Boolean).join(", ")}</div><div className="text-xs text-muted-foreground">{[i.bairro, [i.cidade, i.uf].filter(Boolean).join("/"), i.cep].filter(Boolean).join(" · ")}</div>
                   <button type="button" onClick={() => void alterar([i.id], { modo: pr ? "COTAR" : "ROTA_PROPRIA" })} className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${pr ? "bg-sky-100 text-sky-800" : "bg-slate-100 text-slate-700"}`} title="Alternar entre rota própria e transportadora">{pr ? <><Car className="size-3" />Rota própria</> : <><Truck className="size-3" />Transportadora</>}</button>
+                  <button type="button" title="Editar endereço" aria-label="Editar endereço" className="ml-1 mt-1 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-200" onClick={() => setEdEnd({ id: i.id, modo: i.modo ?? "", cliente: i.cliente ?? "", endereco: i.endereco ?? "", numero: i.numero ?? "", complemento: i.complemento ?? "", bairro: i.bairro ?? "", cidade: i.cidade ?? "", uf: i.uf ?? "", cep: i.cep ?? "" })}><Pencil className="size-3" />Editar</button>
+                  <button type="button" title="Remover da lista" aria-label="Remover da lista" className="ml-1 mt-1 inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-700 hover:bg-red-100" onClick={() => void removerEntrega(i)}><Trash2 className="size-3" />Remover</button>
                   {i.erro && !pr && <div className="mt-0.5 text-[11px] text-amber-700">{i.erro}</div>}</td>
                 <td className="p-2 text-xs"><select className="h-7 w-full max-w-36 rounded-md border bg-background px-1" value={itemDe(i).id} onChange={(e) => void alterar([i.id], { item_id: e.target.value })}>{cat.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select>
                   <input key={`${i.id}-${i.qtd}`} className="mt-1 h-7 w-14 rounded-md border bg-background px-1" inputMode="numeric" defaultValue={String(i.qtd ?? 1)} onBlur={(e) => { const q = Number(e.target.value.replace(",", ".")); if (q > 0 && q !== Number(i.qtd ?? 1)) void alterar([i.id], { qtd: q }); }} />
@@ -331,6 +360,17 @@ function CotacaoLote() {
         <p className="mb-2 text-xs text-muted-foreground">Entregas marcadas como rota própria saem da fábrica com carro próprio. Informe o período de entrega (início e prazo final), os dias e a jornada: o sistema agrupa por região, ordena cada rota pelo menor caminho (ida e volta) e mostra o horário previsto de cada entrega. Rotas que não couberem no período ficam sinalizadas.</p>
         <RotaPropria key={lote.id} lote={lote} itens={itens} onAtualizar={async () => { await recarregar(); await qc.invalidateQueries({ queryKey: ["log-lotes"] }); await rotasXls.refetch(); }} />
       </Secao>}
+      <Dialog open={!!edEnd} onOpenChange={(o) => !o && setEdEnd(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>Editar endereço da entrega</DialogTitle></DialogHeader>
+          {edEnd && <div className="grid grid-cols-2 gap-2">
+            {([["cliente", "Cliente", 2], ["endereco", "Endereço", 2], ["numero", "Número", 1], ["complemento", "Complemento", 1], ["bairro", "Bairro", 2], ["cidade", "Cidade", 1], ["uf", "UF", 1], ["cep", "CEP", 1]] as const).map(([k, l, span]) =>
+              <label key={k} className={`text-xs ${span === 2 ? "col-span-2" : ""}`}>{l}<Input className="mt-1" value={edEnd[k]} onChange={(e) => setEdEnd({ ...edEnd, [k]: e.target.value })} maxLength={k === "uf" ? 2 : 200} /></label>)}
+            <p className="col-span-2 text-[11px] text-muted-foreground">Ao salvar, as cotações antigas desta entrega são descartadas e ela é cotada de novo.</p>
+          </div>}
+          <DialogFooter><Button variant="outline" onClick={() => setEdEnd(null)}>Cancelar</Button><Button disabled={salvandoEnd} onClick={() => void salvarEndereco()}>{salvandoEnd && <Loader2 className="size-4 animate-spin" />}Salvar e recotar</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
