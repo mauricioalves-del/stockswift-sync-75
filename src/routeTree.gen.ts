@@ -87,6 +87,7 @@ import { Route as AuthenticatedInventarioGeralIdRouteImport } from './routes/_au
 import { Route as AuthenticatedLogisticaIndexRouteImport } from './routes/_authenticated/logistica.index'
 import { Route as AuthenticatedLogisticaCadastrosRouteImport } from './routes/_authenticated/logistica.cadastros'
 import { Route as AuthenticatedLogisticaCotacoesRouteImport } from './routes/_authenticated/logistica.cotacoes'
+import { Route as AuthenticatedLogisticaLotesRouteImport } from './routes/_authenticated/logistica.lotes'
 import { Route as AuthenticatedLogisticaOrdensRouteImport } from './routes/_authenticated/logistica.ordens'
 import { Route as AuthenticatedLogisticaPrestadorRouteImport } from './routes/_authenticated/logistica.prestador'
 import { Route as AuthenticatedMissoesIndexRouteImport } from './routes/_authenticated/missoes.index'
@@ -582,6 +583,12 @@ const AuthenticatedLogisticaCotacoesRoute =
     path: '/logistica/cotacoes',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedLogisticaLotesRoute =
+  AuthenticatedLogisticaLotesRouteImport.update({
+    id: '/logistica/lotes',
+    path: '/logistica/lotes',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedLogisticaOrdensRoute =
   AuthenticatedLogisticaOrdensRouteImport.update({
     id: '/logistica/ordens',
@@ -937,6 +944,7 @@ export interface FileRoutesByFullPath {
   '/inventario-geral/$id': typeof AuthenticatedInventarioGeralIdRoute
   '/logistica/cadastros': typeof AuthenticatedLogisticaCadastrosRoute
   '/logistica/cotacoes': typeof AuthenticatedLogisticaCotacoesRoute
+  '/logistica/lotes': typeof AuthenticatedLogisticaLotesRoute
   '/logistica/ordens': typeof AuthenticatedLogisticaOrdensRoute
   '/logistica/prestador': typeof AuthenticatedLogisticaPrestadorRoute
   '/missoes/$id': typeof AuthenticatedMissoesIdRoute
@@ -1063,6 +1071,7 @@ export interface FileRoutesByTo {
   '/inventario-geral/$id': typeof AuthenticatedInventarioGeralIdRoute
   '/logistica/cadastros': typeof AuthenticatedLogisticaCadastrosRoute
   '/logistica/cotacoes': typeof AuthenticatedLogisticaCotacoesRoute
+  '/logistica/lotes': typeof AuthenticatedLogisticaLotesRoute
   '/logistica/ordens': typeof AuthenticatedLogisticaOrdensRoute
   '/logistica/prestador': typeof AuthenticatedLogisticaPrestadorRoute
   '/missoes/$id': typeof AuthenticatedMissoesIdRoute
@@ -1191,6 +1200,7 @@ export interface FileRoutesById {
   '/_authenticated/inventario-geral/$id': typeof AuthenticatedInventarioGeralIdRoute
   '/_authenticated/logistica/cadastros': typeof AuthenticatedLogisticaCadastrosRoute
   '/_authenticated/logistica/cotacoes': typeof AuthenticatedLogisticaCotacoesRoute
+  '/_authenticated/logistica/lotes': typeof AuthenticatedLogisticaLotesRoute
   '/_authenticated/logistica/ordens': typeof AuthenticatedLogisticaOrdensRoute
   '/_authenticated/logistica/prestador': typeof AuthenticatedLogisticaPrestadorRoute
   '/_authenticated/missoes/$id': typeof AuthenticatedMissoesIdRoute
@@ -1319,6 +1329,7 @@ export interface FileRouteTypes {
     | '/inventario-geral/$id'
     | '/logistica/cadastros'
     | '/logistica/cotacoes'
+    | '/logistica/lotes'
     | '/logistica/ordens'
     | '/logistica/prestador'
     | '/missoes/$id'
@@ -1445,6 +1456,7 @@ export interface FileRouteTypes {
     | '/inventario-geral/$id'
     | '/logistica/cadastros'
     | '/logistica/cotacoes'
+    | '/logistica/lotes'
     | '/logistica/ordens'
     | '/logistica/prestador'
     | '/missoes/$id'
@@ -1572,6 +1584,7 @@ export interface FileRouteTypes {
     | '/_authenticated/inventario-geral/$id'
     | '/_authenticated/logistica/cadastros'
     | '/_authenticated/logistica/cotacoes'
+    | '/_authenticated/logistica/lotes'
     | '/_authenticated/logistica/ordens'
     | '/_authenticated/logistica/prestador'
     | '/_authenticated/missoes/$id'
@@ -2191,6 +2204,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedLogisticaCotacoesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/logistica/lotes': {
+      id: '/_authenticated/logistica/lotes'
+      path: '/logistica/lotes'
+      fullPath: '/logistica/lotes'
+      preLoaderRoute: typeof AuthenticatedLogisticaLotesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/logistica/ordens': {
       id: '/_authenticated/logistica/ordens'
       path: '/logistica/ordens'
@@ -2608,6 +2628,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedInventarioGeralIdRoute: typeof AuthenticatedInventarioGeralIdRoute
   AuthenticatedLogisticaCadastrosRoute: typeof AuthenticatedLogisticaCadastrosRoute
   AuthenticatedLogisticaCotacoesRoute: typeof AuthenticatedLogisticaCotacoesRoute
+  AuthenticatedLogisticaLotesRoute: typeof AuthenticatedLogisticaLotesRoute
   AuthenticatedLogisticaOrdensRoute: typeof AuthenticatedLogisticaOrdensRoute
   AuthenticatedLogisticaPrestadorRoute: typeof AuthenticatedLogisticaPrestadorRoute
   AuthenticatedMissoesIdRoute: typeof AuthenticatedMissoesIdRoute
@@ -2746,6 +2767,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedInventarioGeralIdRoute: AuthenticatedInventarioGeralIdRoute,
   AuthenticatedLogisticaCadastrosRoute: AuthenticatedLogisticaCadastrosRoute,
   AuthenticatedLogisticaCotacoesRoute: AuthenticatedLogisticaCotacoesRoute,
+  AuthenticatedLogisticaLotesRoute: AuthenticatedLogisticaLotesRoute,
   AuthenticatedLogisticaOrdensRoute: AuthenticatedLogisticaOrdensRoute,
   AuthenticatedLogisticaPrestadorRoute: AuthenticatedLogisticaPrestadorRoute,
   AuthenticatedMissoesIdRoute: AuthenticatedMissoesIdRoute,
