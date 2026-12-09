@@ -1,7 +1,30 @@
 // Cotação em lote: regras puras (sem rede) — leitura da planilha de endereços, validação, melhor opção e resumo.
 
-export type ParametrosLote = { peso_kg: number; volumes: number; altura: number; largura: number; comprimento: number; valor_declarado: number };
-export const PARAMETROS_PADRAO: ParametrosLote = { peso_kg: 1, volumes: 1, altura: 15, largura: 20, comprimento: 25, valor_declarado: 100 };
+/** Padrões do lote: peso por volume, volumes e medidas da caixa, valor médio da mercadoria por entrega (seguro da cotação)
+ *  e a regra do frete cobrado do cliente (margem % sobre o frete real e arredondamento para o real de cima). */
+export type ParametrosLote = { peso_kg: number; volumes: number; altura: number; largura: number; comprimento: number; valor_declarado: number; margem_pct: number; arredondar: number };
+export const PARAMETROS_PADRAO: ParametrosLote = { peso_kg: 1, volumes: 1, altura: 15, largura: 20, comprimento: 25, valor_declarado: 100, margem_pct: 0, arredondar: 0 };
+export const ROT_PARAMETROS: [keyof ParametrosLote, string][] = [
+  ["valor_declarado", "Valor médio da mercadoria por entrega (R$)"], ["peso_kg", "Peso por volume (kg)"], ["volumes", "Volumes por entrega"],
+  ["altura", "Altura (cm)"], ["largura", "Largura (cm)"], ["comprimento", "Comprimento (cm)"], ["margem_pct", "Margem sobre o frete (%)"],
+];
+/** Lê os parâmetros digitados (vírgula decimal); vazio ou inválido volta ao padrão, margem e arredondamento aceitam zero. */
+export function lerParametros(v: Record<string, unknown>): ParametrosLote {
+  const out = { ...PARAMETROS_PADRAO };
+  for (const k of Object.keys(PARAMETROS_PADRAO) as (keyof ParametrosLote)[]) {
+    const n = Number(String(v[k] ?? "").replace(",", "."));
+    if (String(v[k] ?? "").trim() === "" || !Number.isFinite(n) || n < 0) continue;
+    if (n === 0 && k !== "margem_pct" && k !== "arredondar") continue;
+    out[k] = n;
+  }
+  return out;
+}
+/** Frete a cobrar do cliente: frete real × (1 + margem) e, se pedido, arredondado para o real de cima. */
+export function precoCobrar(preco: number | null | undefined, p: Partial<ParametrosLote> | null | undefined): number | null {
+  if (preco == null || !(preco > 0)) return null;
+  const v = preco * (1 + (Number(p?.margem_pct) || 0) / 100);
+  return Number(p?.arredondar) ? Math.ceil(v - 1e-9) : Math.round(v * 100) / 100;
+}
 
 export type LinhaLote = {
   linha: number; cliente: string | null; pedido: string | null; endereco: string; numero: string | null; complemento: string | null;
