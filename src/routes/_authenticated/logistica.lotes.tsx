@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import * as XLSX from "xlsx";
-import { AlertTriangle, Car, PackageCheck, Printer, CheckCircle2, Download, FileSpreadsheet, Loader2, Pencil, Play, Trash2, RefreshCw, Search, Truck, Upload, X } from "lucide-react";
+import { AlertTriangle, Car, FileCode, PackageCheck, Printer, CheckCircle2, Download, FileSpreadsheet, Loader2, Pencil, Play, Trash2, RefreshCw, Search, Truck, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Secao } from "@/components/abast-dash/comum";
 import { Button } from "@/components/ui/button";
@@ -15,13 +15,14 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { brl, CardKpi, Campo, Hero, inputCls, nf, sb } from "@/components/logistica/ui";
 import { cotarItemLote, diagnosticoCotacaoMe, statusCotacaoLote } from "@/lib/cotacao-lote.functions";
-import { ROT_FONTE, ROT_GRUPO, ROT_MODO, prazoRot, visaoExecutiva, cargaEntrega, chaveOpcao, escolherCotacao, modoDoLote, opcoesDoModo, type ModoCotacao, catalogoDoLote, lerTermico, cotaLalamove, grandeSP, lerParametros, novoItem, precoCobrar, prepararLote, resumoLote, type Cotacao, type LinhaLote } from "@/lib/cotacao-lote";
+import { ROT_FONTE, ROT_GRUPO, ROT_MODO, grupoEntrega, prazoRot, visaoExecutiva, cargaEntrega, chaveOpcao, escolherCotacao, modoDoLote, opcoesDoModo, type ModoCotacao, catalogoDoLote, lerTermico, cotaLalamove, grandeSP, lerParametros, novoItem, precoCobrar, prepararLote, resumoLote, type Cotacao, type LinhaLote } from "@/lib/cotacao-lote";
 import { CatalogoItens, EditorTermico, daEdicao, paraEdicao, termicoParaEdicao, type ItemEdit, type TermicoEdit } from "@/components/logistica/lotes/CatalogoItens";
 import { RotaPropria } from "@/components/logistica/lotes/RotaPropria";
 import { VisaoExecutiva } from "@/components/logistica/lotes/VisaoExecutiva";
+import { gerarHtmlLote, type FiltrosRelatorio, type LinhaRelatorio } from "@/lib/relatorio-lote-html";
 import { DestinatarioDialog, RemetentePainel, StatusPedidoMe, useRemetente } from "@/components/logistica/lotes/PedidoMe";
 import { atualizarPedidosMe, comprarEtiquetasMe, gerarPedidoMe, imprimirEtiquetasMe, removerDoCarrinhoMe } from "@/lib/pedido-me.functions";
-import { pendenciasPedido, servicoIdDe } from "@/lib/pedido-me";
+import { ROT_STATUS_ME, pendenciasPedido, servicoIdDe } from "@/lib/pedido-me";
 
 export const Route = createFileRoute("/_authenticated/logistica/lotes")({
   component: CotacaoLote,
@@ -245,6 +246,41 @@ function CotacaoLote() {
     if (campos.modo === "COTAR") { const pend = itens.filter((i) => ids.includes(i.id) && i.status !== "COTADO").map((i) => i.id); if (pend.length && atual) { toast.success("Passou para transportadora. Cotando…"); await processar(atual, pend); } }
   }
 
+  /** HTML do lote (arquivo único) com filtros funcionando, já com os filtros ativos na tela. */
+  function baixarHtml() {
+    if (!lote) return;
+    const rotas = rotasXls.data ?? []; const porId = Object.fromEntries(rotas.map((r: any) => [r.id, r]));
+    const linhas: LinhaRelatorio[] = itens.map((i) => {
+      const pr = propria(i); const r = i.rota_id ? porId[i.rota_id] : null;
+      return {
+        linha: i.linha, cliente: i.cliente ?? "", pedido: i.pedido ?? "", endereco: [i.endereco, i.numero, i.complemento].filter(Boolean).join(", "), bairro: i.bairro ?? "",
+        cidade: i.cidade ?? "", uf: (i.uf ?? "").toUpperCase(), cep: i.cep ?? "", grupo: ROT_GRUPO[grupoEntrega(i)], entrega: pr ? "Rota própria" : "Transportadora",
+        item: itemDe(i).nome, qtd: Number(i.qtd ?? 1), peso: carga(i).peso,
+        servico: pr ? "" : String(i.escolha_servico ?? "").replace(/^Correios · /, ""), frete: pr ? null : i.escolha_preco ?? null, cobrar: pr ? null : cobrar(i),
+        prazo: !pr && i.escolha_prazo ? `${i.escolha_prazo} d` : "",
+        situacao: pr ? "Rota própria" : i.status === "COTADO" ? "Cotado" : i.status === "ERRO" ? "Com erro" : "Pendente",
+        pedidoMe: pr ? "—" : i.me_status ? ROT_STATUS_ME[i.me_status] ?? i.me_status : "Sem pedido", rastreio: i.me_rastreio ?? "",
+        rota: r ? `${r.dia ? r.dia.split("-").reverse().slice(0, 2).join("/") : "sem dia"} · rota ${r.ordem} · parada ${i.rota_seq}${i.rota_eta ? ` · ${i.rota_eta}` : ""}` : "",
+      };
+    });
+    const f: FiltrosRelatorio = { busca: busca.trim() || undefined };
+    if (filtro === "transp") f.entrega = "Transportadora"; else if (filtro === "propria") f.entrega = "Rota própria";
+    else if (filtro === "sp") f.uf = "SP"; else if (filtro === "fora") f.grupo = ROT_GRUPO.FORA_SP; else if (filtro === "erros") f.situacao = "Com erro";
+    const km = rotas.reduce((s2: number, r: any) => s2 + Number(r.km_total ?? 0), 0); const tarifa = Number(qc.getQueryData(["log-tarifa-nelson-km"]) ?? 1) || 1;
+    const html = gerarHtmlLote({
+      titulo: `Cotação em lote #${lote.numero} · ${lote.nome}`,
+      subtitulo: `${lote.arquivo ?? ""} · cotação ${ROT_MODO[modo]} · ${cat.map((c) => `${c.nome} ${c.peso_kg} kg ${c.altura}×${c.largura}×${c.comprimento} cm`).join(" · ")}`,
+      geradoEm: new Date().toLocaleString("pt-BR"), linhas, filtros: f,
+      nelson: { km, custo: Math.round(km * tarifa * 100) / 100, rotas: rotas.length, tarifa },
+      notas: ["Preços reais do Melhor Envio (conta da Mágio) no momento da cotação; frete real = valor da etiqueta, a cobrar = com margem/arredondamento do lote.",
+        "Grande SP = CEP 01000-000 a 09999-999 (pode ir com o Nelson). Custo do Nelson = km das rotas planejadas × tarifa por km."],
+    });
+    const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
+    const a = document.createElement("a"); a.href = url; a.download = `cotacao-lote-${lote.numero}-${new Date().toISOString().slice(0, 10)}.html`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    toast.success(`HTML baixado com ${linhas.length} entrega(s)${Object.values(f).some(Boolean) ? " e os filtros da tela já aplicados" : ""}.`);
+  }
+
   function exportar() {
     const linhas = itens.map((i) => {
       const cs = (i.cotacoes ?? []) as Cotacao[];
@@ -357,6 +393,7 @@ function CotacaoLote() {
                 <Button size="sm" variant="outline" onClick={() => atual && void processar(atual, itens.filter((i) => !propria(i)).map((i) => i.id))} disabled={!itens.length}><RefreshCw className="size-4" />Recotar transportadoras</Button>
                 {gspCotar.length > 0 && <Button size="sm" variant="outline" onClick={() => void alterar(gspCotar, { modo: "ROTA_PROPRIA" })}><Car className="size-4" />Grande SP → rota própria ({gspCotar.length})</Button>}</>}
             <Button size="sm" variant="outline" onClick={exportar} disabled={!itens.length}><Download className="size-4" />Exportar Excel</Button>
+            <Button size="sm" variant="outline" onClick={baixarHtml} disabled={!itens.length}><FileCode className="size-4" />Baixar HTML</Button>
             {pedProg ? <Button size="sm" variant="outline" disabled><Loader2 className="size-4 animate-spin" />{pedProg}</Button>
               : prontasOk.length > 0 && <Button size="sm" className="bg-violet-700 hover:bg-violet-800" disabled={!!prog} onClick={() => void gerarPedidos(prontasOk)}><PackageCheck className="size-4" />Gerar pedidos no Melhor Envio ({prontasOk.length})</Button>}
           </div>
