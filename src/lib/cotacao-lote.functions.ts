@@ -28,7 +28,7 @@ async function cotarMelhorEnvio(origem: string, destino: string, cat: ItemCatalo
     fonte: "MELHOR_ENVIO" as const, servico: String(o.name ?? ""), transportadora: String(o.company?.name ?? ""), servico_id: Number(o.id) || null,
     // Preço e prazo reais do serviço (os mesmos do painel do Melhor Envio). custom_* são os valores ajustados para
     // exibir a clientes de loja integrada (acréscimos/dias extras da conta) — guardados só para conferência.
-    preco: o.error ? null : num(o.price) || num(o.custom_price) || null, prazo: o.error ? null : num(o.delivery_time) || num(o.custom_delivery_time) || null, erro: o.error ? String(o.error) : null,
+    preco: o.error ? null : num(o.price) || num(o.custom_price) || null, prazo: o.error ? null : num(o.delivery_time) || num(o.custom_delivery_time) || null, prazo_min: o.error ? null : num(o.delivery_range?.min) || null, erro: o.error ? String(o.error) : null,
     api: o.error ? null : { price: num(o.price), custom_price: num(o.custom_price), discount: num(o.discount), delivery_time: num(o.delivery_time), custom_delivery_time: num(o.custom_delivery_time) },
   }));
 }
@@ -147,7 +147,7 @@ export const diagnosticoCotacaoMe = createServerFn({ method: "POST" })
       try {
         const r: any = await chamarMelhorEnvio("/api/v2/me/shipment/calculate", { method: "POST", body });
         const l: any[] = Array.isArray(r) ? r : r?.data ?? [];
-        const s = l.filter((o) => /correios/i.test(o.company?.name ?? "") && !o.error).map((o) => `${o.name} R$${o.price} (custom ${o.custom_price}) ${o.delivery_time}d/${o.custom_delivery_time}d`);
+        const s = l.filter((o) => /correios/i.test(o.company?.name ?? "") && !o.error).map((o) => `${o.name} R$${o.price} (custom ${o.custom_price}) ${o.delivery_time}d/${o.custom_delivery_time}d faixa ${JSON.stringify(o.delivery_range ?? null)} custom ${JSON.stringify(o.custom_delivery_range ?? null)}`);
         out.push({ nome, origem, correios: s.join(" | ") });
       } catch (e: any) { out.push({ nome, erro: String(e?.message ?? e) }); }
     }
