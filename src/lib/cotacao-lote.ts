@@ -98,7 +98,8 @@ export type LinhaLote = {
   item: string | null; qtd: number | null; telefone: string | null; email: string | null; documento: string | null; nf_chave: string | null; erros: string[];
 };
 export type Cotacao = { fonte: "MELHOR_ENVIO" | "LALAMOVE"; servico: string; transportadora: string; preco: number | null; prazo: number | null; distancia_km?: number | null; erro: string | null;
-  servico_id?: number | null }; // id do serviço no Melhor Envio (necessário para gerar o pedido)
+  servico_id?: number | null; // id do serviço no Melhor Envio (necessário para gerar o pedido)
+  api?: { [k: string]: number | string | null } | null }; // valores brutos do Melhor Envio (conferência)
 
 const sem = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
 const txt = (v: unknown) => { const s = String(v ?? "").trim(); return s && s !== "0" ? s : null; };
