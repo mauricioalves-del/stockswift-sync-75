@@ -20,15 +20,82 @@ export function lerParametros(v: Record<string, unknown>): ParametrosLote {
   return out;
 }
 /** Frete a cobrar do cliente: frete real × (1 + margem) e, se pedido, arredondado para o real de cima. */
-export function precoCobrar(preco: number | null | undefined, p: Partial<ParametrosLote> | null | undefined): number | null {
+export function precoCobrar(preco: number | null | undefined, p: Partial<ParametrosLote> | null | undefined, extra = 0): number | null {
   if (preco == null || !(preco > 0)) return null;
-  const v = preco * (1 + (Number(p?.margem_pct) || 0) / 100);
+  const v = preco * (1 + (Number(p?.margem_pct) || 0) / 100) + (extra > 0 ? extra : 0);
   return Number(p?.arredondar) ? Math.ceil(v - 1e-9) : Math.round(v * 100) / 100;
 }
 
+/** Item do catálogo do lote: o que vai na entrega (kit, caixa…), com valor da mercadoria, peso e medidas por volume. */
+export type ItemCatalogo = { id: string; nome: string; valor: number; peso_kg: number; volumes: number; altura: number; largura: number; comprimento: number;
+  isopor?: number; gelox?: number }; // isopor: 1 = vai em caixa de isopor; gelox: unidades de Gelo-X por volume
+
+/** Embalagem térmica do lote: caixa de isopor (medidas externas, peso e custo) e Gelo-X (peso e custo por unidade).
+ *  Aumentam peso/cubagem da cotação real; o custo pode ser repassado no frete cobrado. */
+export type Termico = { isopor_altura: number; isopor_largura: number; isopor_comprimento: number; isopor_peso_kg: number; isopor_custo: number; gelox_peso_kg: number; gelox_custo: number; repassar: number };
+export const TERMICO_PADRAO: Termico = { isopor_altura: 30, isopor_largura: 35, isopor_comprimento: 45, isopor_peso_kg: 0.4, isopor_custo: 0, gelox_peso_kg: 0.5, gelox_custo: 0, repassar: 0 };
+export const CAMPOS_TERMICO: [keyof Termico, string][] = [
+  ["isopor_altura", "Isopor · altura externa (cm)"], ["isopor_largura", "Isopor · largura (cm)"], ["isopor_comprimento", "Isopor · comprimento (cm)"],
+  ["isopor_peso_kg", "Isopor · peso (kg)"], ["isopor_custo", "Isopor · custo (R$/caixa)"], ["gelox_peso_kg", "Gelo-X · peso (kg/unid.)"], ["gelox_custo", "Gelo-X · custo (R$/unid.)"],
+];
+export function lerTermico(v: Record<string, unknown> | null | undefined): Termico {
+  const out = { ...TERMICO_PADRAO };
+  for (const k of Object.keys(TERMICO_PADRAO) as (keyof Termico)[]) { const n = Number(String(v?.[k] ?? "").replace(",", ".")); if (String(v?.[k] ?? "").trim() !== "" && Number.isFinite(n) && n >= 0) out[k] = n; }
+  return out;
+}
+export type CampoItem = "valor" | "peso_kg" | "volumes" | "altura" | "largura" | "comprimento";
+export const CAMPOS_ITEM: [CampoItem, string][] = [
+  ["valor", "Valor da mercadoria (R$/item)"], ["peso_kg", "Peso por volume (kg)"], ["volumes", "Volumes por item"],
+  ["altura", "Altura (cm)"], ["largura", "Largura (cm)"], ["comprimento", "Comprimento (cm)"],
+];
+const idItem = (nome: string) => sem(nome).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "item";
+/** Item novo com as medidas padrão do lote. */
+export function novoItem(nome: string, base: Partial<ParametrosLote> = {}, usados: string[] = []): ItemCatalogo {
+  const p = { ...PARAMETROS_PADRAO, ...base };
+  let id = idItem(nome), k = 2; while (usados.includes(id)) id = `${idItem(nome)}-${k++}`;
+  return { id, nome: nome.trim() || "Item", valor: p.valor_declarado, peso_kg: p.peso_kg, volumes: p.volumes, altura: p.altura, largura: p.largura, comprimento: p.comprimento };
+}
+/** Catálogo do lote (parametros.itens). Lotes antigos, sem catálogo, viram um item "Padrão" com os parâmetros do lote. */
+export function catalogoDoLote(par: Record<string, any> | null | undefined): ItemCatalogo[] {
+  const p = lerParametros(par ?? {});
+  const lista = Array.isArray(par?.itens) ? par!.itens : [];
+  const out: ItemCatalogo[] = [];
+  for (const x of lista) {
+    if (!x || typeof x !== "object") continue;
+    const it = novoItem(String(x.nome ?? x.id ?? "Item"), p, out.map((o) => o.id));
+    if (x.id && !out.some((o) => o.id === String(x.id))) it.id = String(x.id);
+    for (const [k] of CAMPOS_ITEM) { const n = Number(String(x[k] ?? "").replace(",", ".")); if (Number.isFinite(n) && n > 0) it[k] = n; }
+    it.isopor = Number(x.isopor) ? 1 : 0; it.gelox = Math.max(0, Math.round(Number(String(x.gelox ?? 0).replace(",", ".")) || 0));
+    out.push(it);
+  }
+  return out.length ? out : [{ ...novoItem("Padrão", p), id: "padrao" }];
+}
+/** Volumes, peso total e valor da mercadoria de uma entrega: item do catálogo × quantidade; peso, volumes e valor
+ *  vindos da planilha (por pedido) têm prioridade. */
+export function cargaEntrega(e: { item_id?: string | null; qtd?: number | string | null; peso_kg?: number | string | null; volumes?: number | string | null; valor?: number | string | null }, cat: ItemCatalogo[], term: Termico = TERMICO_PADRAO) {
+  const n = (v: unknown) => { const x = Number(String(v ?? "").replace(",", ".")); return Number.isFinite(x) && x > 0 ? x : 0; };
+  const item = cat.find((c) => c.id === e.item_id) ?? cat[0];
+  const qtd = Math.max(1, n(e.qtd) || 1);
+  const volumes = Math.max(1, Math.round(n(e.volumes) || item.volumes * qtd));
+  const peso = Math.round(Math.max(0.1, n(e.peso_kg) || item.peso_kg * volumes) * 1000) / 1000;
+  const valor = Math.round((n(e.valor) || item.valor * qtd) * 100) / 100;
+  // embalagem térmica: o isopor vira a caixa externa (maior medida prevalece) e soma peso; Gelo-X soma peso por volume
+  const iso = !!item.isopor, gx = Math.max(0, item.gelox ?? 0);
+  const dims = iso ? { altura: Math.max(item.altura, term.isopor_altura), largura: Math.max(item.largura, term.isopor_largura), comprimento: Math.max(item.comprimento, term.isopor_comprimento) }
+    : { altura: item.altura, largura: item.largura, comprimento: item.comprimento };
+  const extraVol = (iso ? term.isopor_peso_kg : 0) + gx * term.gelox_peso_kg;
+  const pesoTotal = Math.round((peso + extraVol * volumes) * 1000) / 1000;
+  const custoTermico = Math.round(volumes * ((iso ? term.isopor_custo : 0) + gx * term.gelox_custo) * 100) / 100;
+  return { item, qtd, volumes, peso: pesoTotal, peso_mercadoria: peso, valor, ...dims, custoTermico };
+}
+
+/** Grande São Paulo pelo CEP: capital e região metropolitana ficam na faixa 01000-000 a 09999-999. */
+export const grandeSP = (cep: unknown) => { const d = String(cep ?? "").replace(/\D/g, "").padStart(8, "0"); return d.length === 8 && d >= "01000000" && d <= "09999999"; };
+
 export type LinhaLote = {
   linha: number; cliente: string | null; pedido: string | null; endereco: string; numero: string | null; complemento: string | null;
-  bairro: string | null; cidade: string | null; uf: string | null; cep: string; peso_kg: number | null; volumes: number | null; valor: number | null; erros: string[];
+  bairro: string | null; cidade: string | null; uf: string | null; cep: string; peso_kg: number | null; volumes: number | null; valor: number | null;
+  item: string | null; qtd: number | null; erros: string[];
 };
 export type Cotacao = { fonte: "MELHOR_ENVIO" | "LALAMOVE"; servico: string; transportadora: string; preco: number | null; prazo: number | null; distancia_km?: number | null; erro: string | null };
 
@@ -56,13 +123,15 @@ export function prepararLote(rows: Record<string, unknown>[]): LinhaLote[] {
       linha: i + 2, cliente: txt(pega(r, "Cliente", "Nome", "Destinatário", "Destinatario")), pedido: txt(pega(r, "Pedido", "Nº pedido", "NF", "Nota")),
       endereco: String(pega(r, "Endereço", "Endereco", "Logradouro", "Rua") ?? "").trim(), numero: txt(pega(r, "Número", "Numero", "Nº", "Nro")),
       complemento: txt(pega(r, "Complemento")), bairro: txt(pega(r, "Bairro")), cidade: txt(pega(r, "Cidade", "Município", "Municipio")), uf, cep,
-      peso_kg: numero(pega(r, "Peso", "Peso (kg)", "Peso kg")), volumes: numero(pega(r, "Volumes", "Qtd volumes", "Caixas")), valor: numero(pega(r, "Valor", "Valor do pedido", "Valor NF")), erros: [],
+      peso_kg: numero(pega(r, "Peso", "Peso (kg)", "Peso kg")), volumes: numero(pega(r, "Volumes", "Qtd volumes", "Caixas")), valor: numero(pega(r, "Valor", "Valor do pedido", "Valor NF")),
+      item: txt(pega(r, "Item", "Produto", "Kit", "SKU", "Embalagem")), qtd: numero(pega(r, "Quantidade", "Qtd", "Qtde", "Qtd itens")), erros: [],
     };
     if (cep.length !== 8) l.erros.push("CEP inválido");
     if (!l.endereco) l.erros.push("sem endereço");
     if (uf && !UFS.has(uf)) l.erros.push("UF inválida");
     if (l.volumes != null && !(l.volumes > 0)) l.volumes = null;
     if (l.peso_kg != null && !(l.peso_kg > 0)) l.peso_kg = null;
+    if (l.qtd != null && !(l.qtd > 0)) l.qtd = null;
     return l;
   }).filter((l) => l.endereco || l.cep);
 }
@@ -79,9 +148,11 @@ export function melhorOpcao(cs: readonly Cotacao[]): Cotacao | null {
 export const ROT_FONTE: Record<string, string> = { MELHOR_ENVIO: "Melhor Envio", LALAMOVE: "Lalamove" };
 
 /** Resumo do lote pela opção escolhida de cada entrega. */
-export function resumoLote(itens: readonly { uf: string | null; status: string; escolha_fonte: string | null; escolha_preco: number | null }[]) {
-  const r = { entregas: itens.length, cotadas: 0, erros: 0, pendentes: 0, total: 0, sp: { n: 0, total: 0 }, fora: { n: 0, total: 0 }, porFonte: {} as Record<string, { n: number; total: number }> };
+export function resumoLote(itens: readonly { uf: string | null; status: string; escolha_fonte: string | null; escolha_preco: number | null; modo?: string | null; rota_id?: string | null }[]) {
+  const r = { entregas: itens.length, cotadas: 0, erros: 0, pendentes: 0, total: 0, sp: { n: 0, total: 0 }, fora: { n: 0, total: 0 }, porFonte: {} as Record<string, { n: number; total: number }>,
+    rotaPropria: { n: 0, roteirizadas: 0, referencia: 0 } };
   for (const i of itens) {
+    if (i.modo === "ROTA_PROPRIA") { r.rotaPropria.n++; if (i.rota_id) r.rotaPropria.roteirizadas++; if (i.escolha_preco != null) r.rotaPropria.referencia += Number(i.escolha_preco); continue; }
     if (i.status === "PENDENTE") { r.pendentes++; continue; }
     if (i.status === "ERRO" || i.escolha_preco == null) { r.erros++; continue; }
     r.cotadas++; const v = Number(i.escolha_preco); r.total += v;
@@ -89,7 +160,7 @@ export function resumoLote(itens: readonly { uf: string | null; status: string; 
     const f = (r.porFonte[i.escolha_fonte ?? "—"] ??= { n: 0, total: 0 }); f.n++; f.total += v;
   }
   const arred = (n: number) => Math.round(n * 100) / 100;
-  r.total = arred(r.total); r.sp.total = arred(r.sp.total); r.fora.total = arred(r.fora.total);
+  r.total = arred(r.total); r.rotaPropria.referencia = arred(r.rotaPropria.referencia); r.sp.total = arred(r.sp.total); r.fora.total = arred(r.fora.total);
   for (const f of Object.values(r.porFonte)) f.total = arred(f.total);
   return r;
 }
