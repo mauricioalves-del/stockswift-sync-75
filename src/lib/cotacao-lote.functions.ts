@@ -23,7 +23,10 @@ async function cotarMelhorEnvio(origem: string, destino: string, cat: ItemCatalo
   const lista: any[] = Array.isArray(r) ? r : r?.data ?? [];
   return lista.map((o) => ({
     fonte: "MELHOR_ENVIO" as const, servico: String(o.name ?? ""), transportadora: String(o.company?.name ?? ""), servico_id: Number(o.id) || null,
-    preco: o.error ? null : num(o.custom_price ?? o.price) || null, prazo: o.error ? null : num(o.custom_delivery_time ?? o.delivery_time) || null, erro: o.error ? String(o.error) : null,
+    // Preço e prazo reais do serviço (os mesmos do painel do Melhor Envio). custom_* são os valores ajustados para
+    // exibir a clientes de loja integrada (acréscimos/dias extras da conta) — guardados só para conferência.
+    preco: o.error ? null : num(o.price) || num(o.custom_price) || null, prazo: o.error ? null : num(o.delivery_time) || num(o.custom_delivery_time) || null, erro: o.error ? String(o.error) : null,
+    api: o.error ? null : { price: num(o.price), custom_price: num(o.custom_price), discount: num(o.discount), delivery_time: num(o.delivery_time), custom_delivery_time: num(o.custom_delivery_time) },
   }));
 }
 
