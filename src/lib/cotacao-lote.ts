@@ -95,9 +95,10 @@ export const grandeSP = (cep: unknown) => { const d = String(cep ?? "").replace(
 export type LinhaLote = {
   linha: number; cliente: string | null; pedido: string | null; endereco: string; numero: string | null; complemento: string | null;
   bairro: string | null; cidade: string | null; uf: string | null; cep: string; peso_kg: number | null; volumes: number | null; valor: number | null;
-  item: string | null; qtd: number | null; erros: string[];
+  item: string | null; qtd: number | null; telefone: string | null; email: string | null; documento: string | null; nf_chave: string | null; erros: string[];
 };
-export type Cotacao = { fonte: "MELHOR_ENVIO" | "LALAMOVE"; servico: string; transportadora: string; preco: number | null; prazo: number | null; distancia_km?: number | null; erro: string | null };
+export type Cotacao = { fonte: "MELHOR_ENVIO" | "LALAMOVE"; servico: string; transportadora: string; preco: number | null; prazo: number | null; distancia_km?: number | null; erro: string | null;
+  servico_id?: number | null }; // id do serviço no Melhor Envio (necessário para gerar o pedido)
 
 const sem = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
 const txt = (v: unknown) => { const s = String(v ?? "").trim(); return s && s !== "0" ? s : null; };
@@ -124,6 +125,8 @@ export function prepararLote(rows: Record<string, unknown>[]): LinhaLote[] {
       endereco: String(pega(r, "Endereço", "Endereco", "Logradouro", "Rua") ?? "").trim(), numero: txt(pega(r, "Número", "Numero", "Nº", "Nro")),
       complemento: txt(pega(r, "Complemento")), bairro: txt(pega(r, "Bairro")), cidade: txt(pega(r, "Cidade", "Município", "Municipio")), uf, cep,
       peso_kg: numero(pega(r, "Peso", "Peso (kg)", "Peso kg")), volumes: numero(pega(r, "Volumes", "Qtd volumes", "Caixas")), valor: numero(pega(r, "Valor", "Valor do pedido", "Valor NF")),
+      telefone: txt(pega(r, "Telefone", "Celular", "Fone", "WhatsApp")), email: txt(pega(r, "Email", "E-mail")),
+      documento: txt(pega(r, "CPF", "CNPJ", "CPF/CNPJ", "Documento")), nf_chave: txt(pega(r, "Chave NF", "Chave NF-e", "Chave da nota", "Chave")),
       item: txt(pega(r, "Item", "Produto", "Kit", "SKU", "Embalagem")), qtd: numero(pega(r, "Quantidade", "Qtd", "Qtde", "Qtd itens")), erros: [],
     };
     if (cep.length !== 8) l.erros.push("CEP inválido");
@@ -149,16 +152,22 @@ export const ROT_FONTE: Record<string, string> = { MELHOR_ENVIO: "Melhor Envio",
 
 /** Modo de cotação do lote: CORREIOS (padrão — PAC/SEDEX/Mini Envios via Melhor Envio, como é feito hoje)
  *  ou GERAL (todas as transportadoras do Melhor Envio + Lalamove em SP, escolhendo o melhor valor). */
-export type ModoCotacao = "CORREIOS" | "GERAL";
-export const ROT_MODO: Record<ModoCotacao, string> = { CORREIOS: "Correios (padrão)", GERAL: "Geral — melhor valor" };
-export const modoDoLote = (par: Record<string, any> | null | undefined): ModoCotacao => (par?.modo_cotacao === "GERAL" ? "GERAL" : "CORREIOS");
+// SEDEX (padrão): chocolate não pode ficar dias em trânsito — usa o SEDEX sempre que os Correios atendem; senão, o Correios mais barato.
+export type ModoCotacao = "SEDEX" | "CORREIOS" | "GERAL";
+export const ROT_MODO: Record<ModoCotacao, string> = { SEDEX: "Correios · prioriza SEDEX (padrão)", CORREIOS: "Correios · mais barato", GERAL: "Geral — melhor valor" };
+export const modoDoLote = (par: Record<string, any> | null | undefined): ModoCotacao => (par?.modo_cotacao === "GERAL" ? "GERAL" : par?.modo_cotacao === "CORREIOS" ? "CORREIOS" : "SEDEX");
+export const ehSedex = (c: Pick<Cotacao, "fonte" | "transportadora" | "servico">) => ehCorreiosBase(c) && /sedex/i.test(c.servico);
+const ehCorreiosBase = (c: Pick<Cotacao, "fonte" | "transportadora">) => c.fonte === "MELHOR_ENVIO" && /correios/i.test(c.transportadora);
 export const ehCorreios = (c: Pick<Cotacao, "fonte" | "transportadora">) => c.fonte === "MELHOR_ENVIO" && /correios/i.test(c.transportadora);
 /** Opções válidas no modo do lote, da mais barata para a mais cara. */
 export function opcoesDoModo(cs: readonly Cotacao[] | null | undefined, modo: ModoCotacao): Cotacao[] {
-  return (cs ?? []).filter((c) => !c.erro && c.preco != null && c.preco > 0 && (modo === "GERAL" || ehCorreios(c))).sort((a, b) => a.preco! - b.preco! || (a.prazo ?? 99) - (b.prazo ?? 99));
+  const ok = (cs ?? []).filter((c) => !c.erro && c.preco != null && c.preco > 0 && (modo === "GERAL" || ehCorreios(c))).sort((a, b) => a.preco! - b.preco! || (a.prazo ?? 99) - (b.prazo ?? 99));
+  // SEDEX primeiro (o mais barato entre as variações de SEDEX), depois os demais Correios por preço
+  return modo === "SEDEX" ? [...ok.filter(ehSedex), ...ok.filter((c) => !ehSedex(c))] : ok;
 }
 export const chaveOpcao = (c: Pick<Cotacao, "transportadora" | "servico">) => `${c.transportadora} · ${c.servico}`;
-/** Escolha da entrega no modo do lote: mantém a escolha manual se ela continua válida; senão, a mais barata. */
+/** Escolha da entrega no modo do lote: mantém a escolha manual se ela continua válida; senão, a primeira do modo
+ *  (SEDEX no padrão; a mais barata nos demais). */
 export function escolherCotacao(cs: readonly Cotacao[] | null | undefined, modo: ModoCotacao, atual?: { escolha_manual?: boolean | null; escolha_fonte?: string | null; escolha_servico?: string | null }) {
   const ok = opcoesDoModo(cs, modo);
   const mesma = atual?.escolha_manual ? ok.find((c) => c.fonte === atual.escolha_fonte && chaveOpcao(c) === atual.escolha_servico) : undefined;
@@ -166,7 +175,7 @@ export function escolherCotacao(cs: readonly Cotacao[] | null | undefined, modo:
   return {
     alvo, manual: !!mesma, status: alvo ? "COTADO" : "ERRO",
     campos: { escolha_fonte: alvo?.fonte ?? null, escolha_servico: alvo ? chaveOpcao(alvo) : null, escolha_preco: alvo?.preco ?? null, escolha_prazo: alvo?.prazo ?? null, escolha_manual: !!mesma },
-    semOpcao: !alvo ? (modo === "CORREIOS" && (cs ?? []).some((c) => !c.erro && c.preco) ? "Correios não atende este CEP — use a cotação Geral" : "Nenhuma opção de frete disponível para este CEP") : null,
+    semOpcao: !alvo ? (modo !== "GERAL" && (cs ?? []).some((c) => !c.erro && c.preco) ? "Correios não atende este CEP — use a cotação Geral" : "Nenhuma opção de frete disponível para este CEP") : null,
   };
 }
 
