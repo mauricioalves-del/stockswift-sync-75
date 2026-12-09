@@ -75,3 +75,22 @@ describe("isopor e Gelo-X", () => {
     expect(sem).toMatchObject({ altura: 15, peso: 1, custoTermico: 0 });
   });
 });
+
+describe("modo de cotação", () => {
+  test("Correios (padrão) filtra só Correios; Geral pega o melhor valor; manual válida é mantida", async () => {
+    const { escolherCotacao, modoDoLote } = await import("../src/lib/cotacao-lote");
+    const cs: any[] = [
+      { fonte: "MELHOR_ENVIO", transportadora: "Loggi", servico: "Ponto", preco: 16.83, prazo: 5, erro: null },
+      { fonte: "MELHOR_ENVIO", transportadora: "Correios", servico: "PAC", preco: 21.5, prazo: 6, erro: null },
+      { fonte: "MELHOR_ENVIO", transportadora: "Correios", servico: "SEDEX", preco: 28.9, prazo: 2, erro: null },
+      { fonte: "MELHOR_ENVIO", transportadora: "Correios", servico: "Mini Envios", preco: null, prazo: null, erro: "excede" },
+    ];
+    expect(modoDoLote({})).toBe("CORREIOS");
+    expect(escolherCotacao(cs, "CORREIOS").campos).toMatchObject({ escolha_servico: "Correios · PAC", escolha_preco: 21.5 });
+    expect(escolherCotacao(cs, "GERAL").campos).toMatchObject({ escolha_servico: "Loggi · Ponto", escolha_preco: 16.83 });
+    const man = { escolha_manual: true, escolha_fonte: "MELHOR_ENVIO", escolha_servico: "Correios · SEDEX" };
+    expect(escolherCotacao(cs, "GERAL", man).campos).toMatchObject({ escolha_preco: 28.9, escolha_manual: true });
+    const soLoggi = escolherCotacao(cs.slice(0, 1), "CORREIOS");
+    expect(soLoggi.status).toBe("ERRO"); expect(soLoggi.semOpcao).toContain("Correios não atende");
+  });
+});
