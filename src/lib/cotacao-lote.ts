@@ -98,6 +98,7 @@ export type LinhaLote = {
   item: string | null; qtd: number | null; telefone: string | null; email: string | null; documento: string | null; nf_chave: string | null; erros: string[];
 };
 export type Cotacao = { fonte: "MELHOR_ENVIO" | "LALAMOVE"; servico: string; transportadora: string; preco: number | null; prazo: number | null; distancia_km?: number | null; erro: string | null;
+  prazo_min?: number | null; // prazo mínimo da faixa do Melhor Envio (o painel mostra a faixa)
   servico_id?: number | null; // id do serviço no Melhor Envio (necessário para gerar o pedido)
   api?: { [k: string]: number | string | null } | null }; // valores brutos do Melhor Envio (conferência)
 
@@ -197,3 +198,6 @@ export function resumoLote(itens: readonly { uf: string | null; status: string; 
   for (const f of Object.values(r.porFonte)) f.total = arred(f.total);
   return r;
 }
+
+/** Prazo como o painel do Melhor Envio mostra: faixa "1–3 d" quando o mínimo é menor que o máximo. */
+export const prazoRot = (c: Pick<Cotacao, "prazo" | "prazo_min">) => (c.prazo ? `${c.prazo_min && c.prazo_min < c.prazo ? `${c.prazo_min}–${c.prazo}` : c.prazo} d` : "");
