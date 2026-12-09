@@ -283,7 +283,7 @@ function CotacaoLote() {
         <input ref={arq} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void ler(f); e.target.value = ""; }} />
       </Hero>
       <div className="flex flex-wrap gap-2 text-xs">
-        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 font-semibold ${integ.data?.melhorEnvio ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}`}>{integ.data?.melhorEnvio ? <CheckCircle2 className="size-3.5" /> : <AlertTriangle className="size-3.5" />}Melhor Envio {integ.data?.melhorEnvio ? "conectado" : "sem token"}</span>
+        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 font-semibold ${integ.data?.melhorEnvio ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}`}>{integ.data?.melhorEnvio ? <CheckCircle2 className="size-3.5" /> : <AlertTriangle className="size-3.5" />}Melhor Envio {integ.data?.melhorEnvio ? `conectado${integ.data.melhorEnvioSandbox ? " (SANDBOX — preços de teste)" : " (produção)"}${integ.data.melhorEnvioConta ? ` · conta ${integ.data.melhorEnvioConta}` : ""}` : "sem token"}</span>
         <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 font-semibold ${integ.data?.lalamove ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>{integ.data?.lalamove ? <CheckCircle2 className="size-3.5" /> : <AlertTriangle className="size-3.5" />}Lalamove {integ.data?.lalamove ? (integ.data.lalamoveSandbox ? "conectada (sandbox — preços fictícios)" : "conectada") : "aguardando chaves da API (SP cota só Melhor Envio)"}</span>
       </div>
 
