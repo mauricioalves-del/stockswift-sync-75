@@ -2,7 +2,7 @@
 // Grava as cotações e sugere a mais barata; o gestor pode trocar a escolha na tela.
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { cargaEntrega, catalogoDoLote, cotaLalamove, lerTermico, melhorOpcao, type Cotacao, type ItemCatalogo, type Termico } from "./cotacao-lote";
+import { cargaEntrega, catalogoDoLote, cotaLalamove, escolherCotacao, lerTermico, modoDoLote, type Cotacao, type ItemCatalogo, type Termico } from "./cotacao-lote";
 
 const cep8 = (s: any) => String(s ?? "").replace(/\D/g, "").slice(0, 8);
 const num = (v: any) => { const n = Number(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
@@ -84,7 +84,8 @@ export const cotarItemLote = createServerFn({ method: "POST" })
       cotacoes.push(...await cotarMelhorEnvio(origemCep, destino, cat, term, it));
     } catch (e: any) { erros.push(`Melhor Envio: ${e?.message ?? e}`); }
 
-    if (cotaLalamove(it.uf)) {
+    const modo = modoDoLote(it.lote?.parametros);
+    if (modo === "GERAL" && cotaLalamove(it.uf)) { // Lalamove só entra na cotação geral
       const { configLalamove } = await import("./lalamove.server");
       if (!configLalamove().ok) erros.push("Lalamove: chaves não cadastradas");
       else {
@@ -104,14 +105,13 @@ export const cotarItemLote = createServerFn({ method: "POST" })
     }
 
     upd.cotacoes = cotacoes;
-    const m = melhorOpcao(cotacoes);
-    // Escolha manual: mantém a mesma transportadora/serviço com o preço novo; se ela sumiu, volta para a mais barata.
-    const mesma = it.escolha_manual ? cotacoes.find((c) => !c.erro && c.preco && c.fonte === it.escolha_fonte && `${c.transportadora} · ${c.servico}` === it.escolha_servico) : null;
-    const alvo = mesma ?? m;
-    upd.escolha_fonte = alvo?.fonte ?? null; upd.escolha_servico = alvo ? `${alvo.transportadora} · ${alvo.servico}` : null;
-    upd.escolha_preco = alvo?.preco ?? null; upd.escolha_prazo = alvo?.prazo ?? null; upd.escolha_manual = !!mesma;
-    upd.status = m ? "COTADO" : "ERRO";
-    upd.erro = erros.length ? erros.join(" · ").slice(0, 500) : (m ? null : "Nenhuma opção de frete disponível para este CEP");
+    // Modo do lote: Correios (padrão) ou geral pelo melhor valor. Guarda todas as cotações do Melhor Envio,
+    // então trocar o modo depois não exige recotar. Escolha manual ainda válida é mantida com o preço novo.
+    const e = escolherCotacao(cotacoes, modo, it);
+    Object.assign(upd, e.campos);
+    upd.status = e.status;
+    upd.erro = erros.length ? [e.semOpcao, ...erros].filter(Boolean).join(" · ").slice(0, 500) : e.semOpcao;
+    const m = e.alvo;
     const u = await adm.from("log_lote_itens").update(upd).eq("id", it.id);
     if (u.error) throw new Error(u.error.message);
     return { status: upd.status as string, melhor: m, opcoes: cotacoes.length, erro: upd.erro as string | null };
