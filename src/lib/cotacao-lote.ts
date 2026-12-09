@@ -147,6 +147,29 @@ export function melhorOpcao(cs: readonly Cotacao[]): Cotacao | null {
 
 export const ROT_FONTE: Record<string, string> = { MELHOR_ENVIO: "Melhor Envio", LALAMOVE: "Lalamove" };
 
+/** Modo de cotação do lote: CORREIOS (padrão — PAC/SEDEX/Mini Envios via Melhor Envio, como é feito hoje)
+ *  ou GERAL (todas as transportadoras do Melhor Envio + Lalamove em SP, escolhendo o melhor valor). */
+export type ModoCotacao = "CORREIOS" | "GERAL";
+export const ROT_MODO: Record<ModoCotacao, string> = { CORREIOS: "Correios (padrão)", GERAL: "Geral — melhor valor" };
+export const modoDoLote = (par: Record<string, any> | null | undefined): ModoCotacao => (par?.modo_cotacao === "GERAL" ? "GERAL" : "CORREIOS");
+export const ehCorreios = (c: Pick<Cotacao, "fonte" | "transportadora">) => c.fonte === "MELHOR_ENVIO" && /correios/i.test(c.transportadora);
+/** Opções válidas no modo do lote, da mais barata para a mais cara. */
+export function opcoesDoModo(cs: readonly Cotacao[] | null | undefined, modo: ModoCotacao): Cotacao[] {
+  return (cs ?? []).filter((c) => !c.erro && c.preco != null && c.preco > 0 && (modo === "GERAL" || ehCorreios(c))).sort((a, b) => a.preco! - b.preco! || (a.prazo ?? 99) - (b.prazo ?? 99));
+}
+export const chaveOpcao = (c: Pick<Cotacao, "transportadora" | "servico">) => `${c.transportadora} · ${c.servico}`;
+/** Escolha da entrega no modo do lote: mantém a escolha manual se ela continua válida; senão, a mais barata. */
+export function escolherCotacao(cs: readonly Cotacao[] | null | undefined, modo: ModoCotacao, atual?: { escolha_manual?: boolean | null; escolha_fonte?: string | null; escolha_servico?: string | null }) {
+  const ok = opcoesDoModo(cs, modo);
+  const mesma = atual?.escolha_manual ? ok.find((c) => c.fonte === atual.escolha_fonte && chaveOpcao(c) === atual.escolha_servico) : undefined;
+  const alvo = mesma ?? ok[0] ?? null;
+  return {
+    alvo, manual: !!mesma, status: alvo ? "COTADO" : "ERRO",
+    campos: { escolha_fonte: alvo?.fonte ?? null, escolha_servico: alvo ? chaveOpcao(alvo) : null, escolha_preco: alvo?.preco ?? null, escolha_prazo: alvo?.prazo ?? null, escolha_manual: !!mesma },
+    semOpcao: !alvo ? (modo === "CORREIOS" && (cs ?? []).some((c) => !c.erro && c.preco) ? "Correios não atende este CEP — use a cotação Geral" : "Nenhuma opção de frete disponível para este CEP") : null,
+  };
+}
+
 /** Resumo do lote pela opção escolhida de cada entrega. */
 export function resumoLote(itens: readonly { uf: string | null; status: string; escolha_fonte: string | null; escolha_preco: number | null; modo?: string | null; rota_id?: string | null }[]) {
   const r = { entregas: itens.length, cotadas: 0, erros: 0, pendentes: 0, total: 0, sp: { n: 0, total: 0 }, fora: { n: 0, total: 0 }, porFonte: {} as Record<string, { n: number; total: number }>,
