@@ -201,3 +201,44 @@ export function resumoLote(itens: readonly { uf: string | null; status: string; 
 
 /** Prazo como o painel do Melhor Envio mostra: faixa "1–3 d" quando o mínimo é menor que o máximo. */
 export const prazoRot = (c: Pick<Cotacao, "prazo" | "prazo_min">) => (c.prazo ? `${c.prazo_min && c.prazo_min < c.prazo ? `${c.prazo_min}–${c.prazo}` : c.prazo} d` : "");
+
+// ── Visão executiva: três grupos de entrega ──────────────────────────────────────────────────────────────────
+// Fora do estado de SP · interior de SP (fora da Grande SP) · Grande SP (pode ir com o Nelson / rota própria).
+export type GrupoExec = "FORA_SP" | "INTERIOR_SP" | "GRANDE_SP";
+export const ROT_GRUPO: Record<GrupoExec, string> = { FORA_SP: "Fora do estado de SP", INTERIOR_SP: "Interior de SP (fora da Grande SP)", GRANDE_SP: "Grande SP (Nelson)" };
+const cepSP = (cep: unknown) => { const d = String(cep ?? "").replace(/\D/g, "").padStart(8, "0"); return d.length === 8 && d >= "01000000" && d <= "19999999"; };
+export function grupoEntrega(i: { uf?: string | null; cep?: string | null }): GrupoExec {
+  if (grandeSP(i.cep)) return "GRANDE_SP";
+  const uf = String(i.uf ?? "").trim().toUpperCase();
+  return uf === "SP" || (!uf && cepSP(i.cep)) ? "INTERIOR_SP" : "FORA_SP";
+}
+export type ResumoGrupo = {
+  grupo: GrupoExec; entregas: number; transportadora: number; rotaPropria: number;
+  cotadas: number; pendentes: number; erros: number; frete: number; cobrar: number; prazoMedio: number | null;
+  servicos: Record<string, number>; pedidos: Record<string, number>; ufs: Record<string, number>;
+  roteirizadas: number; referencia: number;
+};
+/** Resumo por grupo e por status (cotação, serviço e pedido). `cobrar` = valor a cobrar da entrega. */
+export function visaoExecutiva(itens: readonly any[], cobrar: (i: any) => number | null): Record<GrupoExec, ResumoGrupo> {
+  const novo = (g: GrupoExec): ResumoGrupo => ({ grupo: g, entregas: 0, transportadora: 0, rotaPropria: 0, cotadas: 0, pendentes: 0, erros: 0, frete: 0, cobrar: 0, prazoMedio: null, servicos: {}, pedidos: {}, ufs: {}, roteirizadas: 0, referencia: 0 });
+  const r: Record<GrupoExec, ResumoGrupo> = { FORA_SP: novo("FORA_SP"), INTERIOR_SP: novo("INTERIOR_SP"), GRANDE_SP: novo("GRANDE_SP") };
+  const prazos: Record<GrupoExec, number[]> = { FORA_SP: [], INTERIOR_SP: [], GRANDE_SP: [] };
+  for (const i of itens) {
+    const g = grupoEntrega(i); const x = r[g]; x.entregas++;
+    const uf = String(i.uf ?? "").toUpperCase() || "?"; x.ufs[uf] = (x.ufs[uf] ?? 0) + 1;
+    if (i.modo === "ROTA_PROPRIA") { x.rotaPropria++; if (i.rota_id) x.roteirizadas++; if (i.escolha_preco != null) x.referencia += Number(i.escolha_preco); continue; }
+    x.transportadora++;
+    if (i.status === "COTADO") x.cotadas++; else if (i.status === "ERRO") x.erros++; else x.pendentes++;
+    if (i.status === "COTADO" && i.escolha_preco != null) {
+      x.frete += Number(i.escolha_preco); x.cobrar += cobrar(i) ?? 0;
+      if (i.escolha_prazo) prazos[g].push(Number(i.escolha_prazo));
+      const s = String(i.escolha_servico ?? "—").replace(/^Correios · /, ""); x.servicos[s] = (x.servicos[s] ?? 0) + 1;
+    }
+    const p = i.me_status ?? "SEM_PEDIDO"; x.pedidos[p] = (x.pedidos[p] ?? 0) + 1;
+  }
+  for (const g of Object.keys(r) as GrupoExec[]) {
+    const x = r[g]; x.frete = Math.round(x.frete * 100) / 100; x.cobrar = Math.round(x.cobrar * 100) / 100; x.referencia = Math.round(x.referencia * 100) / 100;
+    x.prazoMedio = prazos[g].length ? Math.round((prazos[g].reduce((a, b) => a + b, 0) / prazos[g].length) * 10) / 10 : null;
+  }
+  return r;
+}
