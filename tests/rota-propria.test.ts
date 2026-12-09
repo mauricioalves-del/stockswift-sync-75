@@ -85,12 +85,42 @@ describe("modo de cotação", () => {
       { fonte: "MELHOR_ENVIO", transportadora: "Correios", servico: "SEDEX", preco: 28.9, prazo: 2, erro: null },
       { fonte: "MELHOR_ENVIO", transportadora: "Correios", servico: "Mini Envios", preco: null, prazo: null, erro: "excede" },
     ];
-    expect(modoDoLote({})).toBe("CORREIOS");
+    expect(modoDoLote({ modo_cotacao: "CORREIOS" })).toBe("CORREIOS");
     expect(escolherCotacao(cs, "CORREIOS").campos).toMatchObject({ escolha_servico: "Correios · PAC", escolha_preco: 21.5 });
     expect(escolherCotacao(cs, "GERAL").campos).toMatchObject({ escolha_servico: "Loggi · Ponto", escolha_preco: 16.83 });
     const man = { escolha_manual: true, escolha_fonte: "MELHOR_ENVIO", escolha_servico: "Correios · SEDEX" };
     expect(escolherCotacao(cs, "GERAL", man).campos).toMatchObject({ escolha_preco: 28.9, escolha_manual: true });
     const soLoggi = escolherCotacao(cs.slice(0, 1), "CORREIOS");
     expect(soLoggi.status).toBe("ERRO"); expect(soLoggi.semOpcao).toContain("Correios não atende");
+  });
+});
+
+describe("SEDEX e pedido no Melhor Envio", () => {
+  const cs: any[] = [
+    { fonte: "MELHOR_ENVIO", transportadora: "Correios", servico: "PAC", preco: 21.5, prazo: 6, erro: null },
+    { fonte: "MELHOR_ENVIO", transportadora: "Correios", servico: "SEDEX", preco: 28.9, prazo: 2, erro: null, servico_id: 2 },
+    { fonte: "MELHOR_ENVIO", transportadora: "Loggi", servico: "Ponto", preco: 16.8, prazo: 5, erro: null, servico_id: 31 },
+  ];
+  test("padrão prioriza SEDEX mesmo mais caro; sem SEDEX cai no Correios mais barato", async () => {
+    const { escolherCotacao, modoDoLote } = await import("../src/lib/cotacao-lote");
+    expect(modoDoLote({})).toBe("SEDEX");
+    expect(escolherCotacao(cs, "SEDEX").campos.escolha_servico).toBe("Correios · SEDEX");
+    expect(escolherCotacao(cs, "CORREIOS").campos.escolha_servico).toBe("Correios · PAC");
+    expect(escolherCotacao([cs[0], cs[2]], "SEDEX").campos.escolha_servico).toBe("Correios · PAC");
+  });
+  test("pedido: id do serviço, pendências e um pedido por volume com isopor", async () => {
+    const { servicoIdDe, pendenciasPedido, montarPedidos, lerRemetente } = await import("../src/lib/pedido-me");
+    const { lerTermico } = await import("../src/lib/cotacao-lote");
+    expect(servicoIdDe(cs, { escolha_fonte: "MELHOR_ENVIO", escolha_servico: "Correios · PAC" })).toBe(1);
+    expect(servicoIdDe(cs, { escolha_fonte: "MELHOR_ENVIO", escolha_servico: "Correios · SEDEX" })).toBe(2);
+    const rem = lerRemetente({ cnpj: "12.345.678/0001-90", telefone: "11 99999-0000", email: "log@magio.com.br" });
+    const it = { modo: "COTAR", escolha_fonte: "MELHOR_ENVIO", cliente: "Ana", documento: "123.456.789-09", endereco: "Rua A", numero: "10", bairro: "Centro", cidade: "Salvador", uf: "BA", cep: "40150550", item_id: "k", qtd: 2, linha: 5 };
+    expect(pendenciasPedido(it, rem, 2)).toEqual([]);
+    expect(pendenciasPedido({ ...it, numero: "" }, lerRemetente({}), null).length).toBe(4);
+    const cat = catalogoDoLote({ itens: [{ id: "k", nome: "Kit 2", valor: 730, peso_kg: 1, volumes: 1, altura: 15, largura: 20, comprimento: 25, isopor: 1, gelox: 5 }] });
+    const ps = montarPedidos(it, cat, lerTermico({}), rem, 2, "Lote 1 · linha 5");
+    expect(ps).toHaveLength(2);
+    expect(ps[0]).toMatchObject({ service: 2, to: { document: "12345678909", postal_code: "40150550" }, from: { company_document: "12345678000190", state_register: "ISENTO" }, volumes: [{ height: 30, width: 35, length: 45, weight: 3.9 }], options: { insurance_value: 730, non_commercial: true } });
+    expect(ps[1].options.tags[0].tag).toBe("Lote 1 · linha 5 · vol 2/2");
   });
 });
