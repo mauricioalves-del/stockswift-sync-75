@@ -3,7 +3,7 @@
 // Cada lote tem um catálogo de itens (valor e medidas por item) e cada entrega usa o seu item × quantidade.
 // Entregas da Grande SP podem ir por rota própria (carro da Mágio), planejada por dia dentro do período de entrega.
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import * as XLSX from "xlsx";
@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { brl, CardKpi, Campo, Hero, inputCls, nf, sb } from "@/components/logistica/ui";
-import { cotarItemLote, statusCotacaoLote } from "@/lib/cotacao-lote.functions";
+import { cotarItemLote, diagnosticoCotacaoMe, statusCotacaoLote } from "@/lib/cotacao-lote.functions";
 import { ROT_FONTE, ROT_MODO, cargaEntrega, chaveOpcao, escolherCotacao, modoDoLote, opcoesDoModo, type ModoCotacao, catalogoDoLote, lerTermico, cotaLalamove, grandeSP, lerParametros, novoItem, precoCobrar, prepararLote, resumoLote, type Cotacao, type LinhaLote } from "@/lib/cotacao-lote";
 import { CatalogoItens, EditorTermico, daEdicao, paraEdicao, termicoParaEdicao, type ItemEdit, type TermicoEdit } from "@/components/logistica/lotes/CatalogoItens";
 import { RotaPropria } from "@/components/logistica/lotes/RotaPropria";
@@ -33,6 +33,8 @@ function CotacaoLote() {
   const qc = useQueryClient();
   const cotar = useServerFn(cotarItemLote);
   const statusFn = useServerFn(statusCotacaoLote);
+  const diagFn = useServerFn(diagnosticoCotacaoMe);
+  useEffect(() => { (window as any).__diagCotacaoMe = (d: any) => diagFn({ data: d }); }, [diagFn]); // conferência com o painel (gestão)
   const gerarPed = useServerFn(gerarPedidoMe); const comprarEt = useServerFn(comprarEtiquetasMe); const imprimirEt = useServerFn(imprimirEtiquetasMe);
   const atualizarPed = useServerFn(atualizarPedidosMe); const removerCar = useServerFn(removerDoCarrinhoMe);
   const remQ = useRemetente();
