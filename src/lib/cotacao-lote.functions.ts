@@ -22,7 +22,7 @@ async function cotarMelhorEnvio(origem: string, destino: string, cat: ItemCatalo
   const r: any = await chamarMelhorEnvio("/api/v2/me/shipment/calculate", { method: "POST", body: { from: { postal_code: origem }, to: { postal_code: destino }, products, options: { receipt: false, own_hand: false } } });
   const lista: any[] = Array.isArray(r) ? r : r?.data ?? [];
   return lista.map((o) => ({
-    fonte: "MELHOR_ENVIO" as const, servico: String(o.name ?? ""), transportadora: String(o.company?.name ?? ""),
+    fonte: "MELHOR_ENVIO" as const, servico: String(o.name ?? ""), transportadora: String(o.company?.name ?? ""), servico_id: Number(o.id) || null,
     preco: o.error ? null : num(o.custom_price ?? o.price) || null, prazo: o.error ? null : num(o.custom_delivery_time ?? o.delivery_time) || null, erro: o.error ? String(o.error) : null,
   }));
 }
