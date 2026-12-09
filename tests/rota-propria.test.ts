@@ -124,3 +124,22 @@ describe("SEDEX e pedido no Melhor Envio", () => {
     expect(ps[1].options.tags[0].tag).toBe("Lote 1 · linha 5 · vol 2/2");
   });
 });
+
+describe("visão executiva", () => {
+  test("separa fora de SP, interior e Grande SP com status", async () => {
+    const { visaoExecutiva, grupoEntrega } = await import("../src/lib/cotacao-lote");
+    expect(grupoEntrega({ uf: "SP", cep: "05382070" })).toBe("GRANDE_SP");
+    expect(grupoEntrega({ uf: "SP", cep: "13049564" })).toBe("INTERIOR_SP");
+    expect(grupoEntrega({ uf: "RJ", cep: "22611000" })).toBe("FORA_SP");
+    expect(grupoEntrega({ uf: null, cep: "14804520" })).toBe("INTERIOR_SP");
+    const v = visaoExecutiva([
+      { uf: "RJ", cep: "22611000", modo: "COTAR", status: "COTADO", escolha_preco: 62.15, escolha_prazo: 2, escolha_servico: "Correios · SEDEX", me_status: "CARRINHO" },
+      { uf: "BA", cep: "45816000", modo: "COTAR", status: "ERRO" },
+      { uf: "SP", cep: "13049564", modo: "COTAR", status: "COTADO", escolha_preco: 23.12, escolha_prazo: 3, escolha_servico: "Correios · SEDEX" },
+      { uf: "SP", cep: "05382070", modo: "ROTA_PROPRIA", status: "COTADO", escolha_preco: 25.02, rota_id: "r1" },
+    ], (i) => i.escolha_preco * 1.1);
+    expect(v.FORA_SP).toMatchObject({ entregas: 2, cotadas: 1, erros: 1, frete: 62.15, prazoMedio: 2, servicos: { SEDEX: 1 }, pedidos: { CARRINHO: 1, SEM_PEDIDO: 1 }, ufs: { RJ: 1, BA: 1 } });
+    expect(v.INTERIOR_SP).toMatchObject({ entregas: 1, frete: 23.12, cobrar: 25.43 });
+    expect(v.GRANDE_SP).toMatchObject({ entregas: 1, rotaPropria: 1, roteirizadas: 1, referencia: 25.02, transportadora: 0 });
+  });
+});
