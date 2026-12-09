@@ -15,9 +15,10 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { brl, CardKpi, Campo, Hero, inputCls, nf, sb } from "@/components/logistica/ui";
 import { cotarItemLote, diagnosticoCotacaoMe, statusCotacaoLote } from "@/lib/cotacao-lote.functions";
-import { ROT_FONTE, ROT_MODO, prazoRot, cargaEntrega, chaveOpcao, escolherCotacao, modoDoLote, opcoesDoModo, type ModoCotacao, catalogoDoLote, lerTermico, cotaLalamove, grandeSP, lerParametros, novoItem, precoCobrar, prepararLote, resumoLote, type Cotacao, type LinhaLote } from "@/lib/cotacao-lote";
+import { ROT_FONTE, ROT_GRUPO, ROT_MODO, prazoRot, visaoExecutiva, cargaEntrega, chaveOpcao, escolherCotacao, modoDoLote, opcoesDoModo, type ModoCotacao, catalogoDoLote, lerTermico, cotaLalamove, grandeSP, lerParametros, novoItem, precoCobrar, prepararLote, resumoLote, type Cotacao, type LinhaLote } from "@/lib/cotacao-lote";
 import { CatalogoItens, EditorTermico, daEdicao, paraEdicao, termicoParaEdicao, type ItemEdit, type TermicoEdit } from "@/components/logistica/lotes/CatalogoItens";
 import { RotaPropria } from "@/components/logistica/lotes/RotaPropria";
+import { VisaoExecutiva } from "@/components/logistica/lotes/VisaoExecutiva";
 import { DestinatarioDialog, RemetentePainel, StatusPedidoMe, useRemetente } from "@/components/logistica/lotes/PedidoMe";
 import { atualizarPedidosMe, comprarEtiquetasMe, gerarPedidoMe, imprimirEtiquetasMe, removerDoCarrinhoMe } from "@/lib/pedido-me.functions";
 import { pendenciasPedido, servicoIdDe } from "@/lib/pedido-me";
@@ -256,7 +257,10 @@ function CotacaoLote() {
     });
     const ws = XLSX.utils.json_to_sheet(linhas); ws["!cols"] = [6, 26, 12, 18, 5, 10, 7, 8, 12, 14, 36, 18, 18, 5, 10, 26, 12, 10, 18, 10, 34, 12, 14, 14, 16, 10, 40].map((wch) => ({ wch }));
     const resumo = XLSX.utils.aoa_to_sheet([["Lote", lote?.nome ?? ""], ["Cotação", ROT_MODO[modo]], ["Entregas", res.entregas], ["Cotadas", res.cotadas], ["Com erro", res.erros], ["Frete real escolhido (R$)", res.total], ["A cobrar dos clientes (R$)", totalCobrar], ...cat.map((c) => [`Item ${c.nome}`, `${c.valor} R$/item · ${c.peso_kg} kg/vol · ${c.volumes} vol · ${c.altura}×${c.largura}×${c.comprimento} cm${c.isopor ? " · isopor" : ""}${c.gelox ? ` · ${c.gelox} Gelo-X/vol` : ""}`]), ["Custo isopor/Gelo-X", term.repassar ? "somado ao frete cobrado" : "não repassado"], ["Rota própria (entregas / roteirizadas)", `${res.rotaPropria.n} / ${res.rotaPropria.roteirizadas}`], ["Margem (%)", parLote.margem_pct], ["SP (entregas / R$)", `${res.sp.n} / ${res.sp.total}`], ["Fora de SP (entregas / R$)", `${res.fora.n} / ${res.fora.total}`],
-      ...Object.entries(res.porFonte).map(([f, v]) => [`${ROT_FONTE[f] ?? f} (entregas / R$)`, `${v.n} / ${v.total}`])]);
+      ...Object.entries(res.porFonte).map(([f, v]) => [`${ROT_FONTE[f] ?? f} (entregas / R$)`, `${v.n} / ${v.total}`]),
+      [], ["Visão executiva"], ["Grupo", "Entregas", "Transportadora", "Rota própria", "Cotadas", "Pendentes", "Com erro", "Frete real R$", "A cobrar R$", "Prazo médio (d)", "Serviços", "Pedidos Melhor Envio"],
+      ...Object.values(visaoExecutiva(itens, cobrar)).map((g) => [ROT_GRUPO[g.grupo], g.entregas, g.transportadora, g.rotaPropria, g.cotadas, g.pendentes, g.erros, g.frete, g.cobrar, g.prazoMedio ?? "",
+        Object.entries(g.servicos).map(([k, n]) => `${k} ${n}`).join(", "), Object.entries(g.pedidos).map(([k, n]) => `${k} ${n}`).join(", ")])]);
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Cotações"); XLSX.utils.book_append_sheet(wb, resumo, "Resumo");
     const rotas = rotasXls.data ?? [];
     if (rotas.length) {
@@ -321,6 +325,7 @@ function CotacaoLote() {
             <CardKpi t="Fora de SP" v={brl(res.fora.total)} sub={`${res.fora.n} entrega(s)`} />
             {Object.entries(res.porFonte).map(([f, v]) => <CardKpi key={f} t={ROT_FONTE[f] ?? f} v={brl(v.total)} sub={`${v.n} entrega(s)`} borda="border-l-sky-500" />)}
           </div>
+          {lote && <div className="mt-3"><VisaoExecutiva itens={itens} cobrar={cobrar} rotas={rotasXls.data ?? []} /></div>}
           {lote && <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/50 p-2 text-sm">
             <b>Cotação</b>
             {(["SEDEX", "CORREIOS", "GERAL"] as ModoCotacao[]).map((m) => <Button key={m} size="sm" variant={modo === m ? "default" : "outline"} disabled={trocandoModo || !!prog} onClick={() => void trocarModo(m)}>{trocandoModo && modo !== m ? <Loader2 className="size-4 animate-spin" /> : null}{ROT_MODO[m]}</Button>)}
