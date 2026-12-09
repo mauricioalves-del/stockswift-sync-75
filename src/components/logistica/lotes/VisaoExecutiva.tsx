@@ -1,0 +1,76 @@
+// Visão executiva do lote: três grupos (fora do estado de SP, interior de SP, Grande SP com o Nelson) e, em cada um,
+// a situação por status — cotação, serviço escolhido e pedido no Melhor Envio — além de frete, prazo e rotas.
+import { useQuery } from "@tanstack/react-query";
+import { Car, MapPinned, Truck } from "lucide-react";
+import { brl, nf, sb } from "@/components/logistica/ui";
+import { ROT_GRUPO, visaoExecutiva, type GrupoExec, type ResumoGrupo } from "@/lib/cotacao-lote";
+import { ROT_STATUS_ME } from "@/lib/pedido-me";
+
+const COR: Record<GrupoExec, string> = { FORA_SP: "border-t-violet-500", INTERIOR_SP: "border-t-sky-500", GRANDE_SP: "border-t-emerald-500" };
+const ICONE: Record<GrupoExec, any> = { FORA_SP: Truck, INTERIOR_SP: MapPinned, GRANDE_SP: Car };
+const ROT_PED: Record<string, string> = { SEM_PEDIDO: "Sem pedido", ...ROT_STATUS_ME };
+
+function Barra({ partes }: { partes: { n: number; cor: string; rot: string }[] }) {
+  const tot = partes.reduce((s, p) => s + p.n, 0);
+  if (!tot) return null;
+  return <div className="mt-1 flex h-2 w-full overflow-hidden rounded bg-muted" role="img" aria-label={partes.map((p) => `${p.rot}: ${p.n}`).join(", ")}>
+    {partes.filter((p) => p.n).map((p) => <div key={p.rot} className={p.cor} style={{ width: `${(p.n / tot) * 100}%` }} title={`${p.rot}: ${p.n}`} />)}
+  </div>;
+}
+const Linha = ({ r, v, forte }: { r: string; v: string; forte?: boolean }) => <div className="flex justify-between gap-2 text-xs"><span className="text-muted-foreground">{r}</span><span className={`tabular-nums ${forte ? "font-semibold" : ""}`}>{v}</span></div>;
+
+export function VisaoExecutiva({ itens, cobrar, rotas }: { itens: any[]; cobrar: (i: any) => number | null; rotas: any[] }) {
+  const tarifa = useQuery({ queryKey: ["log-tarifa-nelson-km"], staleTime: 300_000, queryFn: async () => {
+    const { data } = await sb.from("log_tabelas_frete").select("valor_km, observacao, ativo").ilike("observacao", "R$ 1/km%").limit(1);
+    return Number((data as any)?.[0]?.valor_km) || 1;
+  } });
+  const v = visaoExecutiva(itens, cobrar);
+  const km = rotas.reduce((s, r) => s + Number(r.km_total ?? 0), 0);
+  const custoNelson = km * (tarifa.data ?? 1);
+  const totalFrete = v.FORA_SP.frete + v.INTERIOR_SP.frete;
+
+  function Card({ x }: { x: ResumoGrupo }) {
+    const Ic = ICONE[x.grupo];
+    const ufs = Object.entries(x.ufs).sort((a, b) => b[1] - a[1]);
+    return <div className={`rounded-xl border border-t-4 ${COR[x.grupo]} bg-card p-3`}>
+      <div className="flex items-center gap-2 text-sm font-semibold"><Ic className="size-4" />{ROT_GRUPO[x.grupo]}</div>
+      <div className="mt-1 flex items-baseline gap-2"><span className="text-3xl font-bold tabular-nums">{nf(x.entregas)}</span><span className="text-xs text-muted-foreground">entrega(s){itens.length ? ` · ${nf((x.entregas / itens.length) * 100, 0)}% do lote` : ""}</span></div>
+      {x.grupo !== "GRANDE_SP" && ufs.length > 0 && <div className="text-[11px] text-muted-foreground">{ufs.slice(0, 8).map(([u, n]) => `${u} ${n}`).join(" · ")}{ufs.length > 8 ? " …" : ""}</div>}
+
+      {x.grupo === "GRANDE_SP" ? <div className="mt-2 space-y-1">
+        <Linha r="Rota própria (Nelson)" v={nf(x.rotaPropria)} forte />
+        <Barra partes={[{ n: x.roteirizadas, cor: "bg-emerald-500", rot: "Roteirizadas" }, { n: x.rotaPropria - x.roteirizadas, cor: "bg-amber-400", rot: "Sem rota" }, { n: x.transportadora, cor: "bg-slate-400", rot: "Por transportadora" }]} />
+        <Linha r="Roteirizadas" v={`${nf(x.roteirizadas)} em ${nf(rotas.length)} rota(s)`} />
+        {x.rotaPropria - x.roteirizadas > 0 && <Linha r="Ainda sem rota" v={nf(x.rotaPropria - x.roteirizadas)} />}
+        <Linha r="Km previstos (ida e volta)" v={nf(km, 1)} />
+        <Linha r={`Custo estimado Nelson (${brl(tarifa.data ?? 1)}/km)`} v={brl(custoNelson)} forte />
+        {x.referencia > 0 && <Linha r="Se fosse por Correios (referência)" v={brl(x.referencia)} />}
+        {x.referencia > 0 && <Linha r="Economia estimada com o Nelson" v={brl(x.referencia - custoNelson)} forte />}
+        {x.transportadora > 0 && <Linha r="Mandadas por transportadora" v={`${nf(x.transportadora)} · ${brl(x.frete)}`} />}
+      </div> : <div className="mt-2 space-y-1">
+        <Linha r="Cotação" v={`${nf(x.cotadas)} cotadas${x.pendentes ? ` · ${nf(x.pendentes)} pendentes` : ""}${x.erros ? ` · ${nf(x.erros)} com erro` : ""}`} />
+        <Barra partes={[{ n: x.cotadas, cor: "bg-emerald-500", rot: "Cotadas" }, { n: x.pendentes, cor: "bg-amber-400", rot: "Pendentes" }, { n: x.erros, cor: "bg-red-500", rot: "Com erro" }]} />
+        <Linha r="Frete real" v={brl(x.frete)} forte />
+        <Linha r="A cobrar dos clientes" v={brl(x.cobrar)} />
+        <Linha r="Frete médio" v={x.cotadas ? brl(x.frete / x.cotadas) : "—"} />
+        <Linha r="Prazo médio (dias úteis)" v={x.prazoMedio != null ? nf(x.prazoMedio, 1) : "—"} />
+        <Linha r="Serviço" v={Object.entries(x.servicos).sort((a, b) => b[1] - a[1]).map(([s, n]) => `${s} ${n}`).join(" · ") || "—"} />
+        {x.rotaPropria > 0 && <Linha r="Marcadas como rota própria" v={nf(x.rotaPropria)} />}
+      </div>}
+
+      {x.transportadora > 0 && <div className="mt-2 border-t pt-2">
+        <div className="text-[11px] font-semibold uppercase text-muted-foreground">Pedido no Melhor Envio</div>
+        <Barra partes={[["SEM_PEDIDO", "bg-slate-300"], ["CARRINHO", "bg-sky-400"], ["PAGA", "bg-violet-400"], ["GERADA", "bg-emerald-400"], ["POSTADA", "bg-emerald-600"], ["ENTREGUE", "bg-emerald-800"], ["NAO_ENTREGUE", "bg-red-500"], ["CANCELADA", "bg-slate-500"]].map(([k, c]) => ({ n: x.pedidos[k] ?? 0, cor: c, rot: ROT_PED[k] }))} />
+        <div className="mt-1 flex flex-wrap gap-x-2 text-[11px]">{Object.entries(x.pedidos).sort((a, b) => b[1] - a[1]).map(([k, n]) => <span key={k}><span className="text-muted-foreground">{ROT_PED[k] ?? k}</span> <b className="tabular-nums">{n}</b></span>)}</div>
+      </div>}
+    </div>;
+  }
+
+  return <div className="space-y-2">
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <div className="text-sm font-semibold">Visão executiva</div>
+      <div className="text-xs text-muted-foreground">Transportadoras {brl(totalFrete)} · Nelson estimado {brl(custoNelson)} · <b className="text-foreground">total logística {brl(totalFrete + custoNelson + v.GRANDE_SP.frete)}</b></div>
+    </div>
+    <div className="grid gap-3 md:grid-cols-3"><Card x={v.FORA_SP} /><Card x={v.INTERIOR_SP} /><Card x={v.GRANDE_SP} /></div>
+  </div>;
+}
