@@ -917,6 +917,485 @@ export type Database = {
         }
         Relationships: []
       }
+      ativ_catalogo_ajustes: {
+        Row: {
+          acao: string
+          chave: string
+          descricao: string | null
+          em: string
+          id_produto: string
+          por_nome: string | null
+          unidade: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          acao: string
+          chave: string
+          descricao?: string | null
+          em?: string
+          id_produto: string
+          por_nome?: string | null
+          unidade?: string | null
+        }
+        Update: {
+          acao?: string
+          chave?: string
+          descricao?: string | null
+          em?: string
+          id_produto?: string
+          por_nome?: string | null
+          unidade?: string | null
+        }
+        Relationships: []
+      }
+      ativ_conferencia_itens: {
+        Row: {
+          conferencia_id: string
+          descricao: string | null
+          id: string
+          id_produto: string
+          observacao: string | null
+          qtd_contada: number
+          qtd_referencia: number
+        }
+        ComputedFields: never
+        Insert: {
+          conferencia_id: string
+          descricao?: string | null
+          id?: string
+          id_produto: string
+          observacao?: string | null
+          qtd_contada: number
+          qtd_referencia?: number
+        }
+        Update: {
+          conferencia_id?: string
+          descricao?: string | null
+          id?: string
+          id_produto?: string
+          observacao?: string | null
+          qtd_contada?: number
+          qtd_referencia?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ativ_conferencia_itens_conferencia_id_fkey"
+            columns: ["conferencia_id"]
+            isOneToOne: false
+            referencedRelation: "ativ_conferencias"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ativ_conferencias: {
+        Row: {
+          conferente_id: string | null
+          conferente_nome: string | null
+          conferido_em: string
+          divergentes: number
+          evento_id: string
+          id: string
+          itens_conferidos: number
+          observacao: string | null
+          pedido_id: string | null
+          tipo: string
+        }
+        ComputedFields: never
+        Insert: {
+          conferente_id?: string | null
+          conferente_nome?: string | null
+          conferido_em?: string
+          divergentes?: number
+          evento_id: string
+          id?: string
+          itens_conferidos?: number
+          observacao?: string | null
+          pedido_id?: string | null
+          tipo: string
+        }
+        Update: {
+          conferente_id?: string | null
+          conferente_nome?: string | null
+          conferido_em?: string
+          divergentes?: number
+          evento_id?: string
+          id?: string
+          itens_conferidos?: number
+          observacao?: string | null
+          pedido_id?: string | null
+          tipo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ativ_conferencias_evento_id_fkey"
+            columns: ["evento_id"]
+            isOneToOne: false
+            referencedRelation: "ativ_eventos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ativ_conferencias_pedido_id_fkey"
+            columns: ["pedido_id"]
+            isOneToOne: false
+            referencedRelation: "ativ_pedidos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ativ_eventos: {
+        Row: {
+          almoxarifado: string
+          atualizado_em: string
+          cancelado_motivo: string | null
+          cliente: string | null
+          contato_email: string | null
+          contato_nome: string | null
+          contato_telefone: string | null
+          criado_em: string
+          criado_por: string | null
+          criado_por_nome: string | null
+          data_entrega: string | null
+          data_fim: string
+          data_inicio: string
+          data_retirada: string | null
+          duracao_min: number | null
+          entrega_bairro: string | null
+          entrega_cep: string | null
+          entrega_cidade: string | null
+          entrega_complemento: string | null
+          entrega_endereco: string | null
+          entrega_lat: number | null
+          entrega_lng: number | null
+          entrega_numero: string | null
+          entrega_uf: string | null
+          id: string
+          instrucoes_acesso: string | null
+          janela_entrega: string | null
+          janela_retirada: string | null
+          km_ida: number | null
+          km_previsto: number | null
+          km_volta: number | null
+          local: string | null
+          nome: string
+          numero: number
+          observacao: string | null
+          perfil: string
+          responsavel: string | null
+          rota_calculada_em: string | null
+          rota_erro: string | null
+          status: string
+          valor_estimado: number | null
+          valor_km: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          almoxarifado: string
+          atualizado_em?: string
+          cancelado_motivo?: string | null
+          cliente?: string | null
+          contato_email?: string | null
+          contato_nome?: string | null
+          contato_telefone?: string | null
+          criado_em?: string
+          criado_por?: string | null
+          criado_por_nome?: string | null
+          data_entrega?: string | null
+          data_fim: string
+          data_inicio: string
+          data_retirada?: string | null
+          duracao_min?: number | null
+          entrega_bairro?: string | null
+          entrega_cep?: string | null
+          entrega_cidade?: string | null
+          entrega_complemento?: string | null
+          entrega_endereco?: string | null
+          entrega_lat?: number | null
+          entrega_lng?: number | null
+          entrega_numero?: string | null
+          entrega_uf?: string | null
+          id?: string
+          instrucoes_acesso?: string | null
+          janela_entrega?: string | null
+          janela_retirada?: string | null
+          km_ida?: number | null
+          km_previsto?: number | null
+          km_volta?: number | null
+          local?: string | null
+          nome: string
+          numero?: never
+          observacao?: string | null
+          perfil: string
+          responsavel?: string | null
+          rota_calculada_em?: string | null
+          rota_erro?: string | null
+          status?: string
+          valor_estimado?: number | null
+          valor_km?: number | null
+        }
+        Update: {
+          almoxarifado?: string
+          atualizado_em?: string
+          cancelado_motivo?: string | null
+          cliente?: string | null
+          contato_email?: string | null
+          contato_nome?: string | null
+          contato_telefone?: string | null
+          criado_em?: string
+          criado_por?: string | null
+          criado_por_nome?: string | null
+          data_entrega?: string | null
+          data_fim?: string
+          data_inicio?: string
+          data_retirada?: string | null
+          duracao_min?: number | null
+          entrega_bairro?: string | null
+          entrega_cep?: string | null
+          entrega_cidade?: string | null
+          entrega_complemento?: string | null
+          entrega_endereco?: string | null
+          entrega_lat?: number | null
+          entrega_lng?: number | null
+          entrega_numero?: string | null
+          entrega_uf?: string | null
+          id?: string
+          instrucoes_acesso?: string | null
+          janela_entrega?: string | null
+          janela_retirada?: string | null
+          km_ida?: number | null
+          km_previsto?: number | null
+          km_volta?: number | null
+          local?: string | null
+          nome?: string
+          numero?: never
+          observacao?: string | null
+          perfil?: string
+          responsavel?: string | null
+          rota_calculada_em?: string | null
+          rota_erro?: string | null
+          status?: string
+          valor_estimado?: number | null
+          valor_km?: number | null
+        }
+        Relationships: []
+      }
+      ativ_pedido_itens: {
+        Row: {
+          descricao: string | null
+          id: string
+          id_produto: string
+          observacao: string | null
+          origem: string
+          pedido_id: string
+          qtd_padrao: number
+          qtd_pedida: number
+          saldo_almox: number
+          unidade: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          descricao?: string | null
+          id?: string
+          id_produto: string
+          observacao?: string | null
+          origem?: string
+          pedido_id: string
+          qtd_padrao?: number
+          qtd_pedida: number
+          saldo_almox?: number
+          unidade?: string | null
+        }
+        Update: {
+          descricao?: string | null
+          id?: string
+          id_produto?: string
+          observacao?: string | null
+          origem?: string
+          pedido_id?: string
+          qtd_padrao?: number
+          qtd_pedida?: number
+          saldo_almox?: number
+          unidade?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ativ_pedido_itens_pedido_id_fkey"
+            columns: ["pedido_id"]
+            isOneToOne: false
+            referencedRelation: "ativ_pedidos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ativ_pedidos: {
+        Row: {
+          aprovado_em: string | null
+          aprovado_por: string | null
+          aprovado_por_nome: string | null
+          atualizado_em: string
+          cancelado_motivo: string | null
+          criado_em: string
+          criado_por: string | null
+          criado_por_nome: string | null
+          enviado_aprovacao_em: string | null
+          enviado_em: string | null
+          enviado_por_nome: string | null
+          evento_id: string
+          id: string
+          numero: number
+          obs_comercial: string | null
+          observacao: string | null
+          prazo_entrega: string
+          recebido_em: string | null
+          requisicao_id: string | null
+          requisicao_numero: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          aprovado_em?: string | null
+          aprovado_por?: string | null
+          aprovado_por_nome?: string | null
+          atualizado_em?: string
+          cancelado_motivo?: string | null
+          criado_em?: string
+          criado_por?: string | null
+          criado_por_nome?: string | null
+          enviado_aprovacao_em?: string | null
+          enviado_em?: string | null
+          enviado_por_nome?: string | null
+          evento_id: string
+          id?: string
+          numero?: never
+          obs_comercial?: string | null
+          observacao?: string | null
+          prazo_entrega: string
+          recebido_em?: string | null
+          requisicao_id?: string | null
+          requisicao_numero?: string | null
+          status?: string
+        }
+        Update: {
+          aprovado_em?: string | null
+          aprovado_por?: string | null
+          aprovado_por_nome?: string | null
+          atualizado_em?: string
+          cancelado_motivo?: string | null
+          criado_em?: string
+          criado_por?: string | null
+          criado_por_nome?: string | null
+          enviado_aprovacao_em?: string | null
+          enviado_em?: string | null
+          enviado_por_nome?: string | null
+          evento_id?: string
+          id?: string
+          numero?: never
+          obs_comercial?: string | null
+          observacao?: string | null
+          prazo_entrega?: string
+          recebido_em?: string | null
+          requisicao_id?: string | null
+          requisicao_numero?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ativ_pedidos_evento_id_fkey"
+            columns: ["evento_id"]
+            isOneToOne: false
+            referencedRelation: "ativ_eventos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ativ_pedidos_requisicao_id_fkey"
+            columns: ["requisicao_id"]
+            isOneToOne: false
+            referencedRelation: "requisicoes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ativ_perfis_importacoes: {
+        Row: {
+          arquivo: string | null
+          id: string
+          importado_em: string
+          importado_por: string | null
+          importado_por_nome: string | null
+          linhas: number
+          perfis: string[]
+        }
+        ComputedFields: never
+        Insert: {
+          arquivo?: string | null
+          id?: string
+          importado_em?: string
+          importado_por?: string | null
+          importado_por_nome?: string | null
+          linhas?: number
+          perfis?: string[]
+        }
+        Update: {
+          arquivo?: string | null
+          id?: string
+          importado_em?: string
+          importado_por?: string | null
+          importado_por_nome?: string | null
+          linhas?: number
+          perfis?: string[]
+        }
+        Relationships: []
+      }
+      ativ_perfis_itens: {
+        Row: {
+          ativo: boolean
+          atualizado_em: string | null
+          atualizado_por_nome: string | null
+          criado_em: string
+          descricao: string | null
+          id: string
+          id_produto: string
+          importacao_id: string | null
+          perfil: string
+          quantidade: number
+          unidade: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          ativo?: boolean
+          atualizado_em?: string | null
+          atualizado_por_nome?: string | null
+          criado_em?: string
+          descricao?: string | null
+          id?: string
+          id_produto: string
+          importacao_id?: string | null
+          perfil: string
+          quantidade: number
+          unidade?: string | null
+        }
+        Update: {
+          ativo?: boolean
+          atualizado_em?: string | null
+          atualizado_por_nome?: string | null
+          criado_em?: string
+          descricao?: string | null
+          id?: string
+          id_produto?: string
+          importacao_id?: string | null
+          perfil?: string
+          quantidade?: number
+          unidade?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ativ_perfis_itens_importacao_id_fkey"
+            columns: ["importacao_id"]
+            isOneToOne: false
+            referencedRelation: "ativ_perfis_importacoes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       atlas_acoes_pos_inventario: {
         Row: {
           acao_descricao: string | null
@@ -1700,6 +2179,57 @@ export type Database = {
           },
           {
             foreignKeyName: "atlas_divergencia_baixas_divergencia_id_fkey"
+            columns: ["divergencia_id"]
+            isOneToOne: false
+            referencedRelation: "atlas_divergencias"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      atlas_divergencia_vinculos: {
+        Row: {
+          descricao: string | null
+          divergencia_id: number
+          hipotese: string
+          id: number
+          local: string | null
+          quantidade: number | null
+          ref_id: string
+          tipo: string
+          vinculado_em: string
+          vinculado_por: string | null
+          vinculado_por_nome: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          descricao?: string | null
+          divergencia_id: number
+          hipotese?: string
+          id?: number
+          local?: string | null
+          quantidade?: number | null
+          ref_id: string
+          tipo: string
+          vinculado_em?: string
+          vinculado_por?: string | null
+          vinculado_por_nome?: string | null
+        }
+        Update: {
+          descricao?: string | null
+          divergencia_id?: number
+          hipotese?: string
+          id?: number
+          local?: string | null
+          quantidade?: number | null
+          ref_id?: string
+          tipo?: string
+          vinculado_em?: string
+          vinculado_por?: string | null
+          vinculado_por_nome?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "atlas_divergencia_vinculos_divergencia_id_fkey"
             columns: ["divergencia_id"]
             isOneToOne: false
             referencedRelation: "atlas_divergencias"
@@ -6339,6 +6869,8 @@ export type Database = {
       }
       log_itinerarios: {
         Row: {
+          ativ_etapa: string | null
+          ativ_evento_id: string | null
           cancelado_em: string | null
           cancelado_por: string | null
           created_at: string
@@ -6363,6 +6895,8 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          ativ_etapa?: string | null
+          ativ_evento_id?: string | null
           cancelado_em?: string | null
           cancelado_por?: string | null
           created_at?: string
@@ -6386,6 +6920,8 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          ativ_etapa?: string | null
+          ativ_evento_id?: string | null
           cancelado_em?: string | null
           cancelado_por?: string | null
           created_at?: string
@@ -6409,6 +6945,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "log_itinerarios_ativ_evento_id_fkey"
+            columns: ["ativ_evento_id"]
+            isOneToOne: false
+            referencedRelation: "ativ_eventos"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "log_itinerarios_ordem_id_fkey"
             columns: ["ordem_id"]
@@ -6435,6 +6978,7 @@ export type Database = {
           data: string
           descricao: string | null
           id: string
+          itinerario_id: string | null
           motivo: string | null
           nota_numero: string | null
           nota_path: string | null
@@ -6455,6 +6999,7 @@ export type Database = {
           data?: string
           descricao?: string | null
           id?: string
+          itinerario_id?: string | null
           motivo?: string | null
           nota_numero?: string | null
           nota_path?: string | null
@@ -6474,6 +7019,7 @@ export type Database = {
           data?: string
           descricao?: string | null
           id?: string
+          itinerario_id?: string | null
           motivo?: string | null
           nota_numero?: string | null
           nota_path?: string | null
@@ -6485,6 +7031,13 @@ export type Database = {
           valor?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "log_lancamentos_itinerario_id_fkey"
+            columns: ["itinerario_id"]
+            isOneToOne: false
+            referencedRelation: "log_itinerarios"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "log_lancamentos_ordem_id_fkey"
             columns: ["ordem_id"]
@@ -6500,6 +7053,221 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      log_lote_itens: {
+        Row: {
+          bairro: string | null
+          cep: string
+          cidade: string | null
+          cliente: string | null
+          complemento: string | null
+          cotacoes: NonNullable<Json>
+          cotado_em: string | null
+          endereco: string
+          erro: string | null
+          escolha_fonte: string | null
+          escolha_manual: boolean
+          escolha_prazo: number | null
+          escolha_preco: number | null
+          escolha_servico: string | null
+          geo_erro: string | null
+          id: string
+          item_id: string | null
+          lat: number | null
+          linha: number
+          lng: number | null
+          lote_id: string
+          modo: string
+          numero: string | null
+          pedido: string | null
+          peso_kg: number | null
+          qtd: number
+          rota_eta: string | null
+          rota_id: string | null
+          rota_seq: number | null
+          status: string
+          uf: string | null
+          valor: number | null
+          volumes: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          bairro?: string | null
+          cep: string
+          cidade?: string | null
+          cliente?: string | null
+          complemento?: string | null
+          cotacoes?: NonNullable<Json>
+          cotado_em?: string | null
+          endereco: string
+          erro?: string | null
+          escolha_fonte?: string | null
+          escolha_manual?: boolean
+          escolha_prazo?: number | null
+          escolha_preco?: number | null
+          escolha_servico?: string | null
+          geo_erro?: string | null
+          id?: string
+          item_id?: string | null
+          lat?: number | null
+          linha: number
+          lng?: number | null
+          lote_id: string
+          modo?: string
+          numero?: string | null
+          pedido?: string | null
+          peso_kg?: number | null
+          qtd?: number
+          rota_eta?: string | null
+          rota_id?: string | null
+          rota_seq?: number | null
+          status?: string
+          uf?: string | null
+          valor?: number | null
+          volumes?: number | null
+        }
+        Update: {
+          bairro?: string | null
+          cep?: string
+          cidade?: string | null
+          cliente?: string | null
+          complemento?: string | null
+          cotacoes?: NonNullable<Json>
+          cotado_em?: string | null
+          endereco?: string
+          erro?: string | null
+          escolha_fonte?: string | null
+          escolha_manual?: boolean
+          escolha_prazo?: number | null
+          escolha_preco?: number | null
+          escolha_servico?: string | null
+          geo_erro?: string | null
+          id?: string
+          item_id?: string | null
+          lat?: number | null
+          linha?: number
+          lng?: number | null
+          lote_id?: string
+          modo?: string
+          numero?: string | null
+          pedido?: string | null
+          peso_kg?: number | null
+          qtd?: number
+          rota_eta?: string | null
+          rota_id?: string | null
+          rota_seq?: number | null
+          status?: string
+          uf?: string | null
+          valor?: number | null
+          volumes?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "log_lote_itens_lote_id_fkey"
+            columns: ["lote_id"]
+            isOneToOne: false
+            referencedRelation: "log_lotes_cotacao"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "log_lote_itens_rota_id_fkey"
+            columns: ["rota_id"]
+            isOneToOne: false
+            referencedRelation: "log_lote_rotas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      log_lote_rotas: {
+        Row: {
+          acima_jornada: boolean
+          criado_em: string
+          dia: string | null
+          duracao_min: number | null
+          geometria: Json | null
+          id: string
+          km_total: number | null
+          lote_id: string
+          ordem: number
+          paradas: number
+          retorno: string | null
+          saida: string | null
+          veiculo: number
+        }
+        ComputedFields: never
+        Insert: {
+          acima_jornada?: boolean
+          criado_em?: string
+          dia?: string | null
+          duracao_min?: number | null
+          geometria?: Json | null
+          id?: string
+          km_total?: number | null
+          lote_id: string
+          ordem: number
+          paradas?: number
+          retorno?: string | null
+          saida?: string | null
+          veiculo?: number
+        }
+        Update: {
+          acima_jornada?: boolean
+          criado_em?: string
+          dia?: string | null
+          duracao_min?: number | null
+          geometria?: Json | null
+          id?: string
+          km_total?: number | null
+          lote_id?: string
+          ordem?: number
+          paradas?: number
+          retorno?: string | null
+          saida?: string | null
+          veiculo?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "log_lote_rotas_lote_id_fkey"
+            columns: ["lote_id"]
+            isOneToOne: false
+            referencedRelation: "log_lotes_cotacao"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      log_lotes_cotacao: {
+        Row: {
+          arquivo: string | null
+          criado_em: string
+          criado_por: string | null
+          criado_por_nome: string | null
+          id: string
+          nome: string
+          numero: number
+          parametros: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          arquivo?: string | null
+          criado_em?: string
+          criado_por?: string | null
+          criado_por_nome?: string | null
+          id?: string
+          nome: string
+          numero?: never
+          parametros?: NonNullable<Json>
+        }
+        Update: {
+          arquivo?: string | null
+          criado_em?: string
+          criado_por?: string | null
+          criado_por_nome?: string | null
+          id?: string
+          nome?: string
+          numero?: never
+          parametros?: NonNullable<Json>
+        }
+        Relationships: []
       }
       log_ordens: {
         Row: {
@@ -9985,6 +10753,66 @@ export type Database = {
         Returns: Json
       }
       almoxarifados_permitidos: { Args: { _uid: string }; Returns: string[] }
+      ativ__nome: { Args: { _uid: string }; Returns: string }
+      ativ__saldo: { Args: { _alm: string; _sku: string }; Returns: number }
+      ativ__sync_itinerarios: { Args: { p_evento: string }; Returns: undefined }
+      ativ_aprovar: {
+        Args: { p_aprovado: boolean; p_obs?: string; p_pedido: string }
+        Returns: Json
+      }
+      ativ_cancelar_evento: {
+        Args: { p_evento: string; p_motivo: string }
+        Returns: undefined
+      }
+      ativ_cancelar_pedido: {
+        Args: { p_motivo: string; p_pedido: string }
+        Returns: undefined
+      }
+      ativ_catalogo_ajustar: {
+        Args: {
+          p_acao: string
+          p_descricao?: string
+          p_sku: string
+          p_unidade?: string
+        }
+        Returns: undefined
+      }
+      ativ_criar_pedido: { Args: { p_evento: string }; Returns: string }
+      ativ_definir_quantidade: {
+        Args: {
+          p_descricao?: string
+          p_perfil: string
+          p_qtd: number
+          p_sku: string
+          p_unidade?: string
+        }
+        Returns: undefined
+      }
+      ativ_eh_comercial: { Args: { _uid: string }; Returns: boolean }
+      ativ_eh_gestor: { Args: { _uid: string }; Returns: boolean }
+      ativ_enviar_aprovacao: { Args: { p_pedido: string }; Returns: undefined }
+      ativ_importar_perfis: {
+        Args: { p_arquivo: string; p_itens: Json }
+        Returns: Json
+      }
+      ativ_marcar_enviado: { Args: { p_pedido: string }; Returns: undefined }
+      ativ_meus_papeis: { Args: Record<PropertyKey, never>; Returns: Json }
+      ativ_pode_cadastrar: { Args: { _uid: string }; Returns: boolean }
+      ativ_pode_operar: { Args: { _uid: string }; Returns: boolean }
+      ativ_registrar_conferencia: {
+        Args: {
+          p_evento: string
+          p_itens: Json
+          p_obs?: string
+          p_tipo: string
+        }
+        Returns: Json
+      }
+      ativ_salvar_evento: { Args: { p: Json }; Returns: string }
+      ativ_salvar_itens: {
+        Args: { p_itens: Json; p_obs?: string; p_pedido: string }
+        Returns: undefined
+      }
       atlas_ajustar_sequencias: {
         Args: Record<PropertyKey, never>
         Returns: number
