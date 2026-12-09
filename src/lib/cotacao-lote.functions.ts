@@ -122,3 +122,34 @@ export const cotarItemLote = createServerFn({ method: "POST" })
     if (u.error) throw new Error(u.error.message);
     return { status: upd.status as string, melhor: m, opcoes: cotacoes.length, erro: upd.erro as string | null };
   });
+
+/** Diagnóstico (gestão): mesma remessa cotada de formas diferentes, para conferir com o painel do Melhor Envio. */
+export const diagnosticoCotacaoMe = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { cep: string; peso: number; altura: number; largura: number; comprimento: number; valor: number }) => d)
+  .handler(async ({ data, context }) => {
+    const { data: g } = await (context.supabase as any).rpc("is_gestor", { _user_id: context.userId });
+    if (g !== true) throw new Error("Somente a gestão.");
+    const { chamarMelhorEnvio } = await import("./melhor-envio.server");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const origem = String(((await (supabaseAdmin as any).from("app_config").select("valor").eq("chave", "log_origem").maybeSingle()).data?.valor as any)?.cep ?? "").replace(/\D/g, "");
+    const to = { postal_code: String(data.cep).replace(/\D/g, "") }; const from = { postal_code: origem };
+    const pk = { height: data.altura, width: data.largura, length: data.comprimento, weight: data.peso };
+    const variantes: [string, any][] = [
+      ["products + seguro", { from, to, products: [{ id: "x", ...pk, insurance_value: data.valor, quantity: 1 }], options: { receipt: false, own_hand: false } }],
+      ["package + seguro", { from, to, package: pk, options: { insurance_value: data.valor, receipt: false, own_hand: false } }],
+      ["package sem seguro", { from, to, package: pk, options: { receipt: false, own_hand: false } }],
+      ["products sem seguro", { from, to, products: [{ id: "x", ...pk, insurance_value: 0, quantity: 1 }], options: { receipt: false, own_hand: false } }],
+      ["package + seguro + AR", { from, to, package: pk, options: { insurance_value: data.valor, receipt: true, own_hand: false } }],
+    ];
+    const out: any[] = [];
+    for (const [nome, body] of variantes) {
+      try {
+        const r: any = await chamarMelhorEnvio("/api/v2/me/shipment/calculate", { method: "POST", body });
+        const l: any[] = Array.isArray(r) ? r : r?.data ?? [];
+        const s = l.filter((o) => /correios/i.test(o.company?.name ?? "") && !o.error).map((o) => `${o.name} R$${o.price} (custom ${o.custom_price}) ${o.delivery_time}d/${o.custom_delivery_time}d`);
+        out.push({ nome, origem, correios: s.join(" | ") });
+      } catch (e: any) { out.push({ nome, erro: String(e?.message ?? e) }); }
+    }
+    return out;
+  });
