@@ -32,3 +32,18 @@ describe("melhorOpcao e resumo", () => {
     expect(r.porFonte.MELHOR_ENVIO).toEqual({ n: 1, total: 41.5 });
   });
 });
+
+import { lerParametros, precoCobrar } from "../src/lib/cotacao-lote";
+describe("frete a cobrar", () => {
+  it("aplica margem e arredondamento sobre o frete real", () => {
+    expect(precoCobrar(12.07, { margem_pct: 0, arredondar: 0 })).toBe(12.07);
+    expect(precoCobrar(12.07, { margem_pct: 10, arredondar: 0 })).toBe(13.28);
+    expect(precoCobrar(12.07, { margem_pct: 10, arredondar: 1 })).toBe(14);
+    expect(precoCobrar(12, { margem_pct: 0, arredondar: 1 })).toBe(12);
+    expect(precoCobrar(null, { margem_pct: 10 })).toBeNull();
+  });
+  it("lê os parâmetros com vírgula e aceita margem zero", () => {
+    const p = lerParametros({ valor_declarado: "250,50", peso_kg: "0,8", margem_pct: "0", arredondar: "1", altura: "" });
+    expect(p).toMatchObject({ valor_declarado: 250.5, peso_kg: 0.8, margem_pct: 0, arredondar: 1, altura: 15 });
+  });
+});
