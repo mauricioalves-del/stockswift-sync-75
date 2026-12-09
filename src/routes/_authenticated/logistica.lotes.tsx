@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { brl, CardKpi, Campo, Hero, inputCls, nf, sb } from "@/components/logistica/ui";
 import { cotarItemLote, statusCotacaoLote } from "@/lib/cotacao-lote.functions";
-import { ROT_FONTE, cargaEntrega, catalogoDoLote, lerTermico, cotaLalamove, grandeSP, lerParametros, novoItem, precoCobrar, prepararLote, resumoLote, type Cotacao, type LinhaLote } from "@/lib/cotacao-lote";
+import { ROT_FONTE, ROT_MODO, cargaEntrega, chaveOpcao, escolherCotacao, modoDoLote, opcoesDoModo, type ModoCotacao, catalogoDoLote, lerTermico, cotaLalamove, grandeSP, lerParametros, novoItem, precoCobrar, prepararLote, resumoLote, type Cotacao, type LinhaLote } from "@/lib/cotacao-lote";
 import { CatalogoItens, EditorTermico, daEdicao, paraEdicao, termicoParaEdicao, type ItemEdit, type TermicoEdit } from "@/components/logistica/lotes/CatalogoItens";
 import { RotaPropria } from "@/components/logistica/lotes/RotaPropria";
 
@@ -35,6 +35,8 @@ function CotacaoLote() {
   const [catPrev, setCatPrev] = useState<ItemEdit[]>([]);
   const [margemPrev, setMargemPrev] = useState({ margem_pct: "0", arredondar: "0" });
   const [gspRota, setGspRota] = useState(true);
+  const [modoPrev, setModoPrev] = useState<ModoCotacao>("CORREIOS");
+  const [trocandoModo, setTrocandoModo] = useState(false);
   const [termPrev, setTermPrev] = useState<TermicoEdit>(termicoParaEdicao(lerTermico({})));
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [lote_item, setLoteItem] = useState(""); const [loteQtd, setLoteQtd] = useState("");
@@ -58,6 +60,7 @@ function CotacaoLote() {
   const itemDe = (i: any) => cat.find((c) => c.id === i.item_id) ?? cat[0];
   const usoItens = useMemo(() => { const u: Record<string, number> = {}; for (const i of itens) { const k = (cat.find((c) => c.id === i.item_id) ?? cat[0]).id; u[k] = (u[k] ?? 0) + 1; } return u; }, [itens, lote]);
   const term = lerTermico(lote?.parametros?.termico);
+  const modo = modoDoLote(lote?.parametros);
   const carga = (i: any) => cargaEntrega(i, cat, term);
   const cobrar = (i: any) => precoCobrar(i.escolha_preco, parLote, term.repassar ? carga(i).custoTermico : 0);
   const totalCobrar = Math.round(itens.filter((i) => i.modo !== "ROTA_PROPRIA").reduce((s, i) => s + (cobrar(i) ?? 0), 0) * 100) / 100;
@@ -77,7 +80,7 @@ function CotacaoLote() {
       const nomes = [...new Set(linhas.map((l) => l.item).filter(Boolean) as string[])].slice(0, 30);
       const base = catalogoDoLote(lote?.parametros)[0];
       const novos = nomes.length ? nomes.reduce<any[]>((a, n) => [...a, { ...novoItem(n, {}, a.map((x) => x.id)), valor: base.valor, peso_kg: base.peso_kg, volumes: base.volumes, altura: base.altura, largura: base.largura, comprimento: base.comprimento }], []) : [{ ...base, id: "padrao", nome: "Padrão" }];
-      setCatPrev(paraEdicao(novos)); setTermPrev(termicoParaEdicao(lerTermico(lote?.parametros?.termico))); setMargemPrev({ margem_pct: String(parLote.margem_pct), arredondar: String(parLote.arredondar) });
+      setCatPrev(paraEdicao(novos)); setTermPrev(termicoParaEdicao(lerTermico(lote?.parametros?.termico))); setModoPrev(modoDoLote(lote?.parametros)); setMargemPrev({ margem_pct: String(parLote.margem_pct), arredondar: String(parLote.arredondar) });
       setPrevia({ arquivo: f.name, linhas });
       setNome(`${f.name.replace(/\.(xlsx|xls|csv)$/i, "")}`);
     } catch (e: any) { toast.error(e?.message ?? "Não consegui ler a planilha"); }
@@ -105,7 +108,7 @@ function CotacaoLote() {
     if (!validas.length) { toast.error("Nenhum endereço válido na planilha."); return; }
     const itensCat = daEdicao(catPrev);
     const p0 = itensCat[0];
-    const parametros = { ...lerParametros({ ...margemPrev, valor_declarado: p0.valor, peso_kg: p0.peso_kg, volumes: p0.volumes, altura: p0.altura, largura: p0.largura, comprimento: p0.comprimento }), itens: itensCat, termico: lerTermico(termPrev) };
+    const parametros = { ...lerParametros({ ...margemPrev, valor_declarado: p0.valor, peso_kg: p0.peso_kg, volumes: p0.volumes, altura: p0.altura, largura: p0.largura, comprimento: p0.comprimento }), itens: itensCat, termico: lerTermico(termPrev), modo_cotacao: modoPrev };
     const idDoNome = (n: string | null) => { const k = String(n ?? "").trim().toLowerCase(); return (itensCat.find((c) => c.nome.trim().toLowerCase() === k) ?? p0).id; };
     const { data: u } = await sb.auth.getUser();
     const { data: l, error } = await sb.from("log_lotes_cotacao").insert({ nome: nome.trim() || previa.arquivo, arquivo: previa.arquivo, parametros, criado_por_nome: u.user?.email ?? null }).select("id").single();
@@ -121,7 +124,7 @@ function CotacaoLote() {
   }
 
   async function escolher(item: any, c: Cotacao) {
-    const r = await sb.from("log_lote_itens").update({ escolha_fonte: c.fonte, escolha_servico: `${c.transportadora} · ${c.servico}`, escolha_preco: c.preco, escolha_prazo: c.prazo, escolha_manual: true }).eq("id", item.id);
+    const r = await sb.from("log_lote_itens").update({ escolha_fonte: c.fonte, escolha_servico: chaveOpcao(c), escolha_preco: c.preco, escolha_prazo: c.prazo, escolha_manual: true }).eq("id", item.id);
     if (r.error) toast.error(r.error.message); else void qc.invalidateQueries({ queryKey: ["log-lote-itens", atual] });
   }
 
@@ -143,6 +146,25 @@ function CotacaoLote() {
     else toast.success("Margem atualizada.");
   }
 
+  /** Correios (padrão) × geral pelo melhor valor: grava no lote e refaz a escolha de cada entrega com as cotações já
+   *  guardadas (não precisa recotar). Escolha manual que continua válida é mantida. */
+  async function trocarModo(novo: ModoCotacao) {
+    if (!lote || novo === modo) return;
+    setTrocandoModo(true);
+    try {
+      const r = await sb.from("log_lotes_cotacao").update({ parametros: { ...(lote.parametros ?? {}), modo_cotacao: novo } }).eq("id", lote.id);
+      if (r.error) throw r.error;
+      const alvo = itens.filter((i) => Array.isArray(i.cotacoes) && i.cotacoes.length);
+      for (let k = 0; k < alvo.length; k += 10) {
+        await Promise.all(alvo.slice(k, k + 10).map((i) => { const e = escolherCotacao(i.cotacoes, novo, i);
+          return sb.from("log_lote_itens").update({ ...e.campos, status: e.status, erro: e.semOpcao }).eq("id", i.id); }));
+      }
+      await qc.invalidateQueries({ queryKey: ["log-lotes"] }); await recarregar();
+      toast.success(`Cotação ${ROT_MODO[novo]}: ${alvo.length} entrega(s) recalculadas com as cotações já feitas.${novo === "GERAL" ? " Para incluir a Lalamove (SP), use Recotar transportadoras." : ""}`);
+    } catch (e: any) { toast.error(e?.message ?? "Não consegui trocar o modo de cotação."); }
+    finally { setTrocandoModo(false); }
+  }
+
   /** Item, quantidade ou modo (transportadora × rota própria) de uma ou mais entregas. */
   async function alterar(ids: string[], campos: Record<string, unknown>) {
     if (!ids.length) return;
@@ -162,14 +184,15 @@ function CotacaoLote() {
   function exportar() {
     const linhas = itens.map((i) => {
       const cs = (i.cotacoes ?? []) as Cotacao[];
-      const me = cs.filter((c) => c.fonte === "MELHOR_ENVIO" && c.preco).sort((a, b) => a.preco! - b.preco!)[0];
-      const ll = cs.filter((c) => c.fonte === "LALAMOVE" && c.preco).sort((a, b) => a.preco! - b.preco!)[0];
+      const ok = opcoesDoModo(cs, modo);
+      const me = ok.find((c) => c.fonte === "MELHOR_ENVIO");
+      const ll = ok.find((c) => c.fonte === "LALAMOVE");
       return { Linha: i.linha, Cliente: i.cliente ?? "", Pedido: i.pedido ?? "", Item: itemDe(i).nome, Qtd: i.qtd ?? 1, "Peso cotado (kg)": carga(i).peso, Isopor: itemDe(i).isopor ? "sim" : "", "Gelo-X/vol.": itemDe(i).gelox || "", "Custo isopor/Gelo-X R$": carga(i).custoTermico || "", Entrega: propria(i) ? "Rota própria" : "Transportadora", Endereço: [i.endereco, i.numero].filter(Boolean).join(", "), Bairro: i.bairro ?? "", Cidade: i.cidade ?? "", UF: i.uf ?? "", CEP: i.cep,
-        "Melhor Envio (mais barato)": me ? `${me.transportadora} ${me.servico}` : "", "Melhor Envio R$": me?.preco ?? "", "Melhor Envio prazo (dias)": me?.prazo ?? "",
+        [modo === "CORREIOS" ? "Correios (mais barato)" : "Melhor Envio (mais barato)"]: me ? `${me.transportadora} ${me.servico}` : "", "Melhor Envio R$": me?.preco ?? "", "Melhor Envio prazo (dias)": me?.prazo ?? "",
         "Lalamove (mais barato)": ll?.servico ?? "", "Lalamove R$": ll?.preco ?? "", "Escolhido": i.escolha_fonte ? `${ROT_FONTE[i.escolha_fonte]} · ${i.escolha_servico}` : "", "Frete real R$": propria(i) ? "" : i.escolha_preco ?? "", "Frete a cobrar do cliente R$": propria(i) ? "" : cobrar(i) ?? "", "Cotação de referência R$ (rota própria)": propria(i) ? i.escolha_preco ?? "" : "", "Rota própria (seq · previsto)": i.rota_seq ? `${i.rota_seq} · ${i.rota_eta ?? ""}` : "", Situação: i.status === "COTADO" ? "Cotado" : i.status === "ERRO" ? "Erro" : "Pendente", Observação: i.erro ?? "" };
     });
     const ws = XLSX.utils.json_to_sheet(linhas); ws["!cols"] = [6, 26, 12, 18, 5, 10, 7, 8, 12, 14, 36, 18, 18, 5, 10, 26, 12, 10, 18, 10, 34, 12, 14, 14, 16, 10, 40].map((wch) => ({ wch }));
-    const resumo = XLSX.utils.aoa_to_sheet([["Lote", lote?.nome ?? ""], ["Entregas", res.entregas], ["Cotadas", res.cotadas], ["Com erro", res.erros], ["Frete real escolhido (R$)", res.total], ["A cobrar dos clientes (R$)", totalCobrar], ...cat.map((c) => [`Item ${c.nome}`, `${c.valor} R$/item · ${c.peso_kg} kg/vol · ${c.volumes} vol · ${c.altura}×${c.largura}×${c.comprimento} cm${c.isopor ? " · isopor" : ""}${c.gelox ? ` · ${c.gelox} Gelo-X/vol` : ""}`]), ["Custo isopor/Gelo-X", term.repassar ? "somado ao frete cobrado" : "não repassado"], ["Rota própria (entregas / roteirizadas)", `${res.rotaPropria.n} / ${res.rotaPropria.roteirizadas}`], ["Margem (%)", parLote.margem_pct], ["SP (entregas / R$)", `${res.sp.n} / ${res.sp.total}`], ["Fora de SP (entregas / R$)", `${res.fora.n} / ${res.fora.total}`],
+    const resumo = XLSX.utils.aoa_to_sheet([["Lote", lote?.nome ?? ""], ["Cotação", ROT_MODO[modo]], ["Entregas", res.entregas], ["Cotadas", res.cotadas], ["Com erro", res.erros], ["Frete real escolhido (R$)", res.total], ["A cobrar dos clientes (R$)", totalCobrar], ...cat.map((c) => [`Item ${c.nome}`, `${c.valor} R$/item · ${c.peso_kg} kg/vol · ${c.volumes} vol · ${c.altura}×${c.largura}×${c.comprimento} cm${c.isopor ? " · isopor" : ""}${c.gelox ? ` · ${c.gelox} Gelo-X/vol` : ""}`]), ["Custo isopor/Gelo-X", term.repassar ? "somado ao frete cobrado" : "não repassado"], ["Rota própria (entregas / roteirizadas)", `${res.rotaPropria.n} / ${res.rotaPropria.roteirizadas}`], ["Margem (%)", parLote.margem_pct], ["SP (entregas / R$)", `${res.sp.n} / ${res.sp.total}`], ["Fora de SP (entregas / R$)", `${res.fora.n} / ${res.fora.total}`],
       ...Object.entries(res.porFonte).map(([f, v]) => [`${ROT_FONTE[f] ?? f} (entregas / R$)`, `${v.n} / ${v.total}`])]);
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Cotações"); XLSX.utils.book_append_sheet(wb, resumo, "Resumo");
     const rotas = rotasXls.data ?? [];
@@ -190,7 +213,7 @@ function CotacaoLote() {
 
   return (
     <div className="w-full space-y-4">
-      <Hero titulo="Cotação em lote" sub="Planilha de endereços → Melhor Envio (SP e fora) + Lalamove (SP) → opção mais barata sugerida por entrega → exportação.">
+      <Hero titulo="Cotação em lote" sub="Planilha de endereços → Melhor Envio via Correios (padrão) ou cotação geral pelo melhor valor (todas as transportadoras + Lalamove em SP) → exportação.">
         <Button variant="secondary" size="sm" onClick={() => arq.current?.click()}><Upload className="size-4" />Importar planilha</Button>
         <input ref={arq} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void ler(f); e.target.value = ""; }} />
       </Hero>
@@ -205,6 +228,7 @@ function CotacaoLote() {
           <Campo l="Nome do lote" className="sm:col-span-2"><input className={inputCls} value={nome} onChange={(e) => setNome(e.target.value)} /></Campo>
           <Campo l="Margem sobre o frete (%)"><input className={inputCls} inputMode="decimal" value={margemPrev.margem_pct} onChange={(e) => setMargemPrev({ ...margemPrev, margem_pct: e.target.value })} /></Campo>
           <Campo l="Arredondar o frete cobrado"><select className={inputCls} value={margemPrev.arredondar} onChange={(e) => setMargemPrev({ ...margemPrev, arredondar: e.target.value })}><option value="0">Não (centavos)</option><option value="1">Para o real de cima</option></select></Campo>
+          <Campo l="Cotação" className="sm:col-span-2"><select className={inputCls} value={modoPrev} onChange={(e) => setModoPrev(e.target.value as ModoCotacao)}><option value="CORREIOS">Correios (padrão) — PAC, SEDEX e Mini Envios via Melhor Envio</option><option value="GERAL">Geral — melhor valor entre todas as transportadoras + Lalamove (SP)</option></select></Campo>
         </div>
         <div className="mt-2 text-xs font-semibold">Itens do lote {previa.linhas.some((l) => l.item) ? "(lidos da coluna Item da planilha — ajuste valor e medidas)" : "(cada entrega usa o item escolhido; troque por entrega depois)"}</div>
         <div className="mt-1"><CatalogoItens itens={catPrev} onChange={setCatPrev} /></div>
@@ -230,6 +254,11 @@ function CotacaoLote() {
             <CardKpi t="Fora de SP" v={brl(res.fora.total)} sub={`${res.fora.n} entrega(s)`} />
             {Object.entries(res.porFonte).map(([f, v]) => <CardKpi key={f} t={ROT_FONTE[f] ?? f} v={brl(v.total)} sub={`${v.n} entrega(s)`} borda="border-l-sky-500" />)}
           </div>
+          {lote && <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/50 p-2 text-sm">
+            <b>Cotação</b>
+            {(["CORREIOS", "GERAL"] as ModoCotacao[]).map((m) => <Button key={m} size="sm" variant={modo === m ? "default" : "outline"} disabled={trocandoModo || !!prog} onClick={() => void trocarModo(m)}>{trocandoModo && modo !== m ? <Loader2 className="size-4 animate-spin" /> : null}{ROT_MODO[m]}</Button>)}
+            <span className="text-xs text-muted-foreground">{modo === "CORREIOS" ? "Só serviços dos Correios no Melhor Envio (PAC, SEDEX, Mini Envios), como é feito hoje." : "Todas as transportadoras do Melhor Envio + Lalamove em SP; vale a de melhor valor."} Trocar o modo recalcula a escolha com as cotações já feitas.</span>
+          </div>}
           {lote && <div className="mt-3 rounded-lg border p-3">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm font-semibold">Itens do lote, embalagem térmica e margem
               {!edCat ? <Button size="sm" variant="outline" disabled={!!prog} onClick={() => setEdCat({ itens: paraEdicao(cat), margem_pct: String(parLote.margem_pct).replace(".", ","), arredondar: String(parLote.arredondar), termico: termicoParaEdicao(term) })}>Editar itens, isopor/Gelo-X e margem</Button>
@@ -268,12 +297,12 @@ function CotacaoLote() {
           </div>}
           {prog && <div className="mb-2 h-1.5 overflow-hidden rounded bg-muted"><div className="h-full bg-emerald-500 transition-all" style={{ width: `${(prog.feito / Math.max(1, prog.total)) * 100}%` }} /></div>}
           <div className="max-h-[65vh] overflow-auto rounded-lg border"><table className="w-full text-sm">
-            <thead className="sticky top-0 z-10 bg-muted"><tr className="text-left text-[11px] uppercase text-muted-foreground"><th className="p-2"><input type="checkbox" className="size-4" checked={todosVis} onChange={(e) => { const n = new Set(sel); visiveis.forEach((i) => (e.target.checked ? n.add(i.id) : n.delete(i.id))); setSel(n); }} /></th><th className="p-2">#</th><th className="p-2">Destino</th><th className="p-2">Item × qtd</th><th className="p-2">Melhor Envio</th><th className="p-2">Lalamove</th><th className="p-2">Escolhido</th><th className="p-2 text-right">Cobrar do cliente</th></tr></thead>
+            <thead className="sticky top-0 z-10 bg-muted"><tr className="text-left text-[11px] uppercase text-muted-foreground"><th className="p-2"><input type="checkbox" className="size-4" checked={todosVis} onChange={(e) => { const n = new Set(sel); visiveis.forEach((i) => (e.target.checked ? n.add(i.id) : n.delete(i.id))); setSel(n); }} /></th><th className="p-2">#</th><th className="p-2">Destino</th><th className="p-2">Item × qtd</th><th className="p-2">{modo === "CORREIOS" ? "Correios (Melhor Envio)" : "Melhor Envio"}</th><th className="p-2">Lalamove</th><th className="p-2">Escolhido</th><th className="p-2 text-right">Cobrar do cliente</th></tr></thead>
             <tbody>{visiveis.map((i) => {
               const cs = ((i.cotacoes ?? []) as Cotacao[]);
-              const validas = cs.filter((c) => !c.erro && c.preco).sort((a, b) => a.preco! - b.preco!);
+              const validas = opcoesDoModo(cs, modo);
               const me = validas.find((c) => c.fonte === "MELHOR_ENVIO"); const ll = validas.find((c) => c.fonte === "LALAMOVE");
-              const selk = validas.findIndex((c) => c.fonte === i.escolha_fonte && `${c.transportadora} · ${c.servico}` === i.escolha_servico);
+              const selk = validas.findIndex((c) => c.fonte === i.escolha_fonte && chaveOpcao(c) === i.escolha_servico);
               const pr = propria(i); const cg = carga(i);
               return <tr key={i.id} className={`border-t align-top ${pr ? "bg-sky-50/40" : ""}`}>
                 <td className="p-2"><input type="checkbox" className="size-4" checked={sel.has(i.id)} onChange={(e) => { const n = new Set(sel); if (e.target.checked) n.add(i.id); else n.delete(i.id); setSel(n); }} /></td>
@@ -285,7 +314,7 @@ function CotacaoLote() {
                   <input key={`${i.id}-${i.qtd}`} className="mt-1 h-7 w-14 rounded-md border bg-background px-1" inputMode="numeric" defaultValue={String(i.qtd ?? 1)} onBlur={(e) => { const q = Number(e.target.value.replace(",", ".")); if (q > 0 && q !== Number(i.qtd ?? 1)) void alterar([i.id], { qtd: q }); }} />
                   <div className="mt-0.5 text-[10px] text-muted-foreground">{nf(cg.volumes)} vol · {nf(cg.peso, 2)} kg{itemDe(i).isopor ? " · isopor" : ""}{itemDe(i).gelox ? ` · ${itemDe(i).gelox} Gelo-X` : ""}</div></td>
                 <td className="p-2 text-xs">{me ? <><b className="tabular-nums">{brl(me.preco)}</b><div className="text-muted-foreground">{me.transportadora} {me.servico}{me.prazo ? ` · ${me.prazo} d` : ""}</div></> : i.status === "PENDENTE" && !pr ? "…" : "—"}</td>
-                <td className="p-2 text-xs">{!cotaLalamove(i.uf) ? <span className="text-muted-foreground">fora de SP</span> : ll ? <><b className="tabular-nums">{brl(ll.preco)}</b><div className="text-muted-foreground">{ll.servico}{ll.distancia_km ? ` · ${nf(ll.distancia_km, 1)} km` : ""}</div></> : i.status === "PENDENTE" && !pr ? "…" : "—"}</td>
+                <td className="p-2 text-xs">{modo === "CORREIOS" ? <span className="text-muted-foreground">só na Geral</span> : !cotaLalamove(i.uf) ? <span className="text-muted-foreground">fora de SP</span> : ll ? <><b className="tabular-nums">{brl(ll.preco)}</b><div className="text-muted-foreground">{ll.servico}{ll.distancia_km ? ` · ${nf(ll.distancia_km, 1)} km` : ""}</div></> : i.status === "PENDENTE" && !pr ? "…" : "—"}</td>
                 <td className="p-2 text-xs">{pr ? <div><div className="font-semibold text-sky-800">{i.rota_seq ? `Rota própria · parada ${i.rota_seq} · ${i.rota_eta}` : "Rota própria · ainda sem rota"}</div>
                     <button type="button" disabled={!!prog} onClick={() => atual && void processar(atual, [i.id])} className="mt-0.5 text-[10px] text-muted-foreground underline">{validas.length ? "recotar referência" : "cotar transportadora (referência)"}</button></div>
                   : validas.length ? <select className="h-8 w-full max-w-64 rounded-md border bg-background px-1 text-xs" value={selk < 0 ? "" : String(selk)} onChange={(e) => { const c = validas[Number(e.target.value)]; if (c) void escolher(i, c); }}>
