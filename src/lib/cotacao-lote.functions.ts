@@ -2,7 +2,7 @@
 // Grava as cotações e sugere a mais barata; o gestor pode trocar a escolha na tela.
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { cotaLalamove, melhorOpcao, PARAMETROS_PADRAO, type Cotacao, type ParametrosLote } from "./cotacao-lote";
+import { cargaEntrega, catalogoDoLote, cotaLalamove, lerTermico, melhorOpcao, type Cotacao, type ItemCatalogo, type Termico } from "./cotacao-lote";
 
 const cep8 = (s: any) => String(s ?? "").replace(/\D/g, "").slice(0, 8);
 const num = (v: any) => { const n = Number(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
@@ -14,12 +14,11 @@ export const statusCotacaoLote = createServerFn({ method: "GET" }).middleware([r
   return { melhorEnvio: me.ok, lalamove: ll.ok, lalamoveSandbox: ll.sandbox };
 });
 
-async function cotarMelhorEnvio(origem: string, destino: string, p: ParametrosLote, item: any): Promise<Cotacao[]> {
+async function cotarMelhorEnvio(origem: string, destino: string, cat: ItemCatalogo[], term: Termico, entrega: any): Promise<Cotacao[]> {
   const { chamarMelhorEnvio } = await import("./melhor-envio.server");
-  const volumes = Math.max(1, Math.round(num(item.volumes) || p.volumes || 1));
-  const peso = Math.max(0.1, num(item.peso_kg) || p.peso_kg * volumes);
-  const valor = num(item.valor) || p.valor_declarado; // valor da mercadoria da entrega (planilha ou média do lote), rateado nos volumes
-  const products = Array.from({ length: volumes }, (_, i) => ({ id: `vol-${i + 1}`, width: p.largura, height: p.altura, length: p.comprimento, weight: Math.round((peso / volumes) * 1000) / 1000, insurance_value: Math.round((valor / volumes) * 100) / 100, quantity: 1 }));
+  // item do catálogo × quantidade: medidas do item, peso e valor da mercadoria rateados por volume (seguro da cotação)
+  const c = cargaEntrega(entrega, cat, term); // isopor/Gelo-X já somados em peso e medidas
+  const products = [{ id: c.item.id, width: c.largura, height: c.altura, length: c.comprimento, weight: Math.round((c.peso / c.volumes) * 1000) / 1000, insurance_value: Math.round((c.valor / c.volumes) * 100) / 100, quantity: c.volumes }];
   const r: any = await chamarMelhorEnvio("/api/v2/me/shipment/calculate", { method: "POST", body: { from: { postal_code: origem }, to: { postal_code: destino }, products, options: { receipt: false, own_hand: false } } });
   const lista: any[] = Array.isArray(r) ? r : r?.data ?? [];
   return lista.map((o) => ({
@@ -65,7 +64,7 @@ export const cotarItemLote = createServerFn({ method: "POST" })
     if (gestor !== true) throw new Error("Somente a gestão cota lotes de entrega.");
     const { data: it } = await sb.from("log_lote_itens").select("*, lote:log_lotes_cotacao(parametros)").eq("id", data.itemId).maybeSingle();
     if (!it) throw new Error("Endereço não encontrado.");
-    const p: ParametrosLote = { ...PARAMETROS_PADRAO, ...(it.lote?.parametros ?? {}) };
+    const cat = catalogoDoLote(it.lote?.parametros); const term = lerTermico(it.lote?.parametros?.termico);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const adm = supabaseAdmin as any;
     const cfg = (await adm.from("app_config").select("valor").eq("chave", "log_origem").maybeSingle()).data?.valor as any;
@@ -82,7 +81,7 @@ export const cotarItemLote = createServerFn({ method: "POST" })
     const cotacoes: Cotacao[] = []; const erros: string[] = [];
     try {
       if (origemCep.length !== 8) throw new Error("CEP da fábrica não cadastrado em Cadastros › Origem.");
-      cotacoes.push(...await cotarMelhorEnvio(origemCep, destino, p, it));
+      cotacoes.push(...await cotarMelhorEnvio(origemCep, destino, cat, term, it));
     } catch (e: any) { erros.push(`Melhor Envio: ${e?.message ?? e}`); }
 
     if (cotaLalamove(it.uf)) {
