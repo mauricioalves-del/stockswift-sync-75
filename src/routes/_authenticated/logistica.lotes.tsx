@@ -7,7 +7,7 @@ import { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import * as XLSX from "xlsx";
-import { AlertTriangle, Car, CheckCircle2, Download, FileSpreadsheet, Loader2, Pencil, Play, Trash2, RefreshCw, Search, Truck, Upload, X } from "lucide-react";
+import { AlertTriangle, Car, PackageCheck, Printer, CheckCircle2, Download, FileSpreadsheet, Loader2, Pencil, Play, Trash2, RefreshCw, Search, Truck, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Secao } from "@/components/abast-dash/comum";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,9 @@ import { cotarItemLote, statusCotacaoLote } from "@/lib/cotacao-lote.functions";
 import { ROT_FONTE, ROT_MODO, cargaEntrega, chaveOpcao, escolherCotacao, modoDoLote, opcoesDoModo, type ModoCotacao, catalogoDoLote, lerTermico, cotaLalamove, grandeSP, lerParametros, novoItem, precoCobrar, prepararLote, resumoLote, type Cotacao, type LinhaLote } from "@/lib/cotacao-lote";
 import { CatalogoItens, EditorTermico, daEdicao, paraEdicao, termicoParaEdicao, type ItemEdit, type TermicoEdit } from "@/components/logistica/lotes/CatalogoItens";
 import { RotaPropria } from "@/components/logistica/lotes/RotaPropria";
+import { DestinatarioDialog, RemetentePainel, StatusPedidoMe, useRemetente } from "@/components/logistica/lotes/PedidoMe";
+import { atualizarPedidosMe, comprarEtiquetasMe, gerarPedidoMe, imprimirEtiquetasMe, removerDoCarrinhoMe } from "@/lib/pedido-me.functions";
+import { pendenciasPedido, servicoIdDe } from "@/lib/pedido-me";
 
 export const Route = createFileRoute("/_authenticated/logistica/lotes")({
   component: CotacaoLote,
@@ -30,6 +33,12 @@ function CotacaoLote() {
   const qc = useQueryClient();
   const cotar = useServerFn(cotarItemLote);
   const statusFn = useServerFn(statusCotacaoLote);
+  const gerarPed = useServerFn(gerarPedidoMe); const comprarEt = useServerFn(comprarEtiquetasMe); const imprimirEt = useServerFn(imprimirEtiquetasMe);
+  const atualizarPed = useServerFn(atualizarPedidosMe); const removerCar = useServerFn(removerDoCarrinhoMe);
+  const remQ = useRemetente();
+  const [edDest, setEdDest] = useState<any | null>(null);
+  const [pedProg, setPedProg] = useState<string | null>(null);
+  const [confCompra, setConfCompra] = useState(false);
   const integ = useQuery({ queryKey: ["lote-integracoes"], queryFn: () => statusFn(), staleTime: 300000 });
   const [previa, setPrevia] = useState<{ arquivo: string; linhas: LinhaLote[] } | null>(null);
   const [nome, setNome] = useState("");
@@ -117,7 +126,7 @@ function CotacaoLote() {
     const { data: l, error } = await sb.from("log_lotes_cotacao").insert({ nome: nome.trim() || previa.arquivo, arquivo: previa.arquivo, parametros, criado_por_nome: u.user?.email ?? null }).select("id").single();
     if (error) { toast.error(error.message); return; }
     const linhas = validas.map((x) => ({ lote_id: l.id, linha: x.linha, cliente: x.cliente, pedido: x.pedido, endereco: x.endereco, numero: x.numero, complemento: x.complemento, bairro: x.bairro, cidade: x.cidade, uf: x.uf, cep: x.cep, peso_kg: x.peso_kg, volumes: x.volumes, valor: x.valor,
-      item_id: idDoNome(x.item), qtd: x.qtd ?? 1, modo: gspRota && grandeSP(x.cep) ? "ROTA_PROPRIA" : "COTAR" }));
+      item_id: idDoNome(x.item), qtd: x.qtd ?? 1, telefone: x.telefone, email: x.email, documento: x.documento, nf_chave: x.nf_chave, modo: gspRota && grandeSP(x.cep) ? "ROTA_PROPRIA" : "COTAR" }));
     for (let k = 0; k < linhas.length; k += 500) { const r = await sb.from("log_lote_itens").insert(linhas.slice(k, k + 500)); if (r.error) { toast.error(r.error.message); return; } }
     const { data: ids } = await sb.from("log_lote_itens").select("id").eq("lote_id", l.id).eq("modo", "COTAR").order("linha");
     setPrevia(null); setLoteId(l.id); await qc.invalidateQueries({ queryKey: ["log-lotes"] });
@@ -192,6 +201,31 @@ function CotacaoLote() {
     await recarregar(); toast.success("Entrega removida da lista.");
   }
 
+  /** Pedidos no Melhor Envio: entra no carrinho (sem pagar), uma entrega por vez. */
+  async function gerarPedidos(alvo: any[]) {
+    if (!alvo.length) return;
+    let ok = 0, falha = 0, valor = 0;
+    try {
+      for (let k = 0; k < alvo.length; k++) {
+        setPedProg(`Gerando pedidos ${k + 1}/${alvo.length}…`);
+        try { const r: any = await gerarPed({ data: { itemId: alvo[k].id } }); if (r.ok) { ok++; valor += r.valor ?? 0; } else falha++; } catch { falha++; }
+      }
+    } finally { setPedProg(null); await recarregar(); await remQ.refetch(); }
+    if (ok) toast.success(`${ok} entrega(s) no carrinho do Melhor Envio (${brl(valor)}).${falha ? ` ${falha} com pendência — veja a coluna Pedido.` : ""}`);
+    else toast.error(`Nenhum pedido gerado: ${falha} com pendência — veja a coluna Pedido.`);
+  }
+  async function acaoPedidos(tipo: "comprar" | "imprimir" | "atualizar" | "remover", alvoIds: string[]) {
+    if (!alvoIds.length) return;
+    setPedProg(tipo === "comprar" ? "Comprando etiquetas…" : tipo === "imprimir" ? "Gerando PDF…" : tipo === "atualizar" ? "Atualizando…" : "Removendo…");
+    try {
+      if (tipo === "comprar") { const r: any = await comprarEt({ data: { itemIds: alvoIds } }); (r.aviso ? toast.warning : toast.success)(r.aviso ?? `${r.entregas} entrega(s) com etiqueta ${r.status === "GERADA" ? "gerada" : "paga"}${r.total ? ` · ${brl(r.total)}` : ""}.`); }
+      if (tipo === "imprimir") { const r: any = await imprimirEt({ data: { itemIds: alvoIds } }); window.open(r.url, "_blank", "noopener"); toast.success(`${r.etiquetas} etiqueta(s) abertas para impressão.`); }
+      if (tipo === "atualizar") { const r: any = await atualizarPed({ data: { itemIds: alvoIds } }); toast.success(`${r.atualizadas} entrega(s) atualizadas.`); }
+      if (tipo === "remover") { const r: any = await removerCar({ data: { itemIds: alvoIds } }); toast.success(`${r.removidas} entrega(s) retiradas do carrinho.`); }
+    } catch (e: any) { toast.error(e?.message ?? "O Melhor Envio recusou a operação."); }
+    finally { setPedProg(null); setConfCompra(false); await recarregar(); await remQ.refetch(); }
+  }
+
   /** Item, quantidade ou modo (transportadora × rota própria) de uma ou mais entregas. */
   async function alterar(ids: string[], campos: Record<string, unknown>) {
     if (!ids.length) return;
@@ -215,8 +249,8 @@ function CotacaoLote() {
       const me = ok.find((c) => c.fonte === "MELHOR_ENVIO");
       const ll = ok.find((c) => c.fonte === "LALAMOVE");
       return { Linha: i.linha, Cliente: i.cliente ?? "", Pedido: i.pedido ?? "", Item: itemDe(i).nome, Qtd: i.qtd ?? 1, "Peso cotado (kg)": carga(i).peso, Isopor: itemDe(i).isopor ? "sim" : "", "Gelo-X/vol.": itemDe(i).gelox || "", "Custo isopor/Gelo-X R$": carga(i).custoTermico || "", Entrega: propria(i) ? "Rota própria" : "Transportadora", Endereço: [i.endereco, i.numero].filter(Boolean).join(", "), Bairro: i.bairro ?? "", Cidade: i.cidade ?? "", UF: i.uf ?? "", CEP: i.cep,
-        [modo === "CORREIOS" ? "Correios (mais barato)" : "Melhor Envio (mais barato)"]: me ? `${me.transportadora} ${me.servico}` : "", "Melhor Envio R$": me?.preco ?? "", "Melhor Envio prazo (dias)": me?.prazo ?? "",
-        "Lalamove (mais barato)": ll?.servico ?? "", "Lalamove R$": ll?.preco ?? "", "Escolhido": i.escolha_fonte ? `${ROT_FONTE[i.escolha_fonte]} · ${i.escolha_servico}` : "", "Frete real R$": propria(i) ? "" : i.escolha_preco ?? "", "Frete a cobrar do cliente R$": propria(i) ? "" : cobrar(i) ?? "", "Cotação de referência R$ (rota própria)": propria(i) ? i.escolha_preco ?? "" : "", "Rota própria (seq · previsto)": i.rota_seq ? `${i.rota_seq} · ${i.rota_eta ?? ""}` : "", Situação: i.status === "COTADO" ? "Cotado" : i.status === "ERRO" ? "Erro" : "Pendente", Observação: i.erro ?? "" };
+        [modo === "GERAL" ? "Melhor Envio (mais barato)" : "Correios (escolha do modo)"]: me ? `${me.transportadora} ${me.servico}` : "", "Melhor Envio R$": me?.preco ?? "", "Melhor Envio prazo (dias)": me?.prazo ?? "",
+        "Lalamove (mais barato)": ll?.servico ?? "", "Lalamove R$": ll?.preco ?? "", "Escolhido": i.escolha_fonte ? `${ROT_FONTE[i.escolha_fonte]} · ${i.escolha_servico}` : "", "Frete real R$": propria(i) ? "" : i.escolha_preco ?? "", "Frete a cobrar do cliente R$": propria(i) ? "" : cobrar(i) ?? "", "Cotação de referência R$ (rota própria)": propria(i) ? i.escolha_preco ?? "" : "", "Rota própria (seq · previsto)": i.rota_seq ? `${i.rota_seq} · ${i.rota_eta ?? ""}` : "", Situação: i.status === "COTADO" ? "Cotado" : i.status === "ERRO" ? "Erro" : "Pendente", "Pedido Melhor Envio": i.me_status ?? "", "Protocolo": (i.me_pedidos ?? []).map((p: any) => p.protocolo).filter(Boolean).join(", "), "Rastreio": i.me_rastreio ?? "", Telefone: i.telefone ?? "", "CPF/CNPJ": i.documento ?? "", Observação: i.erro ?? "" };
     });
     const ws = XLSX.utils.json_to_sheet(linhas); ws["!cols"] = [6, 26, 12, 18, 5, 10, 7, 8, 12, 14, 36, 18, 18, 5, 10, 26, 12, 10, 18, 10, 34, 12, 14, 14, 16, 10, 40].map((wch) => ({ wch }));
     const resumo = XLSX.utils.aoa_to_sheet([["Lote", lote?.nome ?? ""], ["Cotação", ROT_MODO[modo]], ["Entregas", res.entregas], ["Cotadas", res.cotadas], ["Com erro", res.erros], ["Frete real escolhido (R$)", res.total], ["A cobrar dos clientes (R$)", totalCobrar], ...cat.map((c) => [`Item ${c.nome}`, `${c.valor} R$/item · ${c.peso_kg} kg/vol · ${c.volumes} vol · ${c.altura}×${c.largura}×${c.comprimento} cm${c.isopor ? " · isopor" : ""}${c.gelox ? ` · ${c.gelox} Gelo-X/vol` : ""}`]), ["Custo isopor/Gelo-X", term.repassar ? "somado ao frete cobrado" : "não repassado"], ["Rota própria (entregas / roteirizadas)", `${res.rotaPropria.n} / ${res.rotaPropria.roteirizadas}`], ["Margem (%)", parLote.margem_pct], ["SP (entregas / R$)", `${res.sp.n} / ${res.sp.total}`], ["Fora de SP (entregas / R$)", `${res.fora.n} / ${res.fora.total}`],
@@ -233,6 +267,10 @@ function CotacaoLote() {
   }
 
   const pendentes = itens.filter((i) => i.status !== "COTADO" && !propria(i)).map((i) => i.id);
+  const rem = remQ.data?.remetente;
+  const faltaPedido = (i: any) => (rem ? pendenciasPedido(i, rem, servicoIdDe(i.cotacoes, i)) : ["carregando remetente"]);
+  const prontas = itens.filter((i) => !propria(i) && i.status === "COTADO" && !i.me_status && i.escolha_fonte === "MELHOR_ENVIO");
+  const prontasOk = rem ? prontas.filter((i) => !faltaPedido(i).length) : [];
   const gspCotar = itens.filter((i) => !propria(i) && grandeSP(i.cep)).map((i) => i.id);
   const selIds = itens.filter((i) => sel.has(i.id)).map((i) => i.id);
   const todosVis = visiveis.length > 0 && visiveis.every((i) => sel.has(i.id));
@@ -283,8 +321,8 @@ function CotacaoLote() {
           </div>
           {lote && <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/50 p-2 text-sm">
             <b>Cotação</b>
-            {(["CORREIOS", "GERAL"] as ModoCotacao[]).map((m) => <Button key={m} size="sm" variant={modo === m ? "default" : "outline"} disabled={trocandoModo || !!prog} onClick={() => void trocarModo(m)}>{trocandoModo && modo !== m ? <Loader2 className="size-4 animate-spin" /> : null}{ROT_MODO[m]}</Button>)}
-            <span className="text-xs text-muted-foreground">{modo === "CORREIOS" ? "Só serviços dos Correios no Melhor Envio (PAC, SEDEX, Mini Envios), como é feito hoje." : "Todas as transportadoras do Melhor Envio + Lalamove em SP; vale a de melhor valor."} Trocar o modo recalcula a escolha com as cotações já feitas.</span>
+            {(["SEDEX", "CORREIOS", "GERAL"] as ModoCotacao[]).map((m) => <Button key={m} size="sm" variant={modo === m ? "default" : "outline"} disabled={trocandoModo || !!prog} onClick={() => void trocarModo(m)}>{trocandoModo && modo !== m ? <Loader2 className="size-4 animate-spin" /> : null}{ROT_MODO[m]}</Button>)}
+            <span className="text-xs text-muted-foreground">{modo === "SEDEX" ? "Chocolate: usa o SEDEX dos Correios sempre que atende o CEP; se não atender, o Correios mais barato." : modo === "CORREIOS" ? "Só Correios no Melhor Envio (PAC, SEDEX, Mini Envios), pelo menor preço." : "Todas as transportadoras do Melhor Envio + Lalamove em SP; vale a de melhor valor."} Trocar o modo recalcula a escolha com as cotações já feitas.</span>
           </div>}
           {lote && <div className="mt-3 rounded-lg border p-3">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm font-semibold">Itens do lote, embalagem térmica e margem
@@ -303,6 +341,7 @@ function CotacaoLote() {
             </div> : <div className="flex flex-wrap gap-1.5 text-xs">{cat.map((c) => <span key={c.id} className="rounded-md border bg-muted/40 px-2 py-1"><b>{c.nome}</b> · {brl(c.valor)} · {nf(c.peso_kg, 2)} kg × {nf(c.volumes)} vol · {nf(c.altura)}×{nf(c.largura)}×{nf(c.comprimento)} cm{c.isopor ? " · isopor" : ""}{c.gelox ? ` · ${c.gelox} Gelo-X/vol` : ""} <span className="text-muted-foreground">({usoItens[c.id] ?? 0})</span></span>)}
               <span className="px-2 py-1 text-muted-foreground">margem {nf(parLote.margem_pct, 1)}%{parLote.arredondar ? " · arredondado" : ""}{term.repassar ? " · custo isopor/Gelo-X somado ao cobrado" : ""}</span></div>}
           </div>}
+          {lote && <div className="mt-3"><RemetentePainel pendencias={prontas.length - prontasOk.length} /></div>}
           <div className="my-3 flex flex-wrap items-center gap-2">
             <div className="relative min-w-56 flex-1"><Search className="absolute left-2 top-2 size-4 text-muted-foreground" /><Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente, endereço, cidade ou CEP" className="h-8 pl-8" /></div>
             {([["todos", "Todos"], ["transp", "Transportadora"], ["propria", "Rota própria"], ["sp", "SP"], ["fora", "Fora de SP"], ["erros", "Com erro"]] as const).map(([f, t]) => <Button key={f} size="sm" variant={filtro === f ? "default" : "outline"} onClick={() => setFiltro(f)}>{t}</Button>)}
@@ -311,6 +350,8 @@ function CotacaoLote() {
                 <Button size="sm" variant="outline" onClick={() => atual && void processar(atual, itens.filter((i) => !propria(i)).map((i) => i.id))} disabled={!itens.length}><RefreshCw className="size-4" />Recotar transportadoras</Button>
                 {gspCotar.length > 0 && <Button size="sm" variant="outline" onClick={() => void alterar(gspCotar, { modo: "ROTA_PROPRIA" })}><Car className="size-4" />Grande SP → rota própria ({gspCotar.length})</Button>}</>}
             <Button size="sm" variant="outline" onClick={exportar} disabled={!itens.length}><Download className="size-4" />Exportar Excel</Button>
+            {pedProg ? <Button size="sm" variant="outline" disabled><Loader2 className="size-4 animate-spin" />{pedProg}</Button>
+              : prontasOk.length > 0 && <Button size="sm" className="bg-violet-700 hover:bg-violet-800" disabled={!!prog} onClick={() => void gerarPedidos(prontasOk)}><PackageCheck className="size-4" />Gerar pedidos no Melhor Envio ({prontasOk.length})</Button>}
           </div>
           {selIds.length > 0 && <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-slate-900 bg-slate-50 p-2 text-xs">
             <b>{selIds.length} selecionada(s)</b>
@@ -320,11 +361,20 @@ function CotacaoLote() {
             <Button size="sm" variant="outline" onClick={() => void alterar(selIds, { modo: "ROTA_PROPRIA" })}><Car className="size-4" />Rota própria</Button>
             <Button size="sm" variant="outline" onClick={() => void alterar(selIds, { modo: "COTAR" })}><Truck className="size-4" />Transportadora</Button>
             <Button size="sm" variant="outline" disabled={!!prog} onClick={() => atual && void processar(atual, selIds)}><Play className="size-4" />Cotar selecionadas</Button>
+            <span className="mx-1 h-6 w-px bg-slate-300" />
+            <Button size="sm" variant="outline" disabled={!!pedProg} onClick={() => void gerarPedidos(itens.filter((i) => sel.has(i.id) && !i.me_status))}><PackageCheck className="size-4" />Gerar pedido</Button>
+            {!confCompra ? <Button size="sm" variant="outline" disabled={!!pedProg || !itens.some((i) => sel.has(i.id) && i.me_status === "CARRINHO")} onClick={() => setConfCompra(true)}>Comprar etiquetas</Button>
+              : (() => { const alvo = itens.filter((i) => sel.has(i.id) && i.me_status === "CARRINHO"); const tot = alvo.reduce((s, i) => s + (i.me_pedidos ?? []).reduce((a: number, p: any) => a + (p.preco ?? 0), 0), 0);
+                return <span className="inline-flex items-center gap-1 rounded-md border border-violet-400 bg-violet-50 px-2 py-1">Comprar {alvo.length} etiqueta(s) · {brl(tot)} do saldo{remQ.data?.saldo != null ? ` (${brl(remQ.data.saldo)})` : ""}?
+                  <Button size="sm" className="h-7 bg-violet-700 hover:bg-violet-800" onClick={() => void acaoPedidos("comprar", alvo.map((i) => i.id))}>Confirmar compra</Button><Button size="sm" variant="ghost" className="h-7" onClick={() => setConfCompra(false)}>Cancelar</Button></span>; })()}
+            <Button size="sm" variant="outline" disabled={!!pedProg || !itens.some((i) => sel.has(i.id) && ["GERADA", "POSTADA"].includes(i.me_status))} onClick={() => void acaoPedidos("imprimir", selIds)}><Printer className="size-4" />Imprimir etiquetas</Button>
+            <Button size="sm" variant="outline" disabled={!!pedProg || !itens.some((i) => sel.has(i.id) && i.me_status)} onClick={() => void acaoPedidos("atualizar", selIds)}><RefreshCw className="size-4" />Atualizar status</Button>
+            <Button size="sm" variant="outline" disabled={!!pedProg || !itens.some((i) => sel.has(i.id) && i.me_status === "CARRINHO")} onClick={() => void acaoPedidos("remover", selIds)}>Tirar do carrinho</Button>
             <button type="button" className="ml-auto text-muted-foreground hover:underline" onClick={() => setSel(new Set())}>limpar seleção</button>
           </div>}
           {prog && <div className="mb-2 h-1.5 overflow-hidden rounded bg-muted"><div className="h-full bg-emerald-500 transition-all" style={{ width: `${(prog.feito / Math.max(1, prog.total)) * 100}%` }} /></div>}
           <div className="max-h-[65vh] overflow-auto rounded-lg border"><table className="w-full text-sm">
-            <thead className="sticky top-0 z-10 bg-muted"><tr className="text-left text-[11px] uppercase text-muted-foreground"><th className="p-2"><input type="checkbox" className="size-4" checked={todosVis} onChange={(e) => { const n = new Set(sel); visiveis.forEach((i) => (e.target.checked ? n.add(i.id) : n.delete(i.id))); setSel(n); }} /></th><th className="p-2">#</th><th className="p-2">Destino</th><th className="p-2">Item × qtd</th><th className="p-2">{modo === "CORREIOS" ? "Correios (Melhor Envio)" : "Melhor Envio"}</th><th className="p-2">Lalamove</th><th className="p-2">Escolhido</th><th className="p-2 text-right">Cobrar do cliente</th></tr></thead>
+            <thead className="sticky top-0 z-10 bg-muted"><tr className="text-left text-[11px] uppercase text-muted-foreground"><th className="p-2"><input type="checkbox" className="size-4" checked={todosVis} onChange={(e) => { const n = new Set(sel); visiveis.forEach((i) => (e.target.checked ? n.add(i.id) : n.delete(i.id))); setSel(n); }} /></th><th className="p-2">#</th><th className="p-2">Destino</th><th className="p-2">Item × qtd</th><th className="p-2">{modo === "GERAL" ? "Melhor Envio" : "Correios (Melhor Envio)"}</th><th className="p-2">Lalamove</th><th className="p-2">Escolhido</th><th className="p-2 text-right">Cobrar do cliente</th><th className="p-2">Pedido (Melhor Envio)</th></tr></thead>
             <tbody>{visiveis.map((i) => {
               const cs = ((i.cotacoes ?? []) as Cotacao[]);
               const validas = opcoesDoModo(cs, modo);
@@ -343,15 +393,22 @@ function CotacaoLote() {
                   <input key={`${i.id}-${i.qtd}`} className="mt-1 h-7 w-14 rounded-md border bg-background px-1" inputMode="numeric" defaultValue={String(i.qtd ?? 1)} onBlur={(e) => { const q = Number(e.target.value.replace(",", ".")); if (q > 0 && q !== Number(i.qtd ?? 1)) void alterar([i.id], { qtd: q }); }} />
                   <div className="mt-0.5 text-[10px] text-muted-foreground">{nf(cg.volumes)} vol · {nf(cg.peso, 2)} kg{itemDe(i).isopor ? " · isopor" : ""}{itemDe(i).gelox ? ` · ${itemDe(i).gelox} Gelo-X` : ""}</div></td>
                 <td className="p-2 text-xs">{me ? <><b className="tabular-nums">{brl(me.preco)}</b><div className="text-muted-foreground">{me.transportadora} {me.servico}{me.prazo ? ` · ${me.prazo} d` : ""}</div></> : i.status === "PENDENTE" && !pr ? "…" : "—"}</td>
-                <td className="p-2 text-xs">{modo === "CORREIOS" ? <span className="text-muted-foreground">só na Geral</span> : !cotaLalamove(i.uf) ? <span className="text-muted-foreground">fora de SP</span> : ll ? <><b className="tabular-nums">{brl(ll.preco)}</b><div className="text-muted-foreground">{ll.servico}{ll.distancia_km ? ` · ${nf(ll.distancia_km, 1)} km` : ""}</div></> : i.status === "PENDENTE" && !pr ? "…" : "—"}</td>
+                <td className="p-2 text-xs">{modo !== "GERAL" ? <span className="text-muted-foreground">só na Geral</span> : !cotaLalamove(i.uf) ? <span className="text-muted-foreground">fora de SP</span> : ll ? <><b className="tabular-nums">{brl(ll.preco)}</b><div className="text-muted-foreground">{ll.servico}{ll.distancia_km ? ` · ${nf(ll.distancia_km, 1)} km` : ""}</div></> : i.status === "PENDENTE" && !pr ? "…" : "—"}</td>
                 <td className="p-2 text-xs">{pr ? <div><div className="font-semibold text-sky-800">{i.rota_seq ? `Rota própria · parada ${i.rota_seq} · ${i.rota_eta}` : "Rota própria · ainda sem rota"}</div>
                     <button type="button" disabled={!!prog} onClick={() => atual && void processar(atual, [i.id])} className="mt-0.5 text-[10px] text-muted-foreground underline">{validas.length ? "recotar referência" : "cotar transportadora (referência)"}</button></div>
                   : validas.length ? <select className="h-8 w-full max-w-64 rounded-md border bg-background px-1 text-xs" value={selk < 0 ? "" : String(selk)} onChange={(e) => { const c = validas[Number(e.target.value)]; if (c) void escolher(i, c); }}>
                   {selk < 0 && <option value="">—</option>}{validas.map((c, k) => <option key={k} value={k}>{brl(c.preco)} · {opRot(c)}</option>)}</select> : i.status === "PENDENTE" ? <span className="text-muted-foreground">aguardando</span> : <span className="text-red-600">sem opção</span>}
                   {i.escolha_manual && !pr && <div className="mt-0.5 text-[10px] text-muted-foreground">escolha manual</div>}</td>
                 <td className={`p-2 text-right text-sm font-bold tabular-nums ${pr ? "text-muted-foreground" : "text-violet-800"}`}>{pr ? (cobrar(i) != null ? <span title="Referência se fosse por transportadora">ref. {brl(cobrar(i))}</span> : "—") : brl(cobrar(i))}</td>
+                <td className="w-44 p-2 text-xs">{!pr && <>
+                  <StatusPedidoMe it={i} />
+                  {!i.me_status && i.status === "COTADO" && i.escolha_fonte === "MELHOR_ENVIO" && (() => { const f = faltaPedido(i); return f.length
+                    ? <div className="mt-0.5 text-[10px] text-amber-700" title={f.join("; ")}>falta: {f.slice(0, 2).join("; ")}{f.length > 2 ? "…" : ""}</div>
+                    : <button type="button" disabled={!!pedProg} onClick={() => void gerarPedidos([i])} className="mt-0.5 inline-flex items-center gap-1 rounded-md border border-violet-300 px-2 py-0.5 text-[10px] font-semibold text-violet-800 hover:bg-violet-50"><PackageCheck className="size-3" />Gerar pedido</button>; })()}
+                  <button type="button" onClick={() => setEdDest(i)} className="mt-0.5 block text-[10px] text-muted-foreground underline">destinatário{i.documento || i.telefone ? "" : " (completar)"}</button></>}</td>
               </tr>; })}
-              {!visiveis.length && <tr><td colSpan={8} className="p-4 text-center text-xs text-muted-foreground">{itensQ.isLoading ? "Carregando…" : "Nenhuma entrega neste filtro."}</td></tr>}</tbody></table></div>
+              {!visiveis.length && <tr><td colSpan={9} className="p-4 text-center text-xs text-muted-foreground">{itensQ.isLoading ? "Carregando…" : "Nenhuma entrega neste filtro."}</td></tr>}</tbody></table></div>
+          <DestinatarioDialog item={edDest} onClose={() => setEdDest(null)} onSalvo={async () => { setEdDest(null); await recarregar(); }} />
           {lote && <p className="mt-2 flex items-center gap-1 text-[11px] text-muted-foreground"><FileSpreadsheet className="size-3.5" />{lote.arquivo} · criado {dh(lote.criado_em)} · preços reais do Melhor Envio (conta conectada, com os descontos da conta)</p>}
         </>}
       </Secao>
