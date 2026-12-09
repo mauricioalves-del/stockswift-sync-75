@@ -18,7 +18,7 @@ async function cotarMelhorEnvio(origem: string, destino: string, p: ParametrosLo
   const { chamarMelhorEnvio } = await import("./melhor-envio.server");
   const volumes = Math.max(1, Math.round(num(item.volumes) || p.volumes || 1));
   const peso = Math.max(0.1, num(item.peso_kg) || p.peso_kg * volumes);
-  const valor = num(item.valor) || p.valor_declarado * volumes;
+  const valor = num(item.valor) || p.valor_declarado; // valor da mercadoria da entrega (planilha ou média do lote), rateado nos volumes
   const products = Array.from({ length: volumes }, (_, i) => ({ id: `vol-${i + 1}`, width: p.largura, height: p.altura, length: p.comprimento, weight: Math.round((peso / volumes) * 1000) / 1000, insurance_value: Math.round((valor / volumes) * 100) / 100, quantity: 1 }));
   const r: any = await chamarMelhorEnvio("/api/v2/me/shipment/calculate", { method: "POST", body: { from: { postal_code: origem }, to: { postal_code: destino }, products, options: { receipt: false, own_hand: false } } });
   const lista: any[] = Array.isArray(r) ? r : r?.data ?? [];
@@ -106,7 +106,11 @@ export const cotarItemLote = createServerFn({ method: "POST" })
 
     upd.cotacoes = cotacoes;
     const m = melhorOpcao(cotacoes);
-    if (!it.escolha_manual || !m) { upd.escolha_fonte = m?.fonte ?? null; upd.escolha_servico = m ? `${m.transportadora} · ${m.servico}` : null; upd.escolha_preco = m?.preco ?? null; upd.escolha_prazo = m?.prazo ?? null; upd.escolha_manual = false; }
+    // Escolha manual: mantém a mesma transportadora/serviço com o preço novo; se ela sumiu, volta para a mais barata.
+    const mesma = it.escolha_manual ? cotacoes.find((c) => !c.erro && c.preco && c.fonte === it.escolha_fonte && `${c.transportadora} · ${c.servico}` === it.escolha_servico) : null;
+    const alvo = mesma ?? m;
+    upd.escolha_fonte = alvo?.fonte ?? null; upd.escolha_servico = alvo ? `${alvo.transportadora} · ${alvo.servico}` : null;
+    upd.escolha_preco = alvo?.preco ?? null; upd.escolha_prazo = alvo?.prazo ?? null; upd.escolha_manual = !!mesma;
     upd.status = m ? "COTADO" : "ERRO";
     upd.erro = erros.length ? erros.join(" · ").slice(0, 500) : (m ? null : "Nenhuma opção de frete disponível para este CEP");
     const u = await adm.from("log_lote_itens").update(upd).eq("id", it.id);
