@@ -46,7 +46,7 @@ export const cotarMelhorEnvio = createServerFn({ method: "POST" })
     const products = Array.from({ length: volumes }, (_, i) => ({ id: `vol-${i + 1}`, width: w, height: h, length: l, weight: Math.round((peso / volumes) * 1000) / 1000, insurance_value: Math.round((num(s.valor_pedido) / volumes) * 100) / 100, quantity: 1 }));
     const r: any = await chamarMelhorEnvio("/api/v2/me/shipment/calculate", { method: "POST", body: { from: { postal_code: origem }, to: { postal_code: destino }, products, options: { receipt: false, own_hand: false } } });
     const lista: any[] = Array.isArray(r) ? r : r?.data ?? [];
-    const opcoes: OpcaoMelhorEnvio[] = lista.map((o) => ({ id: Number(o.id), servico: String(o.name ?? ""), transportadora: String(o.company?.name ?? ""), preco: o.error ? null : num(o.custom_price ?? o.price), prazo: o.error ? null : num(o.custom_delivery_time ?? o.delivery_time) || null, erro: o.error ? String(o.error) : null }))
+    const opcoes: OpcaoMelhorEnvio[] = lista.map((o) => ({ id: Number(o.id), servico: String(o.name ?? ""), transportadora: String(o.company?.name ?? ""), preco: o.error ? null : num(o.price) || num(o.custom_price), prazo: o.error ? null : num(o.delivery_time) || num(o.custom_delivery_time) || null, erro: o.error ? String(o.error) : null }))
       .sort((a, b) => (a.preco ?? 1e12) - (b.preco ?? 1e12));
     return { origem, destino, volumes, peso, dimensoes: { altura: h, largura: w, comprimento: l }, opcoes };
   });
