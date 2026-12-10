@@ -8,7 +8,7 @@ import { AlertTriangle, Check, ChevronDown, ChevronRight, Loader2, MapPin, Route
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Campo, CardKpi, brl, dataBR, inputCls, nf, sb } from "@/components/logistica/ui";
-import { cargaEntrega, catalogoDoLote, lerTermico } from "@/lib/cotacao-lote";
+import { cargaEntrega, catalogoDoLote, estadoSP, grandeSP, lerTermico } from "@/lib/cotacao-lote";
 import { cargaLitros, compararCorreios, entregasPorViagem } from "@/lib/terceiros";
 import { MotoristasDialog } from "./Motoristas";
 import { PedagiosDialog } from "./Pedagios";
@@ -51,6 +51,11 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
     return { g, rotas: rs.length, entregas: rs.reduce((s, r) => s + Number(r.paradas ?? 0), 0), km: rs.reduce((s, r) => s + Number(r.km_total ?? 0), 0), custo: rs.reduce((s, r) => s + (oc.porRota[r.id]?.total ?? 0), 0), pedagio: rs.reduce((s, r) => s + (oc.porRota[r.id]?.pedagio ?? 0), 0) }; }).filter((x) => x.rotas);
   const proprias = itens.filter((i) => i.modo === "ROTA_PROPRIA");
   const semMapa = proprias.filter((i) => i.lat == null);
+  // regra: estado de SP é rota própria (Grande SP e Interior); Melhor Envio só fora do estado. Entrega do estado que
+  // ainda está como transportadora entra no próximo planejamento — exceto se já tem pedido ativo no Melhor Envio.
+  const pedidoAtivo = (i: any) => !!i.me_status && i.me_status !== "CANCELADA";
+  const foraDaRota = itens.filter((i) => i.modo !== "ROTA_PROPRIA" && estadoSP(i));
+  const entram = foraDaRota.filter((i) => !pedidoAtivo(i)); const comPedido = foraDaRota.filter(pedidoAtivo);
   const porRota = useMemo(() => { const m: Record<string, any[]> = {}; for (const i of proprias) if (i.rota_id) (m[i.rota_id] ??= []).push(i); for (const k in m) m[k].sort((a, b) => a.rota_seq - b.rota_seq); return m; }, [proprias]);
   const origem = origemQ.data?.lat ? { lat: +origemQ.data.lat, lng: +origemQ.data.lng, nome: origemQ.data.nome } : null;
   const diasPeriodo = diasDoPeriodo(cfg);
@@ -100,10 +105,17 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
   }
 
   async function planejar() {
-    if (!proprias.length) { toast.error("Nenhuma entrega marcada como rota própria."); return; }
+    if (!proprias.length && !entram.length) { toast.error("Nenhuma entrega marcada como rota própria."); return; }
     if (!diasPeriodo.length) { toast.error("O período não tem nenhum dia de entrega marcado."); return; }
     try {
-      const falta = proprias.filter((i) => i.lat == null);
+      if (entram.length) {
+        setProg(`Incluindo ${entram.length} entrega(s) do estado de SP na rota própria…`);
+        for (let k = 0; k < entram.length; k += 200) {
+          const r = await sb.from("log_lote_itens").update({ modo: "ROTA_PROPRIA" }).in("id", entram.slice(k, k + 200).map((i) => i.id));
+          if (r.error) throw r.error;
+        }
+      }
+      const falta = [...proprias, ...entram].filter((i) => i.lat == null);
       for (let k = 0; k < falta.length; k++) { setProg(`Localizando endereços ${k + 1}/${falta.length}…`); try { await geo({ data: { itemId: falta[k].id } }); } catch { /* segue: fica sem mapa */ } }
       setProg("Montando as rotas…");
       const r = await plan({ data: { loteId: lote.id, config: cfg } });
@@ -157,9 +169,11 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
         <div className="mt-1 flex gap-1">{DIAS.map((d, k) => { const on = cfg.dias_semana.includes(k); return <button key={d} type="button" onClick={() => setCfg({ ...cfg, dias_semana: on ? cfg.dias_semana.filter((x) => x !== k) : [...cfg.dias_semana, k].sort() })} className={`h-8 rounded-md border px-2 text-xs ${on ? "border-slate-900 bg-slate-900 text-white" : "bg-background"}`}>{d}</button>; })}</div></div>
       <Campo l="Distribuição"><select className={inputCls} value={cfg.distribuir} onChange={(e) => setCfg({ ...cfg, distribuir: e.target.value as any })}><option value="cedo">O quanto antes (menos dias e km)</option><option value="equilibrar">Equilibrar no período (menos entregas por dia)</option></select></Campo>
       <Button onClick={() => void planejar()} disabled={!!prog || !lote}>{prog ? <Loader2 className="size-4 animate-spin" /> : <RouteIcon className="size-4" />}{prog ?? (rotas.length ? "Replanejar rotas" : "Planejar rotas")}</Button>
-      <span className="text-[11px] text-muted-foreground">{diasPeriodo.length} dia(s) de entrega no período · {proprias.length} entrega(s) de rota própria{semMapa.length ? ` · ${semMapa.length} ainda sem localização (localizo ao planejar)` : ""}</span>
+      <span className="text-[11px] text-muted-foreground">{diasPeriodo.length} dia(s) de entrega no período · {proprias.length + entram.length} entrega(s) de rota própria ({[...proprias, ...entram].filter((i) => grandeSP(i.cep)).length} Grande SP · {[...proprias, ...entram].filter((i) => !grandeSP(i.cep)).length} Interior){semMapa.length ? ` · ${semMapa.length} ainda sem localização (localizo ao planejar)` : ""}</span>
     </div>
 
+    {entram.length > 0 && <div className="rounded-md border border-sky-300 bg-sky-50 p-2 text-xs text-sky-900"><b>{entram.length} entrega(s) do estado de SP ainda estão fora da rota própria</b> ({entram.filter((i) => !grandeSP(i.cep)).length} do interior: {[...new Set(entram.filter((i) => !grandeSP(i.cep)).map((i) => i.cidade).filter(Boolean))].slice(0, 6).join(", ")}). Ao clicar em <b>{rotas.length ? "Replanejar rotas" : "Planejar rotas"}</b> elas entram no planejamento — o interior vira rota Interior, feita pelos motoristas terceiros.</div>}
+    {comPedido.length > 0 && <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900"><b>{comPedido.length} entrega(s) do estado de SP já têm pedido no Melhor Envio</b> e ficam fora da rota própria para não sair em dobro: {comPedido.slice(0, 8).map((i) => `linha ${i.linha}${i.cidade ? ` (${i.cidade})` : ""}`).join(", ")}{comPedido.length > 8 ? "…" : ""}. Para levar com os terceiros, cancele o pedido no Melhor Envio e replaneje.</div>}
     {rotas.length > 0 && <>
       <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
         <CardKpi t="Rotas" v={nf(rotas.length)} sub={`${new Set(rotas.map((r) => r.dia).filter(Boolean)).size} dia(s) usados`} borda="border-l-sky-500" />
