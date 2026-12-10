@@ -19,6 +19,7 @@ import { ROT_FONTE, ROT_GRUPO, ROT_MODO, grupoEntrega, prazoRot, visaoExecutiva,
 import { CatalogoItens, EditorTermico, daEdicao, paraEdicao, termicoParaEdicao, type ItemEdit, type TermicoEdit } from "@/components/logistica/lotes/CatalogoItens";
 import { RotaPropria } from "@/components/logistica/lotes/RotaPropria";
 import { VisaoExecutiva } from "@/components/logistica/lotes/VisaoExecutiva";
+import { useCustoOperador } from "@/components/logistica/lotes/useOperador";
 import { gerarHtmlLote, type FiltrosRelatorio, type LinhaRelatorio } from "@/lib/relatorio-lote-html";
 import { DestinatarioDialog, RemetentePainel, StatusPedidoMe, useRemetente } from "@/components/logistica/lotes/PedidoMe";
 import { atualizarPedidosMe, comprarEtiquetasMe, gerarPedidoMe, imprimirEtiquetasMe, removerDoCarrinhoMe } from "@/lib/pedido-me.functions";
@@ -85,6 +86,7 @@ function CotacaoLote() {
   const visiveis = itens.filter((i) => (!termo || `${i.cliente ?? ""} ${i.endereco} ${i.bairro ?? ""} ${i.cidade ?? ""} ${i.cep}`.toLowerCase().includes(termo))
     && (filtro === "todos" || (filtro === "transp" ? !propria(i) : filtro === "propria" ? propria(i) : filtro === "sp" ? cotaLalamove(i.uf) : filtro === "fora" ? !cotaLalamove(i.uf) : i.status === "ERRO" && !propria(i))));
   const rotasXls = useQuery({ queryKey: ["log-lote-rotas", atual], enabled: !!atual, queryFn: async () => ((await sb.from("log_lote_rotas").select("*").eq("lote_id", atual).order("ordem")).data ?? []) as any[] });
+  const opCusto = useCustoOperador(lote, rotasXls.data ?? []);
   const recarregar = () => qc.invalidateQueries({ queryKey: ["log-lote-itens", atual] });
 
   async function ler(f: File) {
@@ -266,14 +268,15 @@ function CotacaoLote() {
     const f: FiltrosRelatorio = { busca: busca.trim() || undefined };
     if (filtro === "transp") f.entrega = "Transportadora"; else if (filtro === "propria") f.entrega = "Rota própria";
     else if (filtro === "sp") f.uf = "SP"; else if (filtro === "fora") f.grupo = ROT_GRUPO.FORA_SP; else if (filtro === "erros") f.situacao = "Com erro";
-    const km = rotas.reduce((s2: number, r: any) => s2 + Number(r.km_total ?? 0), 0); const tarifa = Number(qc.getQueryData(["log-tarifa-nelson-km"]) ?? 1) || 1;
+    const km = rotas.reduce((s2: number, r: any) => s2 + Number(r.km_total ?? 0), 0);
+    const refGsp = Math.round(itens.filter((i) => i.modo === "ROTA_PROPRIA" && i.escolha_preco != null).reduce((s2, i) => s2 + Number(i.escolha_preco), 0) * 100) / 100;
     const html = gerarHtmlLote({
       titulo: `Cotação em lote #${lote.numero} · ${lote.nome}`,
       subtitulo: `${lote.arquivo ?? ""} · cotação ${ROT_MODO[modo]} · ${cat.map((c) => `${c.nome} ${c.peso_kg} kg ${c.altura}×${c.largura}×${c.comprimento} cm`).join(" · ")}`,
       geradoEm: new Date().toLocaleString("pt-BR"), linhas, filtros: f,
-      nelson: { km, custo: Math.round(km * tarifa * 100) / 100, rotas: rotas.length, tarifa },
+      nelson: { km, custo: opCusto.total, rotas: rotas.length, tarifa: opCusto.tarifaNelson, nome: opCusto.rotulo, correios: refGsp || null },
       notas: ["Preços reais do Melhor Envio (conta da Mágio) no momento da cotação; frete real = valor da etiqueta, a cobrar = com margem/arredondamento do lote.",
-        "Grande SP = CEP 01000-000 a 09999-999 (pode ir com o Nelson). Custo do Nelson = km das rotas planejadas × tarifa por km."],
+        `Grande SP = CEP 01000-000 a 09999-999 (rota própria: ${opCusto.rotulo}). ${opCusto.terceiro ? `Custo do terceiro = combustível (km ÷ consumo × preço do litro) + desgaste por km + motorista (horas × R$/h, com mínimo por rota) + extras.` : `Custo do Nelson = km das rotas planejadas × ${opCusto.tarifaNelson.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}/km.`}`],
     });
     const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
     const a = document.createElement("a"); a.href = url; a.download = `cotacao-lote-${lote.numero}-${new Date().toISOString().slice(0, 10)}.html`; a.click();
@@ -361,7 +364,7 @@ function CotacaoLote() {
             <CardKpi t="Fora de SP" v={brl(res.fora.total)} sub={`${res.fora.n} entrega(s)`} />
             {Object.entries(res.porFonte).map(([f, v]) => <CardKpi key={f} t={ROT_FONTE[f] ?? f} v={brl(v.total)} sub={`${v.n} entrega(s)`} borda="border-l-sky-500" />)}
           </div>
-          {lote && <div className="mt-3"><VisaoExecutiva itens={itens} cobrar={cobrar} rotas={rotasXls.data ?? []} /></div>}
+          {lote && <div className="mt-3"><VisaoExecutiva itens={itens} cobrar={cobrar} rotas={rotasXls.data ?? []} operador={opCusto} /></div>}
           {lote && <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/50 p-2 text-sm">
             <b>Cotação</b>
             {(["SEDEX", "CORREIOS", "GERAL"] as ModoCotacao[]).map((m) => <Button key={m} size="sm" variant={modo === m ? "default" : "outline"} disabled={trocandoModo || !!prog} onClick={() => void trocarModo(m)}>{trocandoModo && modo !== m ? <Loader2 className="size-4 animate-spin" /> : null}{ROT_MODO[m]}</Button>)}
@@ -459,7 +462,7 @@ function CotacaoLote() {
 
       {lote && <Secao letra={previa ? "C" : "B"} titulo="Rota própria · Grande SP">
         <p className="mb-2 text-xs text-muted-foreground">Entregas marcadas como rota própria saem da fábrica com carro próprio. Informe o período de entrega (início e prazo final), os dias e a jornada: o sistema agrupa por região, ordena cada rota pelo menor caminho (ida e volta) e mostra o horário previsto de cada entrega. Rotas que não couberem no período ficam sinalizadas.</p>
-        <RotaPropria key={lote.id} lote={lote} itens={itens} onAtualizar={async () => { await recarregar(); await qc.invalidateQueries({ queryKey: ["log-lotes"] }); await rotasXls.refetch(); }} />
+        <RotaPropria key={lote.id} lote={lote} itens={itens} cotando={!!prog} onCotarReferencia={(ids) => processar(lote.id, ids)} onAtualizar={async () => { await recarregar(); await qc.invalidateQueries({ queryKey: ["log-lotes"] }); await rotasXls.refetch(); }} />
       </Secao>}
       <Dialog open={!!edEnd} onOpenChange={(o) => !o && setEdEnd(null)}>
         <DialogContent className="max-w-lg">
