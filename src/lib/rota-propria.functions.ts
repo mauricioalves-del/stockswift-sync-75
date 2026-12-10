@@ -2,7 +2,8 @@
 // agrupamento por região e jornada (regras em rota-propria.ts) e ordem/km/tempo reais pelo OSRM, saindo e voltando à fábrica.
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { haversineKm, lerConfigRota, planejar, somaHora, type PontoRota } from "./rota-propria";
+import { haversineKm, lerConfigRota, planejar, somaHora, type PontoRota, type Regiao } from "./rota-propria";
+import { grandeSP } from "./cotacao-lote";
 import { caixaDe, pracasDoOverpass, pracasNaRota, type Praca } from "./pedagios";
 
 const OSRM = "https://router.project-osrm.org";
@@ -61,8 +62,8 @@ export const planejarRotasLote = createServerFn({ method: "POST" })
     const origem = await origemFabrica();
     const { data: lote } = await adm.from("log_lotes_cotacao").select("id, parametros").eq("id", data.loteId).maybeSingle();
     if (!lote) throw new Error("Lote não encontrado.");
-    const { data: itens } = await adm.from("log_lote_itens").select("id, lat, lng").eq("lote_id", data.loteId).eq("modo", "ROTA_PROPRIA").limit(2000);
-    const pts: PontoRota[] = (itens ?? []).filter((i: any) => i.lat != null && i.lng != null).map((i: any) => ({ id: i.id, lat: +i.lat, lng: +i.lng }));
+    const { data: itens } = await adm.from("log_lote_itens").select("id, lat, lng, cep").eq("lote_id", data.loteId).eq("modo", "ROTA_PROPRIA").limit(2000);
+    const pts: PontoRota[] = (itens ?? []).filter((i: any) => i.lat != null && i.lng != null).map((i: any) => ({ id: i.id, lat: +i.lat, lng: +i.lng, regiao: (grandeSP(i.cep) ? "GRANDE_SP" : "INTERIOR") as Regiao }));
     const semMapa = (itens ?? []).length - pts.length;
     if (!pts.length) throw new Error("Nenhuma entrega de rota própria localizada no mapa. Localize os endereços primeiro.");
 
@@ -93,7 +94,7 @@ export const planejarRotasLote = createServerFn({ method: "POST" })
       // horário previsto em cada entrega: saída + trechos + paradas anteriores
       let t = 0; const etas = ordenados.map((_, i) => { t += legsMin[i] ?? 0; const eta = somaHora(cfg.saida, t); t += cfg.parada_min; return eta; });
       const ins = await adm.from("log_lote_rotas").insert({
-        lote_id: data.loteId, ordem: r.ordem, dia: r.dia, veiculo: r.veiculo, paradas: ordenados.length, km_total: km, duracao_min: duracao,
+        lote_id: data.loteId, ordem: r.ordem, regiao: r.regiao, dia: r.dia, veiculo: r.veiculo, paradas: ordenados.length, km_total: km, duracao_min: duracao,
         saida: cfg.saida, retorno: somaHora(cfg.saida, duracao), acima_jornada: duracao > lim, geometria,
       }).select("id").single();
       if (ins.error) throw new Error(ins.error.message);
@@ -130,7 +131,42 @@ async function pedagiosDasRotas(adm: any, rotas: { id: string; coords: [number, 
   for (const r of rotas) {
     if (!r.coords?.length) continue;
     const lista = pracasNaRota(r.coords, pracas); n += lista.length;
-    await adm.from("log_lote_rotas").update({ pedagios: lista }).eq("id", r.id);
+    await adm.from("log_lote_rotas").update({ pedagios: lista, pedagios_em: new Date().toISOString() }).eq("id", r.id);
   }
   return { fonte, pracas: n };
 }
+
+/** Pedágios automáticos: rotas ainda sem cálculo (planejadas antes, ou com o traçado alterado) ganham o traçado completo
+ *  pelo OSRM, na ordem das entregas (fábrica → entregas → fábrica), e as praças cruzadas. Também marca a região da rota. */
+export const calcularPedagiosLote = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { loteId: string; todas?: boolean }) => { if (!d || !uuid(d.loteId)) throw new Error("Lote inválido."); return { loteId: d.loteId, todas: !!d.todas }; })
+  .handler(async ({ data, context }) => {
+    await exigirGestor(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const adm = supabaseAdmin as any;
+    const origem = await origemFabrica();
+    let q = adm.from("log_lote_rotas").select("id").eq("lote_id", data.loteId);
+    if (!data.todas) q = q.is("pedagios_em", null);
+    const { data: rs } = await q.limit(200);
+    if (!rs?.length) return { rotas: 0, pracas: 0 };
+    const rotas: { id: string; coords: [number, number][] | null }[] = [];
+    for (const r of rs as any[]) {
+      const { data: its } = await adm.from("log_lote_itens").select("lat, lng, cep").eq("rota_id", r.id).order("rota_seq");
+      const ps = ((its ?? []) as any[]).filter((i) => i.lat != null && i.lng != null);
+      const regiao: Regiao = ps.filter((i) => grandeSP(i.cep)).length >= ps.length / 2 ? "GRANDE_SP" : "INTERIOR";
+      let coords: [number, number][] | null = null;
+      if (ps.length) {
+        try {
+          const pts = [origem, ...ps.map((i) => ({ lat: +i.lat, lng: +i.lng })), origem].map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(";");
+          const resp = await fetch(`${OSRM}/route/v1/driving/${pts}?overview=full&geometries=geojson&steps=false`, { headers: UA });
+          const j: any = resp.ok ? await resp.json() : null;
+          if (j?.code === "Ok") coords = j.routes?.[0]?.geometry?.coordinates ?? null;
+        } catch { /* sem OSRM agora: tenta de novo na próxima abertura */ }
+      }
+      await adm.from("log_lote_rotas").update({ regiao }).eq("id", r.id);
+      if (coords) rotas.push({ id: r.id, coords });
+    }
+    const ped = await pedagiosDasRotas(adm, rotas);
+    return { rotas: rotas.length, pracas: ped.pracas };
+  });
