@@ -3,6 +3,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { haversineKm, lerConfigRota, planejar, somaHora, type PontoRota } from "./rota-propria";
+import { caixaDe, pracasDoOverpass, pracasNaRota, type Praca } from "./pedagios";
 
 const OSRM = "https://router.project-osrm.org";
 const UA = { "User-Agent": "Magio-Logistica/1.0 (rota-propria)" };
@@ -20,7 +21,8 @@ async function origemFabrica() {
   return { nome: String(cfg.nome ?? "Fábrica"), lat: +cfg.lat, lng: +cfg.lng };
 }
 
-/** Localiza uma entrega no mapa. Resultado a mais de 100 km da fábrica é descartado (rua homônima em outra cidade) e cai no CEP. */
+/** Localiza uma entrega no mapa (qualquer cidade). O resultado é conferido com o CEP: longe demais da posição do CEP
+ *  (rua homônima em outra cidade) é descartado e fica a posição do CEP. Sem posição de CEP, na Grande SP vale o raio de 100 km da fábrica. */
 export const geocodificarItemLote = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { itemId: string; forcar?: boolean }) => { if (!d || !uuid(d.itemId)) throw new Error("Item inválido."); return { itemId: d.itemId, forcar: !!d.forcar }; })
@@ -33,13 +35,14 @@ export const geocodificarItemLote = createServerFn({ method: "POST" })
     if (it.lat != null && it.lng != null && !data.forcar) return { ok: true, lat: it.lat, lng: it.lng };
     const origem = await origemFabrica();
     const { geocodificar } = await import("./roteirizacao.functions");
+    const cep = String(it.cep ?? "").replace(/\D/g, "");
+    let doCep: { lat: number; lng: number } | null = null;
+    try { const r = await fetch(`https://brasilapi.com.br/api/cep/v2/${cep}`); if (r.ok) { const j: any = await r.json(); const c = j?.location?.coordinates; if (c?.latitude && c?.longitude) doCep = { lat: +c.latitude, lng: +c.longitude }; } } catch { /* segue */ }
     let g = await geocodificar({ endereco: it.endereco, numero: it.numero, bairro: it.bairro, cep: it.cep, cidade: it.cidade ?? "São Paulo", uf: it.uf ?? "SP" });
-    if (g && haversineKm(origem, g) > 100) g = null;
-    if (!g) {
-      const cep = String(it.cep ?? "").replace(/\D/g, "");
-      try { const r = await fetch(`https://brasilapi.com.br/api/cep/v2/${cep}`); if (r.ok) { const j: any = await r.json(); const c = j?.location?.coordinates; if (c?.latitude && c?.longitude) g = { lat: +c.latitude, lng: +c.longitude }; } } catch { /* segue */ }
-      if (g && haversineKm(origem, g) > 100) g = null;
-    }
+    const gsp = /^0\d{7}$/.test(cep);
+    if (g && doCep && haversineKm(doCep, g) > 40) g = null;
+    else if (g && !doCep && gsp && haversineKm(origem, g) > 100) g = null;
+    if (!g) g = doCep;
     if (!g) { await adm.from("log_lote_itens").update({ geo_erro: "Endereço não localizado no mapa — revise rua, número e CEP" }).eq("id", it.id); return { ok: false }; }
     await adm.from("log_lote_itens").update({ lat: g.lat, lng: g.lng, geo_erro: null }).eq("id", it.id);
     return { ok: true, lat: g.lat, lng: g.lng };
@@ -71,16 +74,18 @@ export const planejarRotasLote = createServerFn({ method: "POST" })
     const fator = 1 + cfg.folga_transito_pct / 100; const lim = cfg.jornada_h * 60;
     const rotas: any[] = [];
     for (const r of plano.rotas) {
-      let ordenados = r.pontos, legsMin: number[] = [], km: number | null = null, dirMin: number | null = null, geometria: any = null;
+      let ordenados = r.pontos, legsMin: number[] = [], km: number | null = null, dirMin: number | null = null, geometria: any = null, completa: [number, number][] | null = null;
       try {
         const coords = [origem, ...r.pontos].map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(";");
-        const resp = await fetch(`${OSRM}/trip/v1/driving/${coords}?source=first&roundtrip=true&overview=simplified&geometries=geojson&steps=false`, { headers: UA });
+        const resp = await fetch(`${OSRM}/trip/v1/driving/${coords}?source=first&roundtrip=true&overview=full&geometries=geojson&steps=false`, { headers: UA });
         const j: any = resp.ok ? await resp.json() : null;
         if (j?.code === "Ok" && j.trips?.[0]) {
           const trip = j.trips[0];
           ordenados = r.pontos.map((p, i) => ({ p, pos: j.waypoints[i + 1].waypoint_index })).sort((a, b) => a.pos - b.pos).map((x) => x.p);
           legsMin = (trip.legs ?? []).map((l: any) => (l.duration / 60) * fator);
           km = Math.round(trip.distance / 100) / 10; dirMin = (trip.duration / 60) * fator; geometria = trip.geometry;
+          completa = trip.geometry?.coordinates ?? null; // traçado completo só para achar pedágios; no banco vai o reduzido
+          if (completa && completa.length > 1500) { const passo = Math.ceil(completa.length / 1500); geometria = { ...trip.geometry, coordinates: completa.filter((_: any, k: number) => k % passo === 0 || k === completa!.length - 1) }; }
         }
       } catch { /* sem OSRM: mantém a ordem angular e a estimativa */ }
       if (dirMin == null) { legsMin = []; }
@@ -93,8 +98,39 @@ export const planejarRotasLote = createServerFn({ method: "POST" })
       }).select("id").single();
       if (ins.error) throw new Error(ins.error.message);
       await Promise.all(ordenados.map((p, i) => adm.from("log_lote_itens").update({ rota_id: ins.data.id, rota_seq: i + 1, rota_eta: etas[i] }).eq("id", p.id)));
-      rotas.push({ ordem: r.ordem, dia: r.dia, paradas: ordenados.length, km, duracao_min: duracao });
+      rotas.push({ id: ins.data.id, ordem: r.ordem, dia: r.dia, paradas: ordenados.length, km, duracao_min: duracao, coords: completa });
     }
+    const ped = await pedagiosDasRotas(adm, rotas);
     await adm.from("log_lotes_cotacao").update({ parametros: { ...(lote.parametros ?? {}), rota: cfg } }).eq("id", data.loteId);
-    return { rotas: rotas.length, dias_usados: new Set(rotas.map((r) => r.dia).filter(Boolean)).size, dias_periodo: plano.dias.length, sem_dia: rotas.filter((r) => !r.dia).length, sem_mapa: semMapa, km_total: Math.round(rotas.reduce((s, r) => s + (r.km ?? 0), 0) * 10) / 10 };
+    return { rotas: rotas.length, dias_usados: new Set(rotas.map((r) => r.dia).filter(Boolean)).size, dias_periodo: plano.dias.length, sem_dia: rotas.filter((r) => !r.dia).length, sem_mapa: semMapa, pedagio_fonte: ped.fonte, pracas: ped.pracas, km_total: Math.round(rotas.reduce((s, r) => s + (r.km ?? 0), 0) * 10) / 10 };
   });
+
+/** Pedágios das rotas: busca as praças no traçado (OpenStreetMap/Overpass; novas entram na tabela sem mexer em valores
+ *  já editados) e grava, em cada rota, as praças cruzadas. Sem Overpass, usa as praças já cadastradas. */
+async function pedagiosDasRotas(adm: any, rotas: { id: string; coords: [number, number][] | null }[]) {
+  const todas = rotas.flatMap((r) => r.coords ?? []);
+  if (!todas.length) return { fonte: "sem traçado", pracas: 0 };
+  const bb = caixaDe(todas, 0.01);
+  let fonte = "tabela";
+  try {
+    const q = `[out:json][timeout:25];(node["barrier"="toll_booth"](${bb.s},${bb.w},${bb.n},${bb.e});node["highway"="toll_gantry"](${bb.s},${bb.w},${bb.n},${bb.e}););out tags;`;
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 20000);
+    const r = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", signal: ctl.signal, headers: { ...UA, "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: "data=" + encodeURIComponent(q) });
+    clearTimeout(tm);
+    if (r.ok) {
+      const novas = pracasDoOverpass(((await r.json()) as any)?.elements ?? []);
+      if (novas.length) await adm.from("log_pedagios").upsert(novas.map((p) => ({ ...p, fonte: "OpenStreetMap" })), { onConflict: "osm_id", ignoreDuplicates: true });
+      fonte = "OpenStreetMap";
+    }
+  } catch { /* Overpass fora: segue com a tabela */ }
+  const { data: tab } = await adm.from("log_pedagios").select("osm_id, nome, operador, lat, lng, valor_carro, valor_moto, ativo")
+    .gte("lat", bb.s).lte("lat", bb.n).gte("lng", bb.w).lte("lng", bb.e).limit(5000);
+  const pracas: Praca[] = ((tab ?? []) as any[]).map((p) => ({ ...p, lat: +p.lat, lng: +p.lng }));
+  let n = 0;
+  for (const r of rotas) {
+    if (!r.coords?.length) continue;
+    const lista = pracasNaRota(r.coords, pracas); n += lista.length;
+    await adm.from("log_lote_rotas").update({ pedagios: lista }).eq("id", r.id);
+  }
+  return { fonte, pracas: n };
+}
