@@ -4,6 +4,7 @@ import { Car, MapPinned, Truck } from "lucide-react";
 import { brl, nf } from "@/components/logistica/ui";
 import { ROT_GRUPO, visaoExecutiva, type GrupoExec, type ResumoGrupo } from "@/lib/cotacao-lote";
 import { ROT_STATUS_ME } from "@/lib/pedido-me";
+import { custoPorGrupo } from "./useOperador";
 
 const COR: Record<GrupoExec, string> = { FORA_SP: "border-t-violet-500", INTERIOR_SP: "border-t-sky-500", GRANDE_SP: "border-t-emerald-500" };
 const ICONE: Record<GrupoExec, any> = { FORA_SP: Truck, INTERIOR_SP: MapPinned, GRANDE_SP: Car };
@@ -18,11 +19,12 @@ function Barra({ partes }: { partes: { n: number; cor: string; rot: string }[] }
 }
 const Linha = ({ r, v, forte }: { r: string; v: string; forte?: boolean }) => <div className="flex justify-between gap-2 text-xs"><span className="text-muted-foreground">{r}</span><span className={`tabular-nums ${forte ? "font-semibold" : ""}`}>{v}</span></div>;
 
-export type OperadorResumo = { rotulo: string; total: number; tarifaNelson: number; terceiro: boolean };
+export type OperadorResumo = { rotulo: string; total: number; tarifaNelson: number; terceiro: boolean; porRota: Record<string, { total: number; pedagio: number }>; pedagioTotal: number };
 export function VisaoExecutiva({ itens, cobrar, rotas, operador }: { itens: any[]; cobrar: (i: any) => number | null; rotas: any[]; operador: OperadorResumo }) {
   const v = visaoExecutiva(itens, cobrar);
   const km = rotas.reduce((s, r) => s + Number(r.km_total ?? 0), 0);
   const custoNelson = operador.total; const quem = operador.rotulo;
+  const porGrupo = custoPorGrupo(rotas, operador.porRota, itens);
   const totalFrete = v.FORA_SP.frete + v.INTERIOR_SP.frete;
 
   function Card({ x }: { x: ResumoGrupo }) {
@@ -33,17 +35,19 @@ export function VisaoExecutiva({ itens, cobrar, rotas, operador }: { itens: any[
       <div className="mt-1 flex items-baseline gap-2"><span className="text-3xl font-bold tabular-nums">{nf(x.entregas)}</span><span className="text-xs text-muted-foreground">entrega(s){itens.length ? ` · ${nf((x.entregas / itens.length) * 100, 0)}% do lote` : ""}</span></div>
       {x.grupo !== "GRANDE_SP" && ufs.length > 0 && <div className="text-[11px] text-muted-foreground">{ufs.slice(0, 8).map(([u, n]) => `${u} ${n}`).join(" · ")}{ufs.length > 8 ? " …" : ""}</div>}
 
-      {x.grupo === "GRANDE_SP" ? <div className="mt-2 space-y-1">
+      {x.rotaPropria > 0 && (() => { const cg = porGrupo[x.grupo]; return <div className="mt-2 space-y-1">
         <Linha r={`Rota própria · ${quem}`} v={nf(x.rotaPropria)} forte />
-        <Barra partes={[{ n: x.roteirizadas, cor: "bg-emerald-500", rot: "Roteirizadas" }, { n: x.rotaPropria - x.roteirizadas, cor: "bg-amber-400", rot: "Sem rota" }, { n: x.transportadora, cor: "bg-slate-400", rot: "Por transportadora" }]} />
-        <Linha r="Roteirizadas" v={`${nf(x.roteirizadas)} em ${nf(rotas.length)} rota(s)`} />
+        <Barra partes={[{ n: x.roteirizadas, cor: "bg-emerald-500", rot: "Roteirizadas" }, { n: x.rotaPropria - x.roteirizadas, cor: "bg-amber-400", rot: "Sem rota" }]} />
+        <Linha r="Roteirizadas" v={`${nf(x.roteirizadas)} em ${nf(cg.rotas)} rota(s)`} />
         {x.rotaPropria - x.roteirizadas > 0 && <Linha r="Ainda sem rota" v={nf(x.rotaPropria - x.roteirizadas)} />}
-        <Linha r="Km previstos (ida e volta)" v={nf(km, 1)} />
-        <Linha r={operador.terceiro ? "Custo estimado (combustível + desgaste + motorista)" : `Custo estimado Nelson (${brl(operador.tarifaNelson)}/km)`} v={brl(custoNelson)} forte />
+        <Linha r="Km previstos (ida e volta)" v={nf(cg.km, 1)} />
+        {cg.pedagio > 0 && <Linha r="Pedágios" v={brl(cg.pedagio)} />}
+        <Linha r={operador.terceiro ? "Custo estimado (combustível, desgaste, motorista e pedágio)" : `Custo estimado Nelson (${brl(operador.tarifaNelson)}/km + pedágio)`} v={brl(cg.custo)} forte />
         {x.referencia > 0 && <Linha r="Se fosse por Correios (referência)" v={brl(x.referencia)} />}
-        {x.referencia > 0 && rotas.length > 0 && <Linha r={x.referencia >= custoNelson ? "Economia com a rota própria" : "Correios sairia mais barato em"} v={brl(Math.abs(x.referencia - custoNelson))} forte />}
-        {x.transportadora > 0 && <Linha r="Mandadas por transportadora" v={`${nf(x.transportadora)} · ${brl(x.frete)}`} />}
-      </div> : <div className="mt-2 space-y-1">
+        {x.referencia > 0 && cg.rotas > 0 && <Linha r={x.referencia >= cg.custo ? "Economia com a rota própria" : "Correios sairia mais barato em"} v={brl(Math.abs(x.referencia - cg.custo))} forte />}
+      </div>; })()}
+      {(x.transportadora > 0 || x.rotaPropria === 0) && <div className={`mt-2 space-y-1 ${x.rotaPropria > 0 ? "border-t pt-2" : ""}`}>
+        {x.rotaPropria > 0 && <div className="text-[11px] font-semibold uppercase text-muted-foreground">Por transportadora</div>}
         <Linha r="Cotação" v={`${nf(x.cotadas)} cotadas${x.pendentes ? ` · ${nf(x.pendentes)} pendentes` : ""}${x.erros ? ` · ${nf(x.erros)} com erro` : ""}`} />
         <Barra partes={[{ n: x.cotadas, cor: "bg-emerald-500", rot: "Cotadas" }, { n: x.pendentes, cor: "bg-amber-400", rot: "Pendentes" }, { n: x.erros, cor: "bg-red-500", rot: "Com erro" }]} />
         <Linha r="Frete real" v={brl(x.frete)} forte />
@@ -51,7 +55,6 @@ export function VisaoExecutiva({ itens, cobrar, rotas, operador }: { itens: any[
         <Linha r="Frete médio" v={x.cotadas ? brl(x.frete / x.cotadas) : "—"} />
         <Linha r="Prazo médio (dias úteis)" v={x.prazoMedio != null ? nf(x.prazoMedio, 1) : "—"} />
         <Linha r="Serviço" v={Object.entries(x.servicos).sort((a, b) => b[1] - a[1]).map(([s, n]) => `${s} ${n}`).join(" · ") || "—"} />
-        {x.rotaPropria > 0 && <Linha r="Marcadas como rota própria" v={nf(x.rotaPropria)} />}
       </div>}
 
       {x.transportadora > 0 && <div className="mt-2 border-t pt-2">
