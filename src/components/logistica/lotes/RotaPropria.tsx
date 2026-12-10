@@ -36,11 +36,11 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
   const oc = useCustoOperador(lote, rotas); const op = operadorDoLote(lote);
   const ativos = oc.motoristas.filter((m) => m.ativo);
   // pedágios automáticos: rota sem cálculo (planejada antes, ou recém-trocada) é calculada sozinha ao abrir
-  const pendPed = rotas.filter((r) => !r.pedagios_em && r.km_total != null).map((r) => r.id).join(",");
+  const pendPed = rotas.filter((r) => !r.pedagios_em || r.km_total == null).map((r) => r.id).join(",");
   useEffect(() => {
     if (!pendPed || calcPedag || tentouPed.current === pendPed || !lote?.id) return;
     tentouPed.current = pendPed; setCalcPedag(true);
-    calcPed({ data: { loteId: lote.id } }).then(() => rotasQ.refetch()).catch(() => { /* tenta de novo na próxima abertura */ }).finally(() => setCalcPedag(false));
+    calcPed({ data: { loteId: lote.id } }).then(async () => { await rotasQ.refetch(); await onAtualizar(); }).catch(() => { /* tenta de novo na próxima abertura */ }).finally(() => setCalcPedag(false));
   }, [pendPed]);
   async function recalcularPedagios() {
     setCalcPedag(true);
