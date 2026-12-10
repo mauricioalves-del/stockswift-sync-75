@@ -146,25 +146,38 @@ export const calcularPedagiosLote = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const adm = supabaseAdmin as any;
     const origem = await origemFabrica();
-    let q = adm.from("log_lote_rotas").select("id").eq("lote_id", data.loteId);
-    if (!data.todas) q = q.is("pedagios_em", null);
+    const { data: lote } = await adm.from("log_lotes_cotacao").select("parametros").eq("id", data.loteId).maybeSingle();
+    const cfg = lerConfigRota((lote as any)?.parametros?.rota ?? {}, hojeSP()); const fator = 1 + cfg.folga_transito_pct / 100;
+    let q = adm.from("log_lote_rotas").select("id, km_total, saida").eq("lote_id", data.loteId);
+    if (!data.todas) q = q.or("pedagios_em.is.null,km_total.is.null");
     const { data: rs } = await q.limit(200);
     if (!rs?.length) return { rotas: 0, pracas: 0 };
     const rotas: { id: string; coords: [number, number][] | null }[] = [];
     for (const r of rs as any[]) {
-      const { data: its } = await adm.from("log_lote_itens").select("lat, lng, cep").eq("rota_id", r.id).order("rota_seq");
+      const { data: its } = await adm.from("log_lote_itens").select("id, lat, lng, cep").eq("rota_id", r.id).order("rota_seq");
       const ps = ((its ?? []) as any[]).filter((i) => i.lat != null && i.lng != null);
       const regiao: Regiao = ps.filter((i) => grandeSP(i.cep)).length >= ps.length / 2 ? "GRANDE_SP" : "INTERIOR";
-      let coords: [number, number][] | null = null;
+      let coords: [number, number][] | null = null; let extra: Record<string, unknown> = {};
       if (ps.length) {
         try {
           const pts = [origem, ...ps.map((i) => ({ lat: +i.lat, lng: +i.lng })), origem].map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(";");
           const resp = await fetch(`${OSRM}/route/v1/driving/${pts}?overview=full&geometries=geojson&steps=false`, { headers: UA });
           const j: any = resp.ok ? await resp.json() : null;
-          if (j?.code === "Ok") coords = j.routes?.[0]?.geometry?.coordinates ?? null;
+          if (j?.code === "Ok") {
+            const rt = j.routes?.[0]; coords = rt?.geometry?.coordinates ?? null;
+            // rota que ficou sem km/tempo no planejamento (mapa fora do ar na hora): completa agora pelo mesmo traçado
+            if (r.km_total == null && rt) {
+              const dur = Math.round((rt.duration / 60) * fator + ps.length * cfg.parada_min);
+              let t = 0; const legs = (rt.legs ?? []).map((l: any) => (l.duration / 60) * fator);
+              const etas = ps.map((_, k) => { t += legs[k] ?? 0; const e = somaHora(r.saida ?? cfg.saida, t); t += cfg.parada_min; return e; });
+              const geo = coords && coords.length > 1500 ? { ...rt.geometry, coordinates: coords.filter((_: any, k: number) => k % Math.ceil(coords!.length / 1500) === 0 || k === coords!.length - 1) } : rt.geometry;
+              extra = { km_total: Math.round(rt.distance / 100) / 10, duracao_min: dur, retorno: somaHora(r.saida ?? cfg.saida, dur), acima_jornada: dur > cfg.jornada_h * 60, geometria: geo };
+              await Promise.all(ps.map((i, k) => adm.from("log_lote_itens").update({ rota_eta: etas[k] }).eq("id", i.id)));
+            }
+          }
         } catch { /* sem OSRM agora: tenta de novo na próxima abertura */ }
       }
-      await adm.from("log_lote_rotas").update({ regiao }).eq("id", r.id);
+      await adm.from("log_lote_rotas").update({ regiao, ...extra }).eq("id", r.id);
       if (coords) rotas.push({ id: r.id, coords });
     }
     const ped = await pedagiosDasRotas(adm, rotas);
