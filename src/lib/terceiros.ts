@@ -42,18 +42,19 @@ export function novoMotorista(): Motorista {
 
 export const precoLitro = (p: PrecosCombustivel, c: Combustivel) => (c === "ETANOL" ? p.etanol : c === "DIESEL" ? p.diesel : p.gasolina);
 
-export type CustoRota = { km: number; horas: number; litros: number; combustivel: number; desgaste: number; motorista: number; extras: number; total: number; porKm: number };
-/** Custo da rota: combustível (km ÷ consumo × preço) + desgaste (R$/km) + motorista (horas × R$/h, com mínimo) + extras. */
-export function custoRota(r: { km: number | null; duracao_min: number | null }, m: Motorista, p: PrecosCombustivel, viagens = 1): CustoRota {
+export type CustoRota = { km: number; horas: number; litros: number; combustivel: number; desgaste: number; motorista: number; pedagio: number; extras: number; total: number; porKm: number };
+/** Custo da rota: combustível (km ÷ consumo × preço) + desgaste (R$/km) + motorista (horas × R$/h, com mínimo) + pedágios + extras. */
+export function custoRota(r: { km: number | null; duracao_min: number | null; pedagio?: number | null }, m: Motorista, p: PrecosCombustivel, viagens = 1): CustoRota {
   const km = Math.max(0, Number(r.km ?? 0)); const horas = Math.max(0, Number(r.duracao_min ?? 0)) / 60;
   const litros = m.consumo_km_l > 0 ? km / m.consumo_km_l : 0;
   const combustivel = litros * precoLitro(p, m.combustivel);
   const desgaste = km * m.custo_km_desgaste;
   const motorista = Math.max(m.diaria_minima, horas * m.valor_hora);
   const extras = m.extras_rota * Math.max(1, viagens);
-  const total = combustivel + desgaste + motorista + extras;
+  const pedagio = Math.max(0, Number(r.pedagio ?? 0));
+  const total = combustivel + desgaste + motorista + pedagio + extras;
   const r2 = (v: number) => Math.round(v * 100) / 100;
-  return { km: r2(km), horas: Math.round(horas * 10) / 10, litros: Math.round(litros * 10) / 10, combustivel: r2(combustivel), desgaste: r2(desgaste), motorista: r2(motorista), extras: r2(extras), total: r2(total), porKm: km ? r2(total / km) : 0 };
+  return { km: r2(km), horas: Math.round(horas * 10) / 10, litros: Math.round(litros * 10) / 10, combustivel: r2(combustivel), desgaste: r2(desgaste), motorista: r2(motorista), pedagio: r2(pedagio), extras: r2(extras), total: r2(total), porKm: km ? r2(total / km) : 0 };
 }
 
 /** Quantas entregas cabem por viagem (o que acabar primeiro: peso ou volume). */
