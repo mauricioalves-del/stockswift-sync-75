@@ -49,7 +49,10 @@ export function diasDoPeriodo(c: Pick<ConfigRota, "inicio" | "fim" | "dias_seman
   return out;
 }
 
-export type PontoRota = { id: string; lat: number; lng: number };
+/** Região da rota: Grande SP ou Interior (estado de SP fora da Grande SP). Rotas nunca misturam as duas. */
+export type Regiao = "GRANDE_SP" | "INTERIOR";
+export const ROT_REGIAO: Record<Regiao, string> = { GRANDE_SP: "Grande SP", INTERIOR: "Interior" };
+export type PontoRota = { id: string; lat: number; lng: number; regiao?: Regiao };
 /** Distância em linha reta (km). */
 export function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const R = 6371, r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
@@ -102,10 +105,17 @@ export function agruparRotas(pts: PontoRota[], origem: { lat: number; lng: numbe
 export function planejar(pts: PontoRota[], origem: { lat: number; lng: number }, c: ConfigRota) {
   const dias = diasDoPeriodo(c);
   const vagas = dias.flatMap((dia) => Array.from({ length: c.veiculos }, (_, v) => ({ dia, veiculo: v + 1 })));
-  const minimas = agruparRotas(pts, origem, c);
-  const grupos = c.distribuir === "equilibrar" && vagas.length > minimas.length ? agruparRotas(pts, origem, c, Math.min(vagas.length, pts.length)) : minimas;
-  // ordena por dia: rotas da mesma região ficam em sequência; cada rota pega a próxima vaga (dia 1 carro 1, dia 1 carro 2…)
-  const rotas = grupos.map((g, i) => ({ ordem: i + 1, pontos: g, dia: vagas[i]?.dia ?? null, veiculo: vagas[i]?.veiculo ?? 1, estimativa_min: Math.round(estimarMinutos(g, origem, c)) }));
+  // Grande SP e Interior são planejados separados (uma rota nunca mistura as duas regiões)
+  const regioes = (["GRANDE_SP", "INTERIOR"] as Regiao[]).map((r) => ({ r, pts: pts.filter((p) => (p.regiao ?? "GRANDE_SP") === r) })).filter((x) => x.pts.length);
+  const minPor = regioes.map((x) => agruparRotas(x.pts, origem, c));
+  const minimas = minPor.flat();
+  const equilibrar = c.distribuir === "equilibrar" && vagas.length > minimas.length;
+  const grupos: { g: PontoRota[]; regiao: Regiao }[] = regioes.flatMap((x, k) => {
+    const alvo = equilibrar ? Math.min(x.pts.length, Math.max(minPor[k].length, Math.floor((vagas.length * x.pts.length) / pts.length))) : 0;
+    return (alvo > minPor[k].length ? agruparRotas(x.pts, origem, c, alvo) : minPor[k]).map((g) => ({ g, regiao: x.r }));
+  });
+  // cada rota pega a próxima vaga (dia 1 carro 1, dia 1 carro 2…); rotas da mesma região ficam em sequência
+  const rotas = grupos.map(({ g, regiao }, i) => ({ ordem: i + 1, pontos: g, regiao, dia: vagas[i]?.dia ?? null, veiculo: vagas[i]?.veiculo ?? 1, estimativa_min: Math.round(estimarMinutos(g, origem, c)) }));
   return { dias, vagas: vagas.length, rotas, minimas: minimas.length, cabe: grupos.length <= vagas.length };
 }
 
