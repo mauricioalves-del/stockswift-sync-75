@@ -104,7 +104,7 @@ export function MotoristasDialog({ aberto, onClose }: { aberto: boolean; onClose
           {num("valor_hora", "Motorista (R$/hora de rota)")}
           {num("diaria_minima", "Mínimo por rota (R$)")}
           {num("custo_km_desgaste", "Desgaste/manutenção (R$/km)", "Pneus, óleo, manutenção e depreciação")}
-          {num("extras_rota", "Estacionamento/pedágio por rota (R$)")}
+          {num("extras_rota", "Estacionamento por rota (R$) · pedágio é calculado na rota")}
         </div>
         {sim && <p className="rounded-md bg-muted/40 p-2 text-xs">Simulação · rota de 80 km e 5 h: combustível {brl(sim.combustivel)} ({nf(sim.litros, 1)} L) + desgaste {brl(sim.desgaste)} + motorista {brl(sim.motorista)} + extras {brl(sim.extras)} = <b>{brl(sim.total)}</b> ({brl(sim.porKm)}/km)</p>}
         <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setF(null)}>Voltar</Button><Button disabled={ocupado} onClick={() => void salvar()}>{ocupado ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}Salvar motorista</Button></div>
