@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { sb } from "@/components/logistica/ui";
 import { PRECOS_PADRAO, custoRota, lerMotorista, type CustoRota, type Motorista, type PrecosCombustivel } from "@/lib/terceiros";
 
-export type Operador = { tipo: "NELSON" | "TERCEIRO"; motorista_id?: string | null };
+// equipe: ids dos motoristas na ordem dos carros (carro 1, carro 2…); "NELSON" = Nelson (R$/km)
+export type Operador = { tipo: "NELSON" | "TERCEIRO"; equipe: string[] };
 export type CustoDaRota = { tipo: "NELSON" | "TERCEIRO"; nome: string; total: number; detalhe: CustoRota | null; motorista: Motorista | null };
 
 export function useMotoristas() {
@@ -30,28 +31,40 @@ export function useTarifaNelson() {
 }
 
 export const operadorDoLote = (lote: any): Operador => {
-  const o = lote?.parametros?.rota_operador;
-  return o?.tipo === "TERCEIRO" ? { tipo: "TERCEIRO", motorista_id: o.motorista_id ?? null } : { tipo: "NELSON" };
+  const o = lote?.parametros?.rota_operador ?? {};
+  const eq: string[] = Array.isArray(o.equipe) && o.equipe.length ? o.equipe.map(String) : o.tipo === "TERCEIRO" && o.motorista_id ? [String(o.motorista_id)] : ["NELSON"];
+  return { tipo: eq.some((x) => x !== "NELSON") ? "TERCEIRO" : "NELSON", equipe: eq };
 };
+/** Quem faz a rota: o motorista escolhido na própria rota ou o da equipe pelo número do carro (carro 1 → 1º da equipe…). */
+export const motoristaDaVez = (r: { motorista_id?: string | null; veiculo?: number | null }, equipe: string[]) =>
+  r.motorista_id ?? equipe[(Math.max(1, Number(r.veiculo ?? 1)) - 1) % Math.max(1, equipe.length)] ?? "NELSON";
 export const rotuloMotorista = (m: Motorista) => `${m.nome}${m.veiculo_modelo ? ` · ${m.veiculo_modelo}` : ""} ${m.motor}${m.combustivel === "ETANOL" ? " etanol" : m.combustivel === "DIESEL" ? " diesel" : ""}`.trim();
 
-/** Custo de cada rota e total, conforme quem faz (padrão do lote ou motorista da rota). */
+export type ResumoMotorista = { id: string; nome: string; rotas: number; dias: number; entregas: number; km: number; horas: number; custo: number };
+/** Custo de cada rota e total, conforme quem faz (motorista da rota ou equipe do lote), e resumo por motorista. */
 export function useCustoOperador(lote: any, rotas: any[]) {
   const mot = useMotoristas(); const precos = usePrecosCombustivel(); const tarifa = useTarifaNelson();
   const op = operadorDoLote(lote);
   const p = precos.data ?? PRECOS_PADRAO; const t = tarifa.data ?? 1; const ms = mot.data ?? [];
   const porRota: Record<string, CustoDaRota> = {};
+  const porMot: Record<string, ResumoMotorista & { _dias: Set<string> }> = {};
   let total = 0;
   for (const r of rotas) {
-    const mid = r.motorista_id ?? (op.tipo === "TERCEIRO" ? op.motorista_id : null);
-    const m = mid ? ms.find((x) => x.id === mid) ?? null : null;
+    const mid = motoristaDaVez(r, op.equipe);
+    const m = mid !== "NELSON" ? ms.find((x) => x.id === mid) ?? null : null;
     if (m) { const d = custoRota({ km: r.km_total, duracao_min: r.duracao_min }, m, p); porRota[r.id] = { tipo: "TERCEIRO", nome: m.nome, total: d.total, detalhe: d, motorista: m }; }
     else { const v = Math.round(Number(r.km_total ?? 0) * t * 100) / 100; porRota[r.id] = { tipo: "NELSON", nome: "Nelson", total: v, detalhe: null, motorista: null }; }
     total += porRota[r.id].total;
+    const k = m?.id ?? "NELSON";
+    const x = (porMot[k] ??= { id: k, nome: m?.nome ?? "Nelson", rotas: 0, dias: 0, entregas: 0, km: 0, horas: 0, custo: 0, _dias: new Set() });
+    x.rotas++; x.entregas += Number(r.paradas ?? 0); x.km += Number(r.km_total ?? 0); x.horas += Number(r.duracao_min ?? 0) / 60; x.custo += porRota[r.id].total; if (r.dia) x._dias.add(r.dia);
   }
-  const nomes = [...new Set(Object.values(porRota).map((c) => c.nome))];
-  const mPadrao = op.tipo === "TERCEIRO" && op.motorista_id ? ms.find((x) => x.id === op.motorista_id) ?? null : null;
-  const rotulo = nomes.length > 1 ? "Rota própria (vários)" : nomes.length === 1 ? (nomes[0] === "Nelson" ? "Nelson" : `Terceiro · ${nomes[0]}`) : op.tipo === "TERCEIRO" ? `Terceiro${mPadrao ? ` · ${mPadrao.nome}` : ""}` : "Nelson";
+  const porMotorista: ResumoMotorista[] = Object.values(porMot).map(({ _dias, ...x }) => ({ ...x, dias: _dias.size, custo: Math.round(x.custo * 100) / 100 }));
+  const equipe = op.equipe.map((id) => (id === "NELSON" ? null : ms.find((x) => x.id === id) ?? null));
+  const mPadrao = equipe.find((m) => m) ?? null;
+  const nomes = porMotorista.map((x) => x.nome);
+  const rotulo = nomes.length > 1 ? `${nomes.length} motoristas` : nomes.length === 1 ? (nomes[0] === "Nelson" ? "Nelson" : `Terceiro · ${nomes[0]}`)
+    : op.equipe.length > 1 ? `${op.equipe.length} motoristas` : op.tipo === "TERCEIRO" ? `Terceiro${mPadrao ? ` · ${mPadrao.nome}` : ""}` : "Nelson";
   const terceiro = rotas.length ? Object.values(porRota).some((c) => c.tipo === "TERCEIRO") : op.tipo === "TERCEIRO";
-  return { op, porRota, total: Math.round(total * 100) / 100, rotulo, terceiro, motoristas: ms, precos: p, tarifaNelson: t, mPadrao, carregando: mot.isLoading };
+  return { op, porRota, porMotorista, total: Math.round(total * 100) / 100, rotulo, terceiro, motoristas: ms, precos: p, tarifaNelson: t, equipe, mPadrao, carregando: mot.isLoading };
 }
