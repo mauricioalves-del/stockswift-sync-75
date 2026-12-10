@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, Check, ChevronDown, ChevronRight, Loader2, MapPin, Route as RouteIcon, Scale, Users } from "lucide-react";
+import { AlertTriangle, Check, MapPinned, ChevronDown, ChevronRight, Loader2, MapPin, Route as RouteIcon, Scale, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Campo, CardKpi, brl, dataBR, inputCls, nf, sb } from "@/components/logistica/ui";
@@ -12,6 +12,7 @@ import { cargaEntrega, catalogoDoLote, estadoSP, grandeSP, lerTermico } from "@/
 import { cargaLitros, compararCorreios, entregasPorViagem } from "@/lib/terceiros";
 import { MotoristasDialog } from "./Motoristas";
 import { PedagiosDialog } from "./Pedagios";
+import { ROT_STATUS_END, type StatusEndereco } from "@/lib/endereco";
 import { motoristaDaVez, operadorDoLote, rotuloMotorista, useCustoOperador } from "./useOperador";
 import { calcularPedagiosLote, geocodificarItemLote, planejarRotasLote } from "@/lib/rota-propria.functions";
 import { ROT_REGIAO, ROT_SETOR, CONFIG_ROTA_PADRAO, diasDoPeriodo, lerConfigRota, linksGoogleMaps, type ConfigRota } from "@/lib/rota-propria";
@@ -99,6 +100,26 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
     const r = await sb.from("log_lote_rotas").update({ motorista_id: v || null }).eq("id", rid);
     if (r.error) toast.error(r.error.message); else await rotasQ.refetch();
   }
+  // auditoria de endereço: rua da planilha × CEP; localiza pelo nome oficial do CEP
+  const doEstado = itens.filter((i) => i.modo === "ROTA_PROPRIA" || estadoSP(i));
+  const auditados = doEstado.filter((i) => i.geo_status);
+  const problemas = doEstado.filter((i) => (i.geo_status && i.geo_status !== "OK") || i.geo_fonte === "CEP" || i.geo_erro);
+  const [verAud, setVerAud] = useState(false);
+  async function auditarEnderecos(ids?: string[]) {
+    const lista = ids ? doEstado.filter((i) => ids.includes(i.id)) : doEstado;
+    let k = 0;
+    try {
+      for (const i of lista) { k++; setProg(`Conferindo endereço × CEP ${k}/${lista.length}…`); try { await geo({ data: { itemId: i.id, forcar: true } }); } catch { /* segue */ } }
+      await onAtualizar(); setVerAud(true);
+      if (!ids) toast.success(`Auditoria concluída: ${lista.length} endereço(s) conferidos com o CEP. ${rotas.length ? "Replaneje as rotas para usar as posições corrigidas." : ""}`);
+    } finally { setProg(null); }
+  }
+  async function usarRuaDoCep(i: any) {
+    const r = await sb.from("log_lote_itens").update({ endereco: i.cep_logradouro, bairro: i.cep_bairro ?? i.bairro, cidade: i.cep_cidade ?? i.cidade }).eq("id", i.id);
+    if (r.error) { toast.error(r.error.message); return; }
+    await auditarEnderecos([i.id]); toast.success(`Linha ${i.linha}: endereço ajustado para ${i.cep_logradouro}.`);
+  }
+
   async function cotarReferencia() {
     if (!onCotarReferencia || !semRef.length) return;
     await onCotarReferencia(semRef.map((i) => i.id)); await onAtualizar();
@@ -116,8 +137,9 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
           if (r.error) throw r.error;
         }
       }
-      const falta = [...proprias, ...entram].filter((i) => i.lat == null);
-      for (let k = 0; k < falta.length; k++) { setProg(`Localizando endereços ${k + 1}/${falta.length}…`); try { await geo({ data: { itemId: falta[k].id } }); } catch { /* segue: fica sem mapa */ } }
+      // entrega sem posição ou ainda não conferida com o CEP é auditada e relocalizada antes de montar as rotas
+      const falta = [...proprias, ...entram].filter((i) => i.lat == null || !i.geo_status);
+      for (let k = 0; k < falta.length; k++) { setProg(`Conferindo endereço × CEP e localizando ${k + 1}/${falta.length}…`); try { await geo({ data: { itemId: falta[k].id } }); } catch { /* segue: fica sem mapa */ } }
       setProg("Montando as rotas…");
       const r = await plan({ data: { loteId: lote.id, config: cfg } });
       await onAtualizar(); await rotasQ.refetch();
@@ -141,6 +163,7 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
         <Button size="sm" variant="outline" onClick={() => setDlgMot(true)}><Users className="size-4" />Motoristas e veículos</Button>
         {rotas.length > 0 && <Button size="sm" variant="outline" onClick={() => setDlgPed(true)}>{calcPedag ? <><Loader2 className="size-4 animate-spin" />Calculando pedágios…</> : <>Pedágios {brl(oc.pedagioTotal)}{oc.pedSemValor ? ` · ${oc.pedSemValor} sem valor` : ""}</>}</Button>}
         {rotas.length > 0 && !calcPedag && <Button size="sm" variant="ghost" onClick={() => void recalcularPedagios()} title="Refaz o traçado de cada rota e as praças de pedágio">Recalcular pedágios</Button>}
+        <Button size="sm" variant="outline" disabled={!!prog} onClick={() => void auditarEnderecos()} title="Confere a rua de cada entrega com o CEP dos Correios e relocaliza no mapa"><MapPinned className="size-4" />Auditar endereços × CEP{auditados.length ? ` (${problemas.length} a conferir)` : ""}</Button>
         {onCotarReferencia && semRef.length > 0 && <Button size="sm" variant="outline" disabled={cotando} onClick={() => void cotarReferencia()}>{cotando ? <Loader2 className="size-4 animate-spin" /> : <Scale className="size-4" />}Cotar referência Correios ({semRef.length} sem cotação)</Button>}
         {!ativos.length && !oc.carregando && <span className="text-xs text-muted-foreground">Cadastre um motorista terceiro para calcular combustível, desgaste e remuneração por rota.</span>}
       </div>
@@ -230,6 +253,24 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
           </div>}
         </div>; })}</div>
     </>}
+    {auditados.length > 0 && <div className="rounded-md border p-2 text-xs">
+      <button type="button" className="flex w-full flex-wrap items-center gap-x-3 text-left" onClick={() => setVerAud(!verAud)}>
+        {verAud ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}<b>Auditoria de endereço × CEP</b>
+        <span>{auditados.filter((i) => i.geo_status === "OK" && i.geo_fonte !== "CEP").length} conferem</span>
+        {(["DIVERGENTE", "CIDADE_DIVERGENTE", "CEP_INVALIDO", "CEP_GERAL"] as StatusEndereco[]).map((st) => { const n = auditados.filter((i) => i.geo_status === st).length; return n ? <span key={st} className="text-amber-800">{n} {ROT_STATUS_END[st].toLowerCase()}</span> : null; })}
+        {auditados.some((i) => i.geo_fonte === "CEP") && <span className="text-amber-800">{auditados.filter((i) => i.geo_fonte === "CEP").length} no ponto do CEP (rua não achada no mapa)</span>}
+        {doEstado.length > auditados.length && <span className="text-muted-foreground">{doEstado.length - auditados.length} ainda não auditadas</span>}
+      </button>
+      {verAud && problemas.length > 0 && <table className="mt-2 w-full"><thead><tr className="text-left text-[10px] uppercase text-muted-foreground"><th className="p-1">Linha</th><th className="p-1">Na planilha</th><th className="p-1">No CEP (Correios)</th><th className="p-1">Situação</th><th className="p-1" /></tr></thead>
+        <tbody>{problemas.map((i) => <tr key={i.id} className="border-t align-top">
+          <td className="p-1 font-semibold">{i.linha}{i.cliente ? <div className="font-normal text-muted-foreground">{i.cliente}</div> : null}</td>
+          <td className="p-1">{[i.endereco, i.numero].filter(Boolean).join(", ")}<div className="text-muted-foreground">{[i.bairro, i.cidade].filter(Boolean).join(" · ")} · <span className="font-mono">{i.cep}</span></div></td>
+          <td className="p-1">{i.cep_logradouro ?? (i.geo_status === "CEP_INVALIDO" ? "—" : "(CEP geral)")}<div className="text-muted-foreground">{[i.cep_bairro, i.cep_cidade].filter(Boolean).join(" · ")}</div></td>
+          <td className="p-1"><span className="font-semibold text-amber-800">{i.geo_status ? ROT_STATUS_END[i.geo_status as StatusEndereco] : "—"}</span>{i.geo_fonte ? <div className="text-muted-foreground">no mapa: {i.geo_fonte === "CEP" ? "ponto aproximado do CEP" : `pela ${i.geo_fonte}`}</div> : i.geo_erro ? <div className="text-red-700">não localizado</div> : null}</td>
+          <td className="p-1 text-right">{i.cep_logradouro && i.geo_status !== "OK" && <Button size="sm" variant="outline" disabled={!!prog} onClick={() => void usarRuaDoCep(i)}>Usar rua do CEP</Button>}</td>
+        </tr>)}</tbody></table>}
+      {verAud && !problemas.length && <p className="mt-1 text-muted-foreground">Todos os endereços conferem com o CEP e foram localizados pela rua.</p>}
+    </div>}
     {proprias.some((i) => i.geo_erro) && <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900"><b>Endereços não localizados no mapa (fora das rotas):</b> {proprias.filter((i) => i.geo_erro).map((i) => `linha ${i.linha} (${[i.endereco, i.numero].filter(Boolean).join(", ")}, ${i.cep})`).join("; ")}. Revise o endereço/CEP ou passe para transportadora.</div>}
   </div>;
 }
