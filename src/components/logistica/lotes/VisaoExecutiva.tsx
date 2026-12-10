@@ -1,8 +1,7 @@
-// Visão executiva do lote: três grupos (fora do estado de SP, interior de SP, Grande SP com o Nelson) e, em cada um,
+// Visão executiva do lote: três grupos (fora do estado de SP, interior de SP, Grande SP por rota própria — Nelson ou terceiro) e, em cada um,
 // a situação por status — cotação, serviço escolhido e pedido no Melhor Envio — além de frete, prazo e rotas.
-import { useQuery } from "@tanstack/react-query";
 import { Car, MapPinned, Truck } from "lucide-react";
-import { brl, nf, sb } from "@/components/logistica/ui";
+import { brl, nf } from "@/components/logistica/ui";
 import { ROT_GRUPO, visaoExecutiva, type GrupoExec, type ResumoGrupo } from "@/lib/cotacao-lote";
 import { ROT_STATUS_ME } from "@/lib/pedido-me";
 
@@ -19,14 +18,11 @@ function Barra({ partes }: { partes: { n: number; cor: string; rot: string }[] }
 }
 const Linha = ({ r, v, forte }: { r: string; v: string; forte?: boolean }) => <div className="flex justify-between gap-2 text-xs"><span className="text-muted-foreground">{r}</span><span className={`tabular-nums ${forte ? "font-semibold" : ""}`}>{v}</span></div>;
 
-export function VisaoExecutiva({ itens, cobrar, rotas }: { itens: any[]; cobrar: (i: any) => number | null; rotas: any[] }) {
-  const tarifa = useQuery({ queryKey: ["log-tarifa-nelson-km"], staleTime: 300_000, queryFn: async () => {
-    const { data } = await sb.from("log_tabelas_frete").select("valor_km, observacao, ativo").ilike("observacao", "R$ 1/km%").limit(1);
-    return Number((data as any)?.[0]?.valor_km) || 1;
-  } });
+export type OperadorResumo = { rotulo: string; total: number; tarifaNelson: number; terceiro: boolean };
+export function VisaoExecutiva({ itens, cobrar, rotas, operador }: { itens: any[]; cobrar: (i: any) => number | null; rotas: any[]; operador: OperadorResumo }) {
   const v = visaoExecutiva(itens, cobrar);
   const km = rotas.reduce((s, r) => s + Number(r.km_total ?? 0), 0);
-  const custoNelson = km * (tarifa.data ?? 1);
+  const custoNelson = operador.total; const quem = operador.rotulo;
   const totalFrete = v.FORA_SP.frete + v.INTERIOR_SP.frete;
 
   function Card({ x }: { x: ResumoGrupo }) {
@@ -38,14 +34,14 @@ export function VisaoExecutiva({ itens, cobrar, rotas }: { itens: any[]; cobrar:
       {x.grupo !== "GRANDE_SP" && ufs.length > 0 && <div className="text-[11px] text-muted-foreground">{ufs.slice(0, 8).map(([u, n]) => `${u} ${n}`).join(" · ")}{ufs.length > 8 ? " …" : ""}</div>}
 
       {x.grupo === "GRANDE_SP" ? <div className="mt-2 space-y-1">
-        <Linha r="Rota própria (Nelson)" v={nf(x.rotaPropria)} forte />
+        <Linha r={`Rota própria · ${quem}`} v={nf(x.rotaPropria)} forte />
         <Barra partes={[{ n: x.roteirizadas, cor: "bg-emerald-500", rot: "Roteirizadas" }, { n: x.rotaPropria - x.roteirizadas, cor: "bg-amber-400", rot: "Sem rota" }, { n: x.transportadora, cor: "bg-slate-400", rot: "Por transportadora" }]} />
         <Linha r="Roteirizadas" v={`${nf(x.roteirizadas)} em ${nf(rotas.length)} rota(s)`} />
         {x.rotaPropria - x.roteirizadas > 0 && <Linha r="Ainda sem rota" v={nf(x.rotaPropria - x.roteirizadas)} />}
         <Linha r="Km previstos (ida e volta)" v={nf(km, 1)} />
-        <Linha r={`Custo estimado Nelson (${brl(tarifa.data ?? 1)}/km)`} v={brl(custoNelson)} forte />
+        <Linha r={operador.terceiro ? "Custo estimado (combustível + desgaste + motorista)" : `Custo estimado Nelson (${brl(operador.tarifaNelson)}/km)`} v={brl(custoNelson)} forte />
         {x.referencia > 0 && <Linha r="Se fosse por Correios (referência)" v={brl(x.referencia)} />}
-        {x.referencia > 0 && <Linha r="Economia estimada com o Nelson" v={brl(x.referencia - custoNelson)} forte />}
+        {x.referencia > 0 && rotas.length > 0 && <Linha r={x.referencia >= custoNelson ? "Economia com a rota própria" : "Correios sairia mais barato em"} v={brl(Math.abs(x.referencia - custoNelson))} forte />}
         {x.transportadora > 0 && <Linha r="Mandadas por transportadora" v={`${nf(x.transportadora)} · ${brl(x.frete)}`} />}
       </div> : <div className="mt-2 space-y-1">
         <Linha r="Cotação" v={`${nf(x.cotadas)} cotadas${x.pendentes ? ` · ${nf(x.pendentes)} pendentes` : ""}${x.erros ? ` · ${nf(x.erros)} com erro` : ""}`} />
@@ -69,7 +65,7 @@ export function VisaoExecutiva({ itens, cobrar, rotas }: { itens: any[]; cobrar:
   return <div className="space-y-2">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <div className="text-sm font-semibold">Visão executiva</div>
-      <div className="text-xs text-muted-foreground">Transportadoras {brl(totalFrete)} · Nelson estimado {brl(custoNelson)} · <b className="text-foreground">total logística {brl(totalFrete + custoNelson + v.GRANDE_SP.frete)}</b></div>
+      <div className="text-xs text-muted-foreground">Transportadoras {brl(totalFrete)} · {quem} estimado {brl(custoNelson)} · <b className="text-foreground">total logística {brl(totalFrete + custoNelson + v.GRANDE_SP.frete)}</b></div>
     </div>
     <div className="grid gap-3 md:grid-cols-3"><Card x={v.FORA_SP} /><Card x={v.INTERIOR_SP} /><Card x={v.GRANDE_SP} /></div>
   </div>;
