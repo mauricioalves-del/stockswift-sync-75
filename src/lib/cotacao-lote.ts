@@ -206,6 +206,8 @@ export const prazoRot = (c: Pick<Cotacao, "prazo" | "prazo_min">) => (c.prazo ? 
 // Fora do estado de SP · interior de SP (fora da Grande SP) · Grande SP (rota própria: Nelson ou motorista terceiro).
 export type GrupoExec = "FORA_SP" | "INTERIOR_SP" | "GRANDE_SP";
 export const ROT_GRUPO: Record<GrupoExec, string> = { FORA_SP: "Fora do estado de SP", INTERIOR_SP: "Interior de SP (fora da Grande SP)", GRANDE_SP: "Grande SP (rota própria)" };
+/** Entrega no estado de SP (Grande SP ou interior): vai por rota própria; fora do estado segue nos Correios. */
+export const estadoSP = (i: { uf?: string | null; cep?: string | null }) => { const uf = String(i.uf ?? "").trim().toUpperCase(); return grandeSP(i.cep) || uf === "SP" || (!uf && cepSP(i.cep)); };
 const cepSP = (cep: unknown) => { const d = String(cep ?? "").replace(/\D/g, "").padStart(8, "0"); return d.length === 8 && d >= "01000000" && d <= "19999999"; };
 export function grupoEntrega(i: { uf?: string | null; cep?: string | null }): GrupoExec {
   if (grandeSP(i.cep)) return "GRANDE_SP";
