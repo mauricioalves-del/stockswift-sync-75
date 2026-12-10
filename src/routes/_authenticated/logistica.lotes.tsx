@@ -1,7 +1,8 @@
 // Cotação em lote: importa a planilha de endereços (fluxo recorrente), cota cada entrega no Melhor Envio (SP e fora)
 // e na Lalamove (SP), sugere a opção mais barata e exporta o resultado. Histórico por lote.
 // Cada lote tem um catálogo de itens (valor e medidas por item) e cada entrega usa o seu item × quantidade.
-// Entregas da Grande SP podem ir por rota própria (carro da Mágio), planejada por dia dentro do período de entrega.
+// Entregas do estado de SP (Grande SP e interior) vão por rota própria (Nelson ou motoristas terceiros), planejada por dia
+// dentro do período de entrega; fora do estado segue nos Correios (Melhor Envio).
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,11 +16,11 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { brl, CardKpi, Campo, Hero, inputCls, nf, sb } from "@/components/logistica/ui";
 import { cotarItemLote, diagnosticoCotacaoMe, statusCotacaoLote } from "@/lib/cotacao-lote.functions";
-import { ROT_FONTE, ROT_GRUPO, ROT_MODO, grupoEntrega, prazoRot, visaoExecutiva, cargaEntrega, chaveOpcao, escolherCotacao, modoDoLote, opcoesDoModo, type ModoCotacao, catalogoDoLote, lerTermico, cotaLalamove, grandeSP, lerParametros, novoItem, precoCobrar, prepararLote, resumoLote, type Cotacao, type LinhaLote } from "@/lib/cotacao-lote";
+import { ROT_FONTE, ROT_GRUPO, ROT_MODO, grupoEntrega, prazoRot, visaoExecutiva, cargaEntrega, chaveOpcao, escolherCotacao, modoDoLote, opcoesDoModo, type ModoCotacao, catalogoDoLote, lerTermico, cotaLalamove, grandeSP, estadoSP, lerParametros, novoItem, precoCobrar, prepararLote, resumoLote, type Cotacao, type LinhaLote } from "@/lib/cotacao-lote";
 import { CatalogoItens, EditorTermico, daEdicao, paraEdicao, termicoParaEdicao, type ItemEdit, type TermicoEdit } from "@/components/logistica/lotes/CatalogoItens";
 import { RotaPropria } from "@/components/logistica/lotes/RotaPropria";
 import { VisaoExecutiva } from "@/components/logistica/lotes/VisaoExecutiva";
-import { useCustoOperador } from "@/components/logistica/lotes/useOperador";
+import { custoPorGrupo, useCustoOperador } from "@/components/logistica/lotes/useOperador";
 import { gerarHtmlLote, type FiltrosRelatorio, type LinhaRelatorio } from "@/lib/relatorio-lote-html";
 import { DestinatarioDialog, RemetentePainel, StatusPedidoMe, useRemetente } from "@/components/logistica/lotes/PedidoMe";
 import { atualizarPedidosMe, comprarEtiquetasMe, gerarPedidoMe, imprimirEtiquetasMe, removerDoCarrinhoMe } from "@/lib/pedido-me.functions";
@@ -132,12 +133,12 @@ function CotacaoLote() {
     const { data: l, error } = await sb.from("log_lotes_cotacao").insert({ nome: nome.trim() || previa.arquivo, arquivo: previa.arquivo, parametros, criado_por_nome: u.user?.email ?? null }).select("id").single();
     if (error) { toast.error(error.message); return; }
     const linhas = validas.map((x) => ({ lote_id: l.id, linha: x.linha, cliente: x.cliente, pedido: x.pedido, endereco: x.endereco, numero: x.numero, complemento: x.complemento, bairro: x.bairro, cidade: x.cidade, uf: x.uf, cep: x.cep, peso_kg: x.peso_kg, volumes: x.volumes, valor: x.valor,
-      item_id: idDoNome(x.item), qtd: x.qtd ?? 1, telefone: x.telefone, email: x.email, documento: x.documento, nf_chave: x.nf_chave, modo: gspRota && grandeSP(x.cep) ? "ROTA_PROPRIA" : "COTAR" }));
+      item_id: idDoNome(x.item), qtd: x.qtd ?? 1, telefone: x.telefone, email: x.email, documento: x.documento, nf_chave: x.nf_chave, modo: gspRota && estadoSP(x) ? "ROTA_PROPRIA" : "COTAR" }));
     for (let k = 0; k < linhas.length; k += 500) { const r = await sb.from("log_lote_itens").insert(linhas.slice(k, k + 500)); if (r.error) { toast.error(r.error.message); return; } }
     const { data: ids } = await sb.from("log_lote_itens").select("id").eq("lote_id", l.id).eq("modo", "COTAR").order("linha");
     setPrevia(null); setLoteId(l.id); await qc.invalidateQueries({ queryKey: ["log-lotes"] });
     const nProp = linhas.filter((x) => x.modo === "ROTA_PROPRIA").length;
-    toast.success(`Lote criado com ${linhas.length} endereço(s)${nProp ? ` (${nProp} da Grande SP em rota própria)` : ""}. Cotando…`);
+    toast.success(`Lote criado com ${linhas.length} endereço(s)${nProp ? ` (${nProp} do estado de SP em rota própria)` : ""}. Cotando…`);
     await processar(l.id, (ids ?? []).map((x: any) => x.id));
   }
 
@@ -274,9 +275,10 @@ function CotacaoLote() {
       titulo: `Cotação em lote #${lote.numero} · ${lote.nome}`,
       subtitulo: `${lote.arquivo ?? ""} · cotação ${ROT_MODO[modo]} · ${cat.map((c) => `${c.nome} ${c.peso_kg} kg ${c.altura}×${c.largura}×${c.comprimento} cm`).join(" · ")}`,
       geradoEm: new Date().toLocaleString("pt-BR"), linhas, filtros: f,
-      nelson: { km, custo: opCusto.total, rotas: rotas.length, tarifa: opCusto.tarifaNelson, nome: opCusto.rotulo, correios: refGsp || null },
+      nelson: { km, custo: opCusto.total, rotas: rotas.length, tarifa: opCusto.tarifaNelson, nome: opCusto.rotulo, correios: refGsp || null, pedagio: opCusto.pedagioTotal,
+        grupos: Object.fromEntries((["GRANDE_SP", "INTERIOR_SP"] as const).map((g) => { const c = custoPorGrupo(rotas, opCusto.porRota, itens)[g]; const ref = Math.round(itens.filter((i) => i.modo === "ROTA_PROPRIA" && grupoEntrega(i) === g && i.escolha_preco != null).reduce((s2, i) => s2 + Number(i.escolha_preco), 0) * 100) / 100; return [ROT_GRUPO[g], { ...c, correios: ref || null }]; })) },
       notas: ["Preços reais do Melhor Envio (conta da Mágio) no momento da cotação; frete real = valor da etiqueta, a cobrar = com margem/arredondamento do lote.",
-        `Grande SP = CEP 01000-000 a 09999-999 (rota própria: ${opCusto.rotulo}). ${opCusto.terceiro ? `Custo do terceiro = combustível (km ÷ consumo × preço do litro) + desgaste por km + motorista (horas × R$/h, com mínimo por rota) + extras.` : `Custo do Nelson = km das rotas planejadas × ${opCusto.tarifaNelson.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}/km.`}`],
+        `Estado de SP (Grande SP e interior) vai por rota própria (${opCusto.rotulo}); fora do estado, Correios. Pedágios das praças no traçado de cada rota entram no custo. ${opCusto.terceiro ? `Custo do terceiro = combustível (km ÷ consumo × preço do litro) + desgaste por km + motorista (horas × R$/h, com mínimo por rota) + extras.` : `Custo do Nelson = km das rotas planejadas × ${opCusto.tarifaNelson.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}/km.`}`],
     });
     const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
     const a = document.createElement("a"); a.href = url; a.download = `cotacao-lote-${lote.numero}-${new Date().toISOString().slice(0, 10)}.html`; a.click();
@@ -316,7 +318,7 @@ function CotacaoLote() {
   const faltaPedido = (i: any) => (rem ? pendenciasPedido(i, rem, servicoIdDe(i.cotacoes, i)) : ["carregando remetente"]);
   const prontas = itens.filter((i) => !propria(i) && i.status === "COTADO" && !i.me_status && i.escolha_fonte === "MELHOR_ENVIO");
   const prontasOk = rem ? prontas.filter((i) => !faltaPedido(i).length) : [];
-  const gspCotar = itens.filter((i) => !propria(i) && grandeSP(i.cep)).map((i) => i.id);
+  const gspCotar = itens.filter((i) => !propria(i) && estadoSP(i)).map((i) => i.id);
   const selIds = itens.filter((i) => sel.has(i.id)).map((i) => i.id);
   const todosVis = visiveis.length > 0 && visiveis.every((i) => sel.has(i.id));
   const errosPrev = previa?.linhas.filter((l) => l.erros.length).length ?? 0;
@@ -344,7 +346,7 @@ function CotacaoLote() {
         <div className="mt-1"><CatalogoItens itens={catPrev} onChange={setCatPrev} /></div>
         <div className="mt-2"><EditorTermico v={termPrev} onChange={setTermPrev} /></div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={gspRota} onChange={(e) => setGspRota(e.target.checked)} /><Car className="size-4" />Grande SP vai por rota própria (sem cotação automática; dá para cotar depois)</label>
+          <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={gspRota} onChange={(e) => setGspRota(e.target.checked)} /><Car className="size-4" />Estado de SP (Grande SP e interior) vai por rota própria; fora do estado segue nos Correios</label>
           <Button onClick={() => void criarLote()} disabled={!!prog}><Play className="size-4" />Criar lote e cotar</Button>
         </div>
         <p className="mt-1 text-[11px] text-muted-foreground">Peso, volumes e valor da mercadoria vindos da planilha (por pedido) têm prioridade sobre o item. O valor da mercadoria entra no seguro da cotação real do Melhor Envio. Colunas opcionais: Item (ou Kit/Produto) e Quantidade.</p>
@@ -359,7 +361,7 @@ function CotacaoLote() {
             <CardKpi t="Entregas" v={nf(res.entregas)} sub={`${res.cotadas} cotadas · ${res.erros} com erro${res.pendentes ? ` · ${res.pendentes} pendentes` : ""}${res.rotaPropria.n ? ` · ${res.rotaPropria.n} rota própria` : ""}`} />
             <CardKpi t="Frete real (escolhido)" v={brl(res.total)} sub={res.cotadas ? `média ${brl(res.total / res.cotadas)} · transportadoras` : ""} borda="border-l-emerald-500" />
             <CardKpi t="A cobrar dos clientes" v={brl(totalCobrar)} sub={[parLote.margem_pct ? `margem ${nf(parLote.margem_pct, 1)}%` : "", parLote.arredondar ? "arredondado" : "", term.repassar ? "+ isopor/Gelo-X" : ""].filter(Boolean).join(" · ") || "= frete real"} borda="border-l-violet-500" />
-            <CardKpi t="Rota própria (Grande SP)" v={nf(res.rotaPropria.n)} sub={res.rotaPropria.n ? `${res.rotaPropria.roteirizadas} roteirizadas${res.rotaPropria.referencia ? ` · ref. transportadora ${brl(res.rotaPropria.referencia)}` : ""}` : "nenhuma"} borda="border-l-sky-500" />
+            <CardKpi t="Rota própria (estado de SP)" v={nf(res.rotaPropria.n)} sub={res.rotaPropria.n ? `${res.rotaPropria.roteirizadas} roteirizadas${res.rotaPropria.referencia ? ` · ref. transportadora ${brl(res.rotaPropria.referencia)}` : ""}` : "nenhuma"} borda="border-l-sky-500" />
             <CardKpi t="SP (transportadora)" v={brl(res.sp.total)} sub={`${res.sp.n} entrega(s)`} />
             <CardKpi t="Fora de SP" v={brl(res.fora.total)} sub={`${res.fora.n} entrega(s)`} />
             {Object.entries(res.porFonte).map(([f, v]) => <CardKpi key={f} t={ROT_FONTE[f] ?? f} v={brl(v.total)} sub={`${v.n} entrega(s)`} borda="border-l-sky-500" />)}
@@ -394,7 +396,7 @@ function CotacaoLote() {
             {prog ? <Button size="sm" variant="outline" onClick={() => { parar.current = true; }}><Loader2 className="size-4 animate-spin" />Cotando {prog.feito}/{prog.total} · parar</Button>
               : <>{pendentes.length > 0 && <Button size="sm" onClick={() => atual && void processar(atual, pendentes)}><Play className="size-4" />Cotar pendentes e erros ({pendentes.length})</Button>}
                 <Button size="sm" variant="outline" onClick={() => atual && void processar(atual, itens.filter((i) => !propria(i)).map((i) => i.id))} disabled={!itens.length}><RefreshCw className="size-4" />Recotar transportadoras</Button>
-                {gspCotar.length > 0 && <Button size="sm" variant="outline" onClick={() => void alterar(gspCotar, { modo: "ROTA_PROPRIA" })}><Car className="size-4" />Grande SP → rota própria ({gspCotar.length})</Button>}</>}
+                {gspCotar.length > 0 && <Button size="sm" variant="outline" onClick={() => void alterar(gspCotar, { modo: "ROTA_PROPRIA" })}><Car className="size-4" />Estado de SP → rota própria ({gspCotar.length})</Button>}</>}
             <Button size="sm" variant="outline" onClick={exportar} disabled={!itens.length}><Download className="size-4" />Exportar Excel</Button>
             <Button size="sm" variant="outline" onClick={baixarHtml} disabled={!itens.length}><FileCode className="size-4" />Baixar HTML</Button>
             {pedProg ? <Button size="sm" variant="outline" disabled><Loader2 className="size-4 animate-spin" />{pedProg}</Button>
@@ -460,7 +462,7 @@ function CotacaoLote() {
         </>}
       </Secao>
 
-      {lote && <Secao letra={previa ? "C" : "B"} titulo="Rota própria · Grande SP">
+      {lote && <Secao letra={previa ? "C" : "B"} titulo="Rota própria · Estado de SP">
         <p className="mb-2 text-xs text-muted-foreground">Entregas marcadas como rota própria saem da fábrica com carro próprio. Informe o período de entrega (início e prazo final), os dias e a jornada: o sistema agrupa por região, ordena cada rota pelo menor caminho (ida e volta) e mostra o horário previsto de cada entrega. Rotas que não couberem no período ficam sinalizadas.</p>
         <RotaPropria key={lote.id} lote={lote} itens={itens} cotando={!!prog} onCotarReferencia={(ids) => processar(lote.id, ids)} onAtualizar={async () => { await recarregar(); await qc.invalidateQueries({ queryKey: ["log-lotes"] }); await rotasXls.refetch(); }} />
       </Secao>}
