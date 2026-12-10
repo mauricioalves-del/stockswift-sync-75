@@ -203,9 +203,9 @@ export function resumoLote(itens: readonly { uf: string | null; status: string; 
 export const prazoRot = (c: Pick<Cotacao, "prazo" | "prazo_min">) => (c.prazo ? `${c.prazo_min && c.prazo_min < c.prazo ? `${c.prazo_min}–${c.prazo}` : c.prazo} d` : "");
 
 // ── Visão executiva: três grupos de entrega ──────────────────────────────────────────────────────────────────
-// Fora do estado de SP · interior de SP (fora da Grande SP) · Grande SP (pode ir com o Nelson / rota própria).
+// Fora do estado de SP · interior de SP (fora da Grande SP) · Grande SP (rota própria: Nelson ou motorista terceiro).
 export type GrupoExec = "FORA_SP" | "INTERIOR_SP" | "GRANDE_SP";
-export const ROT_GRUPO: Record<GrupoExec, string> = { FORA_SP: "Fora do estado de SP", INTERIOR_SP: "Interior de SP (fora da Grande SP)", GRANDE_SP: "Grande SP (Nelson)" };
+export const ROT_GRUPO: Record<GrupoExec, string> = { FORA_SP: "Fora do estado de SP", INTERIOR_SP: "Interior de SP (fora da Grande SP)", GRANDE_SP: "Grande SP (rota própria)" };
 const cepSP = (cep: unknown) => { const d = String(cep ?? "").replace(/\D/g, "").padStart(8, "0"); return d.length === 8 && d >= "01000000" && d <= "19999999"; };
 export function grupoEntrega(i: { uf?: string | null; cep?: string | null }): GrupoExec {
   if (grandeSP(i.cep)) return "GRANDE_SP";
