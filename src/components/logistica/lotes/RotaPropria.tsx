@@ -11,6 +11,7 @@ import { Campo, CardKpi, brl, dataBR, inputCls, nf, sb } from "@/components/logi
 import { cargaEntrega, catalogoDoLote, lerTermico } from "@/lib/cotacao-lote";
 import { cargaLitros, compararCorreios, entregasPorViagem } from "@/lib/terceiros";
 import { MotoristasDialog } from "./Motoristas";
+import { PedagiosDialog } from "./Pedagios";
 import { motoristaDaVez, operadorDoLote, rotuloMotorista, useCustoOperador } from "./useOperador";
 import { geocodificarItemLote, planejarRotasLote } from "@/lib/rota-propria.functions";
 import { CONFIG_ROTA_PADRAO, diasDoPeriodo, lerConfigRota, linksGoogleMaps, type ConfigRota } from "@/lib/rota-propria";
@@ -27,7 +28,7 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
   const [cfg, setCfg] = useState<ConfigRota>(lote?.parametros?.rota ? salvo : CONFIG_ROTA_PADRAO(hojeSP()));
   const [prog, setProg] = useState<string | null>(null);
   const [aberta, setAberta] = useState<string | null>(null);
-  const [dlgMot, setDlgMot] = useState(false);
+  const [dlgMot, setDlgMot] = useState(false); const [dlgPed, setDlgPed] = useState(false);
   const origemQ = useQuery({ queryKey: ["log-origem-fabrica"], queryFn: async () => ((await sb.rpc("log_origem_fabrica")).data ?? null) as any });
   const rotasQ = useQuery({ queryKey: ["log-lote-rotas", lote?.id], enabled: !!lote?.id, queryFn: async () => ((await sb.from("log_lote_rotas").select("*").eq("lote_id", lote.id).order("ordem")).data ?? []) as any[] });
   const rotas = rotasQ.data ?? [];
@@ -92,7 +93,7 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
       setProg("Montando as rotas…");
       const r = await plan({ data: { loteId: lote.id, config: cfg } });
       await onAtualizar(); await rotasQ.refetch();
-      const msg = `${r.rotas} rota(s) em ${r.dias_usados} de ${r.dias_periodo} dia(s) · ${nf(r.km_total, 1)} km`;
+      const msg = `${r.rotas} rota(s) em ${r.dias_usados} de ${r.dias_periodo} dia(s) · ${nf(r.km_total, 1)} km · ${r.pracas ?? 0} passagem(ns) por pedágio`;
       if (r.sem_dia) toast.warning(`${msg}. ${r.sem_dia} rota(s) não couberam no período: aumente o prazo, os carros ou a jornada.`);
       else toast.success(msg + (r.sem_mapa ? ` · ${r.sem_mapa} endereço(s) sem localização ficaram fora` : ""));
     } catch (e: any) { toast.error(e?.message ?? "Não consegui montar as rotas."); }
@@ -110,6 +111,7 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
               className={`inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-normal ${on ? "border-slate-900 bg-slate-900 text-white" : "bg-background text-foreground"}`}>
               {on ? <><Check className="size-3.5" /><b>carro {k + 1}</b> · </> : null}{txt}</button>; })}</div></div>
         <Button size="sm" variant="outline" onClick={() => setDlgMot(true)}><Users className="size-4" />Motoristas e veículos</Button>
+        {rotas.length > 0 && <Button size="sm" variant="outline" onClick={() => setDlgPed(true)}>Pedágios {brl(oc.pedagioTotal)}{oc.pedSemValor ? ` · ${oc.pedSemValor} sem valor` : ""}</Button>}
         {onCotarReferencia && semRef.length > 0 && <Button size="sm" variant="outline" disabled={cotando} onClick={() => void cotarReferencia()}>{cotando ? <Loader2 className="size-4 animate-spin" /> : <Scale className="size-4" />}Cotar referência Correios ({semRef.length} sem cotação)</Button>}
         {!ativos.length && !oc.carregando && <span className="text-xs text-muted-foreground">Cadastre um motorista terceiro para calcular combustível, desgaste e remuneração por rota.</span>}
       </div>
@@ -122,6 +124,8 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
       {rotas.length > 0 && veiculosPlanejados !== op.equipe.length && <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-1.5 text-xs text-amber-900">As rotas atuais foram planejadas para {veiculosPlanejados} carro(s) por dia e a equipe tem {op.equipe.length} motorista(s). Clique em <b>Replanejar rotas</b> para dividir as entregas entre a equipe.</div>}
     </div>
     <MotoristasDialog aberto={dlgMot} onClose={() => setDlgMot(false)} />
+    <PedagiosDialog aberto={dlgPed} onClose={() => setDlgPed(false)} pracas={oc.pracasTabela as any}
+      uso={Object.entries(rotas.flatMap((r) => (r.pedagios ?? []) as any[]).reduce((m: Record<string, number>, p: any) => { if (p.osm_id) m[p.osm_id] = (m[p.osm_id] ?? 0) + 1; return m; }, {})).map(([osm_id, passagens]) => ({ osm_id, passagens }))} />
     <div className="grid gap-2 sm:grid-cols-4 lg:grid-cols-8">
       <Campo l="Início das entregas"><input type="date" className={inputCls} value={cfg.inicio} onChange={(e) => setCfg({ ...cfg, inicio: e.target.value })} /></Campo>
       <Campo l="Fim (prazo)"><input type="date" className={inputCls} value={cfg.fim} onChange={(e) => setCfg({ ...cfg, fim: e.target.value })} /></Campo>
@@ -149,14 +153,14 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
         <CardKpi t="Alertas" v={nf(semDia + acima)} sub={semDia || acima ? `${semDia} fora do prazo · ${acima} acima da jornada` : "tudo dentro do prazo"} borda={semDia || acima ? "border-l-amber-500" : "border-l-emerald-500"} />
       </div>
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-        <CardKpi t={`Custo rota própria · ${oc.rotulo}`} v={brl(oc.total)} sub={rotas.length ? `${brl(oc.total / Math.max(1, comp.entregas))} por entrega · ${brl(kmTotal ? oc.total / kmTotal : 0)}/km` : ""} borda="border-l-sky-500" />
+        <CardKpi t={`Custo rota própria · ${oc.rotulo}`} v={brl(oc.total)} sub={rotas.length ? `${brl(oc.total / Math.max(1, comp.entregas))} por entrega · ${brl(kmTotal ? oc.total / kmTotal : 0)}/km${oc.pedagioTotal ? ` · inclui ${brl(oc.pedagioTotal)} de pedágio` : ""}` : ""} borda="border-l-sky-500" />
         <CardKpi t="Se fosse por Correios (Melhor Envio)" v={comp.cobertas ? brl(comp.correios) : "—"} sub={comp.cobertas ? `${comp.cobertas < comp.entregas ? `projetado de ${comp.cobertas} de ${comp.entregas} cotadas` : `${comp.entregas} entregas cotadas`} · ${brl(comp.correios / comp.entregas)} por entrega` : "cote a referência para comparar"} />
         {comp.cobertas > 0 && (() => { const custoCob = comp.custo; const d = comp.correios - custoCob; return <CardKpi t={d >= 0 ? "Rota própria sai mais barato" : "Correios sai mais barato"} v={brl(Math.abs(d))} sub={`${nf(Math.abs(d) / Math.max(1, comp.correios) * 100, 0)}% ${d >= 0 ? "de economia" : "a mais na rota própria"}`} borda={d >= 0 ? "border-l-emerald-500" : "border-l-red-500"} tom={d >= 0 ? "text-emerald-700" : "text-red-700"} />; })()}
-        <CardKpi t="Nelson (referência)" v={brl(Math.round(kmTotal * oc.tarifaNelson * 100) / 100)} sub={`${nf(kmTotal, 1)} km × ${brl(oc.tarifaNelson)}`} />
+        <CardKpi t="Nelson (referência)" v={brl(Math.round((kmTotal * oc.tarifaNelson + oc.pedagioTotal) * 100) / 100)} sub={`${nf(kmTotal, 1)} km × ${brl(oc.tarifaNelson)}${oc.pedagioTotal ? ` + pedágio ${brl(oc.pedagioTotal)}` : ""}`} />
       </div>
       {oc.porMotorista.length > 0 && <div className="overflow-x-auto rounded-lg border"><table className="w-full text-sm">
-        <thead className="bg-muted text-left text-[11px] uppercase text-muted-foreground"><tr><th className="p-2">Motorista</th><th className="p-2 text-right">Rotas</th><th className="p-2 text-right">Dias</th><th className="p-2 text-right">Entregas</th><th className="p-2 text-right">Km</th><th className="p-2 text-right">Horas</th><th className="p-2 text-right">Custo</th><th className="p-2 text-right">Por entrega</th></tr></thead>
-        <tbody>{oc.porMotorista.map((x) => <tr key={x.id} className="border-t"><td className="p-2 font-semibold">{x.nome}</td><td className="p-2 text-right tabular-nums">{x.rotas}</td><td className="p-2 text-right tabular-nums">{x.dias}</td><td className="p-2 text-right tabular-nums">{x.entregas}</td><td className="p-2 text-right tabular-nums">{nf(x.km, 1)}</td><td className="p-2 text-right tabular-nums">{nf(x.horas, 1)}</td><td className="p-2 text-right font-semibold tabular-nums">{brl(x.custo)}</td><td className="p-2 text-right tabular-nums">{brl(x.custo / Math.max(1, x.entregas))}</td></tr>)}</tbody>
+        <thead className="bg-muted text-left text-[11px] uppercase text-muted-foreground"><tr><th className="p-2">Motorista</th><th className="p-2 text-right">Rotas</th><th className="p-2 text-right">Dias</th><th className="p-2 text-right">Entregas</th><th className="p-2 text-right">Km</th><th className="p-2 text-right">Horas</th><th className="p-2 text-right">Pedágio</th><th className="p-2 text-right">Custo</th><th className="p-2 text-right">Por entrega</th></tr></thead>
+        <tbody>{oc.porMotorista.map((x) => <tr key={x.id} className="border-t"><td className="p-2 font-semibold">{x.nome}</td><td className="p-2 text-right tabular-nums">{x.rotas}</td><td className="p-2 text-right tabular-nums">{x.dias}</td><td className="p-2 text-right tabular-nums">{x.entregas}</td><td className="p-2 text-right tabular-nums">{nf(x.km, 1)}</td><td className="p-2 text-right tabular-nums">{nf(x.horas, 1)}</td><td className="p-2 text-right tabular-nums">{x.pedagio ? brl(x.pedagio) : "—"}</td><td className="p-2 text-right font-semibold tabular-nums">{brl(x.custo)}</td><td className="p-2 text-right tabular-nums">{brl(x.custo / Math.max(1, x.entregas))}</td></tr>)}</tbody>
       </table></div>}
       <MapaRotas origem={origem} rotas={mapaRotas} soltos={soltos} />
       <div className="space-y-2">{rotas.map((r) => {
@@ -172,7 +176,7 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
             <span className="text-muted-foreground">{r.paradas} entrega(s) · {nf(r.km_total, 1)} km · {r.saida} → {r.retorno} ({horas(r.duracao_min)})</span>
             {r.acima_jornada && <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700"><AlertTriangle className="size-3.5" />acima da jornada</span>}
             {(() => { const c = oc.porRota[r.id]; const rf = refRota(r.id); if (!c) return null; const v = compararCorreios(c.total, rf.cotadas ? rf.soma : null, rf.cotadas, rf.total);
-              return <span className="ml-auto flex items-center gap-2 text-xs"><span>{c.nome} <b className="tabular-nums">{brl(c.total)}</b></span>
+              return <span className="ml-auto flex items-center gap-2 text-xs"><span>{c.nome} <b className="tabular-nums">{brl(c.total)}</b>{c.pracas.length ? <span className="text-muted-foreground"> · {c.pracas.length} pedágio(s) {brl(c.pedagio)}</span> : null}</span>
                 {v.veredito !== "SEM_REFERENCIA" && <span className={`rounded-full px-2 py-0.5 font-semibold ${v.veredito === "TERCEIRO" ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}`}>Correios {brl(v.correiosRota ?? 0)} · {v.veredito === "TERCEIRO" ? `economia ${brl(v.diferenca ?? 0)}` : `Correios ${brl(-(v.diferenca ?? 0))} mais barato`}</span>}</span>; })()}
           </button>
           {open && <div className="border-t p-2">
@@ -181,9 +185,10 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
                 <option value="">Pela equipe (carro {r.veiculo} → {nomeDe(op.equipe[(Math.max(1, r.veiculo) - 1) % op.equipe.length] ?? "NELSON")})</option>
                 {ativos.map((m) => <option key={m.id} value={m.id}>{rotuloMotorista(m)}</option>)}
               </select></Campo>
-              {(() => { const d = oc.porRota[r.id]?.detalhe; return d ? <span className="pb-2">Combustível {brl(d.combustivel)} ({nf(d.litros, 1)} L) + desgaste {brl(d.desgaste)} + motorista {brl(d.motorista)} ({nf(d.horas, 1)} h){d.extras ? ` + extras ${brl(d.extras)}` : ""} = <b>{brl(d.total)}</b> · {brl(d.porKm)}/km · {brl(d.total / Math.max(1, ps.length))}/entrega</span>
-                : <span className="pb-2">Nelson: {nf(r.km_total, 1)} km × {brl(oc.tarifaNelson)} = <b>{brl(oc.porRota[r.id]?.total ?? 0)}</b></span>; })()}
+              {(() => { const d = oc.porRota[r.id]?.detalhe; return d ? <span className="pb-2">Combustível {brl(d.combustivel)} ({nf(d.litros, 1)} L) + desgaste {brl(d.desgaste)} + motorista {brl(d.motorista)} ({nf(d.horas, 1)} h){d.pedagio ? ` + pedágio ${brl(d.pedagio)}` : ""}{d.extras ? ` + extras ${brl(d.extras)}` : ""} = <b>{brl(d.total)}</b> · {brl(d.porKm)}/km · {brl(d.total / Math.max(1, ps.length))}/entrega</span>
+                : <span className="pb-2">Nelson: {nf(r.km_total, 1)} km × {brl(oc.tarifaNelson)}{oc.porRota[r.id]?.pedagio ? ` + pedágio ${brl(oc.porRota[r.id].pedagio)}` : ""} = <b>{brl(oc.porRota[r.id]?.total ?? 0)}</b></span>; })()}
             </div>
+            {(oc.porRota[r.id]?.pracas.length ?? 0) > 0 && <div className="mb-2 text-xs"><b>Pedágios no caminho:</b> {oc.porRota[r.id].pracas.map((p, k) => <span key={k} className="mr-2">{k + 1}. {p.nome} {p.valor == null ? <span className="text-amber-700">(sem valor)</span> : brl(p.valor)}</span>)}</div>}
             <div className="mb-2 flex flex-wrap gap-2 text-xs">{links.map((l, k) => <a key={k} href={l} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted"><MapPin className="size-3.5" />Google Maps{links.length > 1 ? ` · trecho ${k + 1}/${links.length}` : ""}</a>)}</div>
             <table className="w-full text-sm"><thead><tr className="text-left text-[10px] uppercase text-muted-foreground"><th className="p-1">#</th><th className="p-1">Previsto</th><th className="p-1">Cliente / endereço</th><th className="p-1">Bairro · cidade</th><th className="p-1">CEP</th><th className="p-1 text-right">Correios (ref.)</th></tr></thead>
               <tbody>{ps.map((i) => <tr key={i.id} className="border-t"><td className="p-1 font-semibold">{i.rota_seq}</td><td className="p-1 tabular-nums">{i.rota_eta}</td><td className="p-1">{i.cliente && <b>{i.cliente} · </b>}{[i.endereco, i.numero, i.complemento].filter(Boolean).join(", ")}{i.pedido && <span className="text-xs text-muted-foreground"> · pedido {i.pedido}</span>}</td><td className="p-1 text-xs">{[i.bairro, i.cidade].filter(Boolean).join(" · ")}</td><td className="p-1 font-mono text-xs">{i.cep}</td><td className="p-1 text-right text-xs tabular-nums">{i.escolha_preco != null ? `${brl(Number(i.escolha_preco))}${i.escolha_servico ? ` · ${i.escolha_servico}` : ""}` : "—"}</td></tr>)}</tbody></table>
