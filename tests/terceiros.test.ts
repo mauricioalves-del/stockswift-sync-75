@@ -43,3 +43,36 @@ describe("motoristas terceiros", () => {
     expect(m.nome).toBe("Zé"); expect(m.consumo_km_l).toBe(9.5); expect(m.placa).toBe("ABC1D23"); expect(m.capacidade_kg).toBe(600);
   });
 });
+
+import { pracasNaRota, valorPedagios, pracasDoOverpass } from "../src/lib/pedagios";
+import { estadoSP } from "../src/lib/cotacao-lote";
+describe("pedágios e estado de SP", () => {
+  // traçado reto leste-oeste em -23.51, passando pela praça A (no caminho) e longe da B (pista do outro sentido, ~80 m)
+  const rota: [number, number][] = [[-46.70, -23.51], [-46.80, -23.51], [-46.90, -23.51]];
+  const tab = [
+    { osm_id: "node/1", nome: "A", operador: "X", lat: -23.51005, lng: -46.75, valor_carro: 4.2, valor_moto: 0 },
+    { osm_id: "node/2", nome: "A", operador: "X", lat: -23.51010, lng: -46.7502, valor_carro: 4.2, valor_moto: 0 }, // outra cabine da mesma praça
+    { osm_id: "node/3", nome: "B", operador: "Y", lat: -23.5108, lng: -46.85, valor_carro: 9, valor_moto: 0 },
+  ];
+  test("conta a praça do traçado uma vez e ignora a pista do outro sentido", () => {
+    const l = pracasNaRota(rota, tab);
+    expect(l.map((p) => p.nome)).toEqual(["A"]);
+    expect(valorPedagios(l, tab, "CARRO").total).toBe(4.2);
+    expect(valorPedagios(l, tab, "VAN").total).toBe(8.4);
+    expect(valorPedagios(l, tab.map((p) => ({ ...p, ativo: false })), "CARRO").total).toBe(0);
+  });
+  test("custo da rota soma o pedágio", () => {
+    const m = { ...novoMotorista(), nome: "T", consumo_km_l: 10, custo_km_desgaste: 0, valor_hora: 0, diaria_minima: 0, extras_rota: 0 };
+    expect(custoRota({ km: 10, duracao_min: 60, pedagio: 4.2 }, m, PRECOS_PADRAO).total).toBeCloseTo(6.35 + 4.2, 2);
+  });
+  test("lê valor do Overpass", () => {
+    const p = pracasDoOverpass([{ type: "node", id: 5, lat: -23.5, lon: -46.8, tags: { operator: "CCR AutoBAn", charge: "14.50BRL/motorcar;0.00BRL/motorcycle" } }]);
+    expect(p[0]).toMatchObject({ osm_id: "node/5", operador: "AutoBAn", valor_carro: 14.5, valor_moto: 0 });
+  });
+  test("estado de SP: Grande SP e interior sim, fora do estado não", () => {
+    expect(estadoSP({ uf: "SP", cep: "04058-010" })).toBe(true);
+    expect(estadoSP({ uf: "SP", cep: "13010-000" })).toBe(true);
+    expect(estadoSP({ uf: "", cep: "14010-000" })).toBe(true);
+    expect(estadoSP({ uf: "RJ", cep: "20040-000" })).toBe(false);
+  });
+});
