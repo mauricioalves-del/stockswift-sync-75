@@ -15,7 +15,7 @@ const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(
 
 export function gerarHtmlLote(o: {
   titulo: string; subtitulo: string; geradoEm: string; linhas: LinhaRelatorio[]; filtros: FiltrosRelatorio;
-  notas: string[]; nelson: { km: number; custo: number; rotas: number; tarifa: number };
+  notas: string[]; nelson: { km: number; custo: number; rotas: number; tarifa: number; nome?: string; correios?: number | null };
 }): string {
   return `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -54,10 +54,10 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}.pill{display:i
 <div class="notas">${o.notas.map(esc).join("<br>")}</div>
 </div>
 <script>
-const D=${json(o.linhas)}, F0=${json(o.filtros)}, NELSON=${json(o.nelson)};
+const D=${json(o.linhas)}, F0=${json(o.filtros)}, NELSON=${json(o.nelson)}, GSP="Grande SP (rota própria)", OPN=NELSON.nome||"Nelson";
 const brl=v=>v==null?"—":v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"}), nf=(v,d=0)=>v.toLocaleString("pt-BR",{maximumFractionDigits:d,minimumFractionDigits:d});
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
-const COR={"Fora do estado de SP":"var(--v)","Interior de SP (fora da Grande SP)":"var(--s)","Grande SP (Nelson)":"var(--g)"};
+const COR={"Fora do estado de SP":"var(--v)","Interior de SP (fora da Grande SP)":"var(--s)","Grande SP (rota própria)":"var(--g)"};
 const SEL=[["grupo","Todos os grupos"],["entrega","Transportadora e rota própria"],["uf","Todas as UFs"],["servico","Todos os serviços"],["situacao","Todas as situações"],["pedidoMe","Todos os pedidos"]];
 for(const [k,t] of SEL){const s=document.getElementById("f-"+k);const vs=[...new Set(D.map(r=>r[k]).filter(Boolean))].sort();s.innerHTML='<option value="">'+t+'</option>'+vs.map(v=>'<option>'+esc(v)+'</option>').join("");}
 const COLS=[["linha","#","num"],["cliente","Cliente"],["pedido","Pedido"],["endereco","Endereço"],["cidade","Cidade"],["uf","UF"],["cep","CEP"],["grupo","Grupo"],["entrega","Entrega"],["item","Item"],["qtd","Qtd","num"],["peso","Peso (kg)","num"],["servico","Serviço"],["prazo","Prazo"],["frete","Frete real","num"],["cobrar","A cobrar","num"],["situacao","Situação"],["pedidoMe","Pedido ME"],["rastreio","Rastreio"],["rota","Rota própria"]];
@@ -73,16 +73,16 @@ function card(nome,rs){const tr=rs.filter(r=>r.entrega==="Transportadora"),fr=tr
  const ufs={};rs.forEach(r=>ufs[r.uf]=(ufs[r.uf]||0)+1);const sv={};tr.forEach(r=>{if(r.servico)sv[r.servico]=(sv[r.servico]||0)+1});const pd={};tr.forEach(r=>pd[r.pedidoMe]=(pd[r.pedidoMe]||0)+1);
  const L=(a,b)=>'<div class="ln"><span>'+a+'</span><span>'+b+'</span></div>';
  let h='<div class="gr" style="--c:'+(COR[nome]||"var(--ac)")+'"><h3>'+esc(nome)+'</h3><div class="n">'+rs.length+'</div>';
- if(nome!=="Grande SP (Nelson)")h+=L("UFs",Object.entries(ufs).sort((a,b)=>b[1]-a[1]).map(([u,n])=>u+" "+n).join(" · "));
+ if(nome!==GSP)h+=L("UFs",Object.entries(ufs).sort((a,b)=>b[1]-a[1]).map(([u,n])=>u+" "+n).join(" · "));
  if(tr.length)h+=L("Transportadora",tr.length+" · "+cot+" cotadas")+L("Frete real",brl(fr))+L("A cobrar",brl(cb))+L("Frete médio",cot?brl(fr/cot):"—")+L("Serviços",Object.entries(sv).map(([s,n])=>s+" "+n).join(" · ")||"—")+L("Pedidos",Object.entries(pd).map(([s,n])=>s+" "+n).join(" · "));
  const rp=rs.filter(r=>r.entrega==="Rota própria");if(rp.length)h+=L("Rota própria",rp.length+" · "+rp.filter(r=>r.rota).length+" roteirizadas");
- if(nome==="Grande SP (Nelson)"&&NELSON.rotas)h+=L("Rotas do Nelson",NELSON.rotas+" · "+nf(NELSON.km,1)+" km")+L("Custo estimado ("+brl(NELSON.tarifa)+"/km)",brl(NELSON.custo));
+ if(nome===GSP&&NELSON.rotas){h+=L("Quem faz",OPN)+L("Rotas",NELSON.rotas+" · "+nf(NELSON.km,1)+" km")+L("Custo estimado",brl(NELSON.custo));if(NELSON.correios)h+=L("Se fosse por Correios",brl(NELSON.correios))+L(NELSON.correios>=NELSON.custo?"Economia com a rota própria":"Correios sai mais barato em",brl(Math.abs(NELSON.correios-NELSON.custo)));}
  return h+'</div>';}
 function desenhar(){const rs=filtrar().sort((a,b)=>{const x=a[ord.k],y=b[ord.k];return (x==null?1:y==null?-1:typeof x==="number"?x-y:String(x).localeCompare(String(y),"pt-BR"))*ord.dir;});
  const tr=rs.filter(r=>r.entrega==="Transportadora"),fr=tr.reduce((s,r)=>s+(r.frete||0),0),cb=tr.reduce((s,r)=>s+(r.cobrar||0),0);
  const K=(t,v)=>'<div class="k"><span>'+t+'</span><b>'+v+'</b></div>';
- document.getElementById("kpis").innerHTML=K("Entregas",nf(rs.length))+K("Por transportadora",nf(tr.length))+K("Frete real",brl(fr))+K("A cobrar dos clientes",brl(cb))+K("Rota própria",nf(rs.length-tr.length))+K("Total logística (c/ Nelson)",brl(fr+NELSON.custo));
- const gs=["Fora do estado de SP","Interior de SP (fora da Grande SP)","Grande SP (Nelson)"];document.getElementById("grupos").innerHTML=gs.map(g=>card(g,rs.filter(r=>r.grupo===g))).filter((_,i)=>rs.some(r=>r.grupo===gs[i])).join("");
+ document.getElementById("kpis").innerHTML=K("Entregas",nf(rs.length))+K("Por transportadora",nf(tr.length))+K("Frete real",brl(fr))+K("A cobrar dos clientes",brl(cb))+K("Rota própria",nf(rs.length-tr.length))+K("Total logística (c/ "+OPN+")",brl(fr+NELSON.custo));
+ const gs=["Fora do estado de SP","Interior de SP (fora da Grande SP)",GSP];document.getElementById("grupos").innerHTML=gs.map(g=>card(g,rs.filter(r=>r.grupo===g))).filter((_,i)=>rs.some(r=>r.grupo===gs[i])).join("");
  document.getElementById("cont").textContent=rs.length+" de "+D.length+" entregas";
  document.getElementById("corpo").innerHTML=rs.map(r=>'<tr>'+COLS.map(([k,,c])=>{let v=r[k];if(k==="frete"||k==="cobrar")v=brl(v);else if(k==="peso")v=v?nf(v,2):"";else if(k==="grupo")v='<span class="pill" style="--c:'+(COR[v]||"var(--ac)")+'">'+esc(v)+'</span>';else v=esc(v);return '<td class="'+(c||"")+'">'+v+'</td>'}).join("")+'</tr>').join("")||'<tr><td colspan="'+COLS.length+'" class="mu">Nenhuma entrega com estes filtros.</td></tr>';}
 desenhar();
