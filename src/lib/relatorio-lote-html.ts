@@ -15,7 +15,8 @@ const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(
 
 export function gerarHtmlLote(o: {
   titulo: string; subtitulo: string; geradoEm: string; linhas: LinhaRelatorio[]; filtros: FiltrosRelatorio;
-  notas: string[]; nelson: { km: number; custo: number; rotas: number; tarifa: number; nome?: string; correios?: number | null };
+  notas: string[]; nelson: { km: number; custo: number; rotas: number; tarifa: number; nome?: string; correios?: number | null; pedagio?: number;
+    grupos?: Record<string, { custo: number; km: number; pedagio: number; rotas: number; correios: number | null }> };
 }): string {
   return `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -76,7 +77,8 @@ function card(nome,rs){const tr=rs.filter(r=>r.entrega==="Transportadora"),fr=tr
  if(nome!==GSP)h+=L("UFs",Object.entries(ufs).sort((a,b)=>b[1]-a[1]).map(([u,n])=>u+" "+n).join(" · "));
  if(tr.length)h+=L("Transportadora",tr.length+" · "+cot+" cotadas")+L("Frete real",brl(fr))+L("A cobrar",brl(cb))+L("Frete médio",cot?brl(fr/cot):"—")+L("Serviços",Object.entries(sv).map(([s,n])=>s+" "+n).join(" · ")||"—")+L("Pedidos",Object.entries(pd).map(([s,n])=>s+" "+n).join(" · "));
  const rp=rs.filter(r=>r.entrega==="Rota própria");if(rp.length)h+=L("Rota própria",rp.length+" · "+rp.filter(r=>r.rota).length+" roteirizadas");
- if(nome===GSP&&NELSON.rotas){h+=L("Quem faz",OPN)+L("Rotas",NELSON.rotas+" · "+nf(NELSON.km,1)+" km")+L("Custo estimado",brl(NELSON.custo));if(NELSON.correios)h+=L("Se fosse por Correios",brl(NELSON.correios))+L(NELSON.correios>=NELSON.custo?"Economia com a rota própria":"Correios sai mais barato em",brl(Math.abs(NELSON.correios-NELSON.custo)));}
+ const G=(NELSON.grupos||{})[nome]||(nome===GSP&&!NELSON.grupos?{custo:NELSON.custo,km:NELSON.km,rotas:NELSON.rotas,pedagio:NELSON.pedagio||0,correios:NELSON.correios}:null);
+ if(G&&G.rotas){h+=L("Quem faz",OPN)+L("Rotas",G.rotas+" · "+nf(G.km,1)+" km")+(G.pedagio?L("Pedágios",brl(G.pedagio)):"")+L("Custo estimado",brl(G.custo));if(G.correios)h+=L("Se fosse por Correios",brl(G.correios))+L(G.correios>=G.custo?"Economia com a rota própria":"Correios sai mais barato em",brl(Math.abs(G.correios-G.custo)));}
  return h+'</div>';}
 function desenhar(){const rs=filtrar().sort((a,b)=>{const x=a[ord.k],y=b[ord.k];return (x==null?1:y==null?-1:typeof x==="number"?x-y:String(x).localeCompare(String(y),"pt-BR"))*ord.dir;});
  const tr=rs.filter(r=>r.entrega==="Transportadora"),fr=tr.reduce((s,r)=>s+(r.frete||0),0),cb=tr.reduce((s,r)=>s+(r.cobrar||0),0);
