@@ -14,7 +14,7 @@ import { MotoristasDialog } from "./Motoristas";
 import { PedagiosDialog } from "./Pedagios";
 import { motoristaDaVez, operadorDoLote, rotuloMotorista, useCustoOperador } from "./useOperador";
 import { calcularPedagiosLote, geocodificarItemLote, planejarRotasLote } from "@/lib/rota-propria.functions";
-import { ROT_REGIAO, CONFIG_ROTA_PADRAO, diasDoPeriodo, lerConfigRota, linksGoogleMaps, type ConfigRota } from "@/lib/rota-propria";
+import { ROT_REGIAO, ROT_SETOR, CONFIG_ROTA_PADRAO, diasDoPeriodo, lerConfigRota, linksGoogleMaps, type ConfigRota } from "@/lib/rota-propria";
 import { CORES_ROTA, MapaRotas, type RotaMapa } from "./MapaRotas";
 
 const DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -26,7 +26,8 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
   const geo = useServerFn(geocodificarItemLote); const plan = useServerFn(planejarRotasLote); const calcPed = useServerFn(calcularPedagiosLote);
   const [calcPedag, setCalcPedag] = useState(false); const tentouPed = useRef<string>("");
   const salvo = lerConfigRota(lote?.parametros?.rota ?? {}, hojeSP());
-  const [cfg, setCfg] = useState<ConfigRota>(lote?.parametros?.rota ? salvo : CONFIG_ROTA_PADRAO(hojeSP()));
+  // "por região" é o padrão (planos antigos estavam em "o quanto antes" só por ser o padrão da época)
+  const [cfg, setCfg] = useState<ConfigRota>(lote?.parametros?.rota ? { ...salvo, distribuir: salvo.distribuir === "equilibrar" || lote?.parametros?.rota?.distribuir_escolhido ? salvo.distribuir : "regioes" } : CONFIG_ROTA_PADRAO(hojeSP()));
   const [prog, setProg] = useState<string | null>(null);
   const [aberta, setAberta] = useState<string | null>(null);
   const [dlgMot, setDlgMot] = useState(false); const [dlgPed, setDlgPed] = useState(false);
@@ -167,7 +168,7 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
     <div className="flex flex-wrap items-end gap-3">
       <div className="text-[11px] font-semibold text-muted-foreground">Dias de entrega
         <div className="mt-1 flex gap-1">{DIAS.map((d, k) => { const on = cfg.dias_semana.includes(k); return <button key={d} type="button" onClick={() => setCfg({ ...cfg, dias_semana: on ? cfg.dias_semana.filter((x) => x !== k) : [...cfg.dias_semana, k].sort() })} className={`h-8 rounded-md border px-2 text-xs ${on ? "border-slate-900 bg-slate-900 text-white" : "bg-background"}`}>{d}</button>; })}</div></div>
-      <Campo l="Distribuição"><select className={inputCls} value={cfg.distribuir} onChange={(e) => setCfg({ ...cfg, distribuir: e.target.value as any })}><option value="cedo">O quanto antes (menos dias e km)</option><option value="equilibrar">Equilibrar no período (menos entregas por dia)</option></select></Campo>
+      <Campo l="Como montar as rotas"><select className={inputCls} value={cfg.distribuir} onChange={(e) => setCfg({ ...cfg, distribuir: e.target.value as any, distribuir_escolhido: true } as any)}><option value="regioes">Por região: Norte, Leste, Sul, Oeste + Interior (1 rota cada)</option><option value="cedo">Pela jornada: o quanto antes (menos dias e km)</option><option value="equilibrar">Pela jornada: equilibrar no período</option></select></Campo>
       <Button onClick={() => void planejar()} disabled={!!prog || !lote}>{prog ? <Loader2 className="size-4 animate-spin" /> : <RouteIcon className="size-4" />}{prog ?? (rotas.length ? "Replanejar rotas" : "Planejar rotas")}</Button>
       <span className="text-[11px] text-muted-foreground">{diasPeriodo.length} dia(s) de entrega no período · {proprias.length + entram.length} entrega(s) de rota própria ({[...proprias, ...entram].filter((i) => grandeSP(i.cep)).length} Grande SP · {[...proprias, ...entram].filter((i) => !grandeSP(i.cep)).length} Interior){semMapa.length ? ` · ${semMapa.length} ainda sem localização (localizo ao planejar)` : ""}</span>
     </div>
@@ -203,7 +204,8 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
             {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
             <span className="inline-block size-3 rounded-full" style={{ background: cor }} />
             <b>Rota {r.ordem}</b>
-            <span className={`rounded px-1.5 text-[11px] font-semibold ${r.regiao === "INTERIOR" ? "bg-sky-100 text-sky-800" : "bg-emerald-100 text-emerald-800"}`}>{ROT_REGIAO[(r.regiao ?? "GRANDE_SP") as "GRANDE_SP"]}</span>
+            <span className={`rounded px-1.5 text-[11px] font-semibold ${r.regiao === "INTERIOR" ? "bg-sky-100 text-sky-800" : "bg-emerald-100 text-emerald-800"}`}>{r.setor && r.setor !== "INTERIOR" ? `Grande SP · ${ROT_SETOR[r.setor as "NORTE"]}` : ROT_REGIAO[(r.regiao ?? "GRANDE_SP") as "GRANDE_SP"]}</span>
+            {r.setor && r.setor !== "INTERIOR" && ps.some((i) => !grandeSP(i.cep)) && <span className="rounded bg-sky-50 px-1.5 text-[11px] text-sky-800">+ {ps.filter((i) => !grandeSP(i.cep)).length} do interior no caminho</span>}
             <span className={r.dia ? "" : "font-semibold text-red-700"}>{r.dia ? `${diaSemana(r.dia)} ${dataBR(r.dia)}` : "Não coube no período"}</span>
             <span className="rounded bg-muted px-1.5 text-xs">carro {r.veiculo} · {nomeDe(motoristaDaVez(r, op.equipe))}{r.motorista_id ? " (trocado)" : ""}</span>
             <span className="text-muted-foreground">{r.paradas} entrega(s) · {nf(r.km_total, 1)} km · {r.saida} → {r.retorno} ({horas(r.duracao_min)})</span>
