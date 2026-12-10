@@ -94,7 +94,7 @@ export const planejarRotasLote = createServerFn({ method: "POST" })
       // horário previsto em cada entrega: saída + trechos + paradas anteriores
       let t = 0; const etas = ordenados.map((_, i) => { t += legsMin[i] ?? 0; const eta = somaHora(cfg.saida, t); t += cfg.parada_min; return eta; });
       const ins = await adm.from("log_lote_rotas").insert({
-        lote_id: data.loteId, ordem: r.ordem, regiao: r.regiao, dia: r.dia, veiculo: r.veiculo, paradas: ordenados.length, km_total: km, duracao_min: duracao,
+        lote_id: data.loteId, ordem: r.ordem, regiao: r.regiao, setor: r.setor, dia: r.dia, veiculo: r.veiculo, paradas: ordenados.length, km_total: km, duracao_min: duracao,
         saida: cfg.saida, retorno: somaHora(cfg.saida, duracao), acima_jornada: duracao > lim, geometria,
       }).select("id").single();
       if (ins.error) throw new Error(ins.error.message);
