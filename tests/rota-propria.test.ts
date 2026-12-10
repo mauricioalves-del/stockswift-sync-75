@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { agruparRotas, diasDoPeriodo, lerConfigRota, linksGoogleMaps, planejar, proximaSemana, somaHora } from "../src/lib/rota-propria";
+import { rotasPorRegiao, setorDe, agruparRotas, diasDoPeriodo, lerConfigRota, linksGoogleMaps, planejar, proximaSemana, somaHora } from "../src/lib/rota-propria";
 import { cargaEntrega, catalogoDoLote, grandeSP, prepararLote, resumoLote } from "../src/lib/cotacao-lote";
 
 const fab = { lat: -23.592, lng: -46.679 };
@@ -20,7 +20,7 @@ describe("rota própria", () => {
     expect(Math.max(...g.map((x) => x.length))).toBeLessThanOrEqual(12);
   });
   test("cedo usa o mínimo de rotas; equilibrar espalha nos dias do período", () => {
-    const c = lerConfigRota({ inicio: "2026-12-14", fim: "2026-12-18", jornada_h: 12 }, "2026-12-09");
+    const c = lerConfigRota({ inicio: "2026-12-14", fim: "2026-12-18", jornada_h: 12, distribuir: "cedo" }, "2026-12-09");
     const cedo = planejar(pts, fab, c);
     const eq = planejar(pts, fab, { ...c, distribuir: "equilibrar" });
     expect(eq.rotas.length).toBe(5);
@@ -29,7 +29,7 @@ describe("rota própria", () => {
     expect(cedo.rotas[0].dia).toBe("2026-12-14");
   });
   test("rotas além da capacidade do período ficam sem dia", () => {
-    const c = lerConfigRota({ inicio: "2026-12-14", fim: "2026-12-14", max_paradas: 10 }, "2026-12-09");
+    const c = lerConfigRota({ inicio: "2026-12-14", fim: "2026-12-14", max_paradas: 10, distribuir: "cedo" }, "2026-12-09");
     const p = planejar(pts, fab, c);
     expect(p.cabe).toBe(false);
     expect(p.rotas.filter((r) => r.dia === null).length).toBe(p.rotas.length - 1);
@@ -156,5 +156,28 @@ describe("rota própria · Grande SP e Interior", () => {
       for (const r of p.rotas) expect(r.regiao).toBe(r.pontos[0].regiao);
       expect(p.rotas.some((r) => r.regiao === "INTERIOR")).toBe(true);
     }
+  });
+});
+
+describe("rota própria · por região", () => {
+  test("4 setores da Grande SP + 1 Interior; interior no caminho entra na rota do setor", () => {
+    const interior = [
+      { id: "camp", lat: -22.906, lng: -47.061, regiao: "INTERIOR" as const },
+      { id: "arq", lat: -21.794, lng: -48.175, regiao: "INTERIOR" as const },
+      { id: "mogi", lat: -22.372, lng: -46.942, regiao: "INTERIOR" as const },
+      // Itapevi-ish, quase colado numa entrega da rota Oeste: deve ir junto com o Oeste
+      { id: "perto", lat: fab.lat + 0.02, lng: fab.lng - 0.26, regiao: "INTERIOR" as const },
+    ];
+    const gsp = pts.map((p) => ({ ...p, regiao: "GRANDE_SP" as const }));
+    const r = rotasPorRegiao([...gsp, ...interior], fab);
+    expect(r.map((x) => x.setor)).toEqual(["NORTE", "LESTE", "SUL", "OESTE", "INTERIOR"]);
+    expect(r.flatMap((x) => x.pontos).length).toBe(gsp.length + interior.length);
+    const oeste = r.find((x) => x.setor === "OESTE")!; const inte = r.find((x) => x.setor === "INTERIOR")!;
+    expect(oeste.pontos.some((p) => p.id === "perto")).toBe(true);
+    expect(inte.pontos.map((p) => p.id).sort()).toEqual(["arq", "camp", "mogi"]);
+    for (const x of r.filter((y) => y.setor !== "INTERIOR")) for (const p of x.pontos.filter((q) => q.regiao === "GRANDE_SP")) expect(setorDe(p, fab)).toBe(x.setor);
+    const c = lerConfigRota({ inicio: "2026-12-14", fim: "2026-12-18", veiculos: 2 }, "2026-12-09");
+    const p = planejar([...gsp, ...interior], fab, c);
+    expect(p.rotas.length).toBe(5); expect(p.rotas.every((x) => x.dia)).toBe(true);
   });
 });
