@@ -1,12 +1,17 @@
 // Rota própria (carro da Mágio) para as entregas da Grande SP do lote: período de entrega (início/fim), dias da semana,
 // jornada e tempo por parada → rotas por dia, com horário previsto por entrega, mapa e links do Google Maps.
+// Quem faz: Nelson (R$/km) ou motorista terceiro (combustível + desgaste + motorista), com comparação contra os Correios.
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, ChevronDown, ChevronRight, Loader2, MapPin, Route as RouteIcon } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Loader2, MapPin, Route as RouteIcon, Scale, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Campo, CardKpi, dataBR, inputCls, nf, sb } from "@/components/logistica/ui";
+import { Campo, CardKpi, brl, dataBR, inputCls, nf, sb } from "@/components/logistica/ui";
+import { cargaEntrega, catalogoDoLote, lerTermico } from "@/lib/cotacao-lote";
+import { cargaLitros, compararCorreios, entregasPorViagem } from "@/lib/terceiros";
+import { MotoristasDialog } from "./Motoristas";
+import { operadorDoLote, rotuloMotorista, useCustoOperador } from "./useOperador";
 import { geocodificarItemLote, planejarRotasLote } from "@/lib/rota-propria.functions";
 import { CONFIG_ROTA_PADRAO, diasDoPeriodo, lerConfigRota, linksGoogleMaps, type ConfigRota } from "@/lib/rota-propria";
 import { CORES_ROTA, MapaRotas, type RotaMapa } from "./MapaRotas";
@@ -16,15 +21,18 @@ const hojeSP = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10
 const diaSemana = (d: string) => DIAS[new Date(`${d}T12:00:00Z`).getUTCDay()];
 const horas = (min: number | null | undefined) => (min == null ? "—" : `${Math.floor(min / 60)}h${String(Math.round(min % 60)).padStart(2, "0")}`);
 
-export function RotaPropria({ lote, itens, onAtualizar }: { lote: any; itens: any[]; onAtualizar: () => Promise<void> | void }) {
+export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotando }: { lote: any; itens: any[]; onAtualizar: () => Promise<void> | void; onCotarReferencia?: (ids: string[]) => Promise<void>; cotando?: boolean }) {
   const geo = useServerFn(geocodificarItemLote); const plan = useServerFn(planejarRotasLote);
   const salvo = lerConfigRota(lote?.parametros?.rota ?? {}, hojeSP());
   const [cfg, setCfg] = useState<ConfigRota>(lote?.parametros?.rota ? salvo : CONFIG_ROTA_PADRAO(hojeSP()));
   const [prog, setProg] = useState<string | null>(null);
   const [aberta, setAberta] = useState<string | null>(null);
+  const [dlgMot, setDlgMot] = useState(false);
   const origemQ = useQuery({ queryKey: ["log-origem-fabrica"], queryFn: async () => ((await sb.rpc("log_origem_fabrica")).data ?? null) as any });
   const rotasQ = useQuery({ queryKey: ["log-lote-rotas", lote?.id], enabled: !!lote?.id, queryFn: async () => ((await sb.from("log_lote_rotas").select("*").eq("lote_id", lote.id).order("ordem")).data ?? []) as any[] });
   const rotas = rotasQ.data ?? [];
+  const oc = useCustoOperador(lote, rotas); const op = operadorDoLote(lote);
+  const ativos = oc.motoristas.filter((m) => m.ativo);
   const proprias = itens.filter((i) => i.modo === "ROTA_PROPRIA");
   const semMapa = proprias.filter((i) => i.lat == null);
   const porRota = useMemo(() => { const m: Record<string, any[]> = {}; for (const i of proprias) if (i.rota_id) (m[i.rota_id] ??= []).push(i); for (const k in m) m[k].sort((a, b) => a.rota_seq - b.rota_seq); return m; }, [proprias]);
@@ -35,6 +43,39 @@ export function RotaPropria({ lote, itens, onAtualizar }: { lote: any; itens: an
   const rotulo = (i: any) => `${i.cliente ? `${i.cliente} · ` : ""}${[i.endereco, i.numero].filter(Boolean).join(", ")}`;
   const mapaRotas: RotaMapa[] = useMemo(() => rotas.map((r) => ({ id: r.id, ordem: r.ordem, geometria: r.geometria, paradas: (porRota[r.id] ?? []).filter((i) => i.lat != null).map((i) => ({ seq: i.rota_seq, lat: +i.lat, lng: +i.lng, rotulo: rotulo(i) })) })), [rotas, porRota]);
   const soltos = useMemo(() => proprias.filter((i) => !i.rota_id && i.lat != null).map((i) => ({ lat: +i.lat, lng: +i.lng, rotulo: rotulo(i) })), [proprias]);
+
+  // carga média por entrega (peso e volume das caixas) → quantas cabem no veículo do terceiro
+  const cargaMedia = useMemo(() => {
+    const cat = catalogoDoLote(lote?.parametros); const term = lerTermico(lote?.parametros?.termico);
+    if (!proprias.length) return null;
+    let kg = 0, l = 0; for (const i of proprias) { const c = cargaEntrega(i, cat, term); kg += c.peso; l += cargaLitros(c.altura, c.largura, c.comprimento, c.volumes); }
+    return { kg: kg / proprias.length, litros: l / proprias.length };
+  }, [proprias, lote]);
+  const cap = oc.mPadrao && cargaMedia ? entregasPorViagem(oc.mPadrao, cargaMedia) : null;
+  // Correios (referência) por rota: soma da cotação escolhida das entregas da rota
+  const refRota = (rid: string) => { const ps = porRota[rid] ?? []; const q = ps.filter((i) => i.escolha_preco != null); return { soma: q.reduce((s, i) => s + Number(i.escolha_preco), 0), cotadas: q.length, total: ps.length }; };
+  const semRef = proprias.filter((i) => i.escolha_preco == null);
+  const comp = (() => {
+    let custo = 0, correios = 0, cobertas = 0, entregas = 0;
+    for (const r of rotas) { const rf = refRota(r.id); const c = compararCorreios(oc.porRota[r.id]?.total ?? 0, rf.cotadas ? rf.soma : null, rf.cotadas, rf.total); custo += oc.porRota[r.id]?.total ?? 0; entregas += rf.total; if (c.veredito !== "SEM_REFERENCIA") { correios += c.correiosRota ?? 0; cobertas += rf.total; } }
+    return { custo, correios, cobertas, entregas };
+  })();
+
+  async function salvarOperador(v: string) {
+    const novo = v === "NELSON" ? { tipo: "NELSON" } : { tipo: "TERCEIRO", motorista_id: v };
+    const r = await sb.from("log_lotes_cotacao").update({ parametros: { ...(lote.parametros ?? {}), rota_operador: novo } }).eq("id", lote.id);
+    if (r.error) { toast.error(r.error.message); return; }
+    await onAtualizar();
+  }
+  async function motoristaDaRota(rid: string, v: string) {
+    const r = await sb.from("log_lote_rotas").update({ motorista_id: v || null }).eq("id", rid);
+    if (r.error) toast.error(r.error.message); else await rotasQ.refetch();
+  }
+  async function cotarReferencia() {
+    if (!onCotarReferencia || !semRef.length) return;
+    await onCotarReferencia(semRef.map((i) => i.id)); await onAtualizar();
+    toast.success(`Referência dos Correios cotada para ${semRef.length} entrega(s).`);
+  }
 
   async function planejar() {
     if (!proprias.length) { toast.error("Nenhuma entrega marcada como rota própria."); return; }
@@ -54,6 +95,24 @@ export function RotaPropria({ lote, itens, onAtualizar }: { lote: any; itens: an
 
   const num = (k: keyof ConfigRota, v: string) => setCfg({ ...cfg, [k]: v === "" ? "" : Number(v.replace(",", ".")) } as any);
   return <div className="space-y-3">
+    <div className="rounded-lg border bg-muted/20 p-2">
+      <div className="flex flex-wrap items-end gap-2">
+        <Campo l="Quem faz as entregas (padrão do lote)"><select className={`${inputCls} min-w-72`} value={op.tipo === "TERCEIRO" && op.motorista_id ? op.motorista_id : "NELSON"} onChange={(e) => void salvarOperador(e.target.value)}>
+          <option value="NELSON">Nelson · {brl(oc.tarifaNelson)}/km</option>
+          {ativos.map((m) => <option key={m.id} value={m.id}>Terceiro · {rotuloMotorista(m)}</option>)}
+        </select></Campo>
+        <Button size="sm" variant="outline" onClick={() => setDlgMot(true)}><Users className="size-4" />Motoristas e veículos</Button>
+        {onCotarReferencia && semRef.length > 0 && <Button size="sm" variant="outline" disabled={cotando} onClick={() => void cotarReferencia()}>{cotando ? <Loader2 className="size-4 animate-spin" /> : <Scale className="size-4" />}Cotar referência Correios ({semRef.length} sem cotação)</Button>}
+        {!ativos.length && !oc.carregando && <span className="text-xs text-muted-foreground">Cadastre um motorista terceiro para calcular combustível, desgaste e remuneração por rota.</span>}
+      </div>
+      {oc.mPadrao && <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+        <span>{oc.mPadrao.veiculo_modelo ?? "Veículo"} {oc.mPadrao.motor} · {nf(oc.mPadrao.consumo_km_l, 1)} km/l · {oc.mPadrao.combustivel.toLowerCase()} a {brl(oc.mPadrao.combustivel === "ETANOL" ? oc.precos.etanol : oc.mPadrao.combustivel === "DIESEL" ? oc.precos.diesel : oc.precos.gasolina)}/L</span>
+        <span>Motorista {brl(oc.mPadrao.valor_hora)}/h (mín. {brl(oc.mPadrao.diaria_minima)}/rota) · desgaste {brl(oc.mPadrao.custo_km_desgaste)}/km</span>
+        {cap && cargaMedia && <span className={cap.n < 1 ? "font-semibold text-red-700" : ""}>Carga: {nf(cargaMedia.kg, 1)} kg e {nf(cargaMedia.litros, 0)} L por entrega → cabem <b>{nf(cap.n)}</b> por viagem (limite: {cap.limitante}; veículo {nf(oc.mPadrao.capacidade_kg)} kg / {nf(oc.mPadrao.capacidade_litros)} L)
+          {cap.n > 0 && cfg.max_paradas !== cap.n && <button type="button" className="ml-2 underline" onClick={() => setCfg({ ...cfg, max_paradas: cap.n })}>usar {cap.n} como máx. por rota</button>}</span>}
+      </div>}
+    </div>
+    <MotoristasDialog aberto={dlgMot} onClose={() => setDlgMot(false)} />
     <div className="grid gap-2 sm:grid-cols-4 lg:grid-cols-8">
       <Campo l="Início das entregas"><input type="date" className={inputCls} value={cfg.inicio} onChange={(e) => setCfg({ ...cfg, inicio: e.target.value })} /></Campo>
       <Campo l="Fim (prazo)"><input type="date" className={inputCls} value={cfg.fim} onChange={(e) => setCfg({ ...cfg, fim: e.target.value })} /></Campo>
@@ -80,6 +139,12 @@ export function RotaPropria({ lote, itens, onAtualizar }: { lote: any; itens: an
         <CardKpi t="Tempo médio por rota" v={horas(rotas.reduce((s, r) => s + (r.duracao_min ?? 0), 0) / rotas.length)} sub={`saída ${lote?.parametros?.rota?.saida ?? cfg.saida}`} />
         <CardKpi t="Alertas" v={nf(semDia + acima)} sub={semDia || acima ? `${semDia} fora do prazo · ${acima} acima da jornada` : "tudo dentro do prazo"} borda={semDia || acima ? "border-l-amber-500" : "border-l-emerald-500"} />
       </div>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        <CardKpi t={`Custo rota própria · ${oc.rotulo}`} v={brl(oc.total)} sub={rotas.length ? `${brl(oc.total / Math.max(1, comp.entregas))} por entrega · ${brl(kmTotal ? oc.total / kmTotal : 0)}/km` : ""} borda="border-l-sky-500" />
+        <CardKpi t="Se fosse por Correios (Melhor Envio)" v={comp.cobertas ? brl(comp.correios) : "—"} sub={comp.cobertas ? `${comp.cobertas < comp.entregas ? `projetado de ${comp.cobertas} de ${comp.entregas} cotadas` : `${comp.entregas} entregas cotadas`} · ${brl(comp.correios / comp.entregas)} por entrega` : "cote a referência para comparar"} />
+        {comp.cobertas > 0 && (() => { const custoCob = comp.custo; const d = comp.correios - custoCob; return <CardKpi t={d >= 0 ? "Rota própria sai mais barato" : "Correios sai mais barato"} v={brl(Math.abs(d))} sub={`${nf(Math.abs(d) / Math.max(1, comp.correios) * 100, 0)}% ${d >= 0 ? "de economia" : "a mais na rota própria"}`} borda={d >= 0 ? "border-l-emerald-500" : "border-l-red-500"} tom={d >= 0 ? "text-emerald-700" : "text-red-700"} />; })()}
+        <CardKpi t="Nelson (referência)" v={brl(Math.round(kmTotal * oc.tarifaNelson * 100) / 100)} sub={`${nf(kmTotal, 1)} km × ${brl(oc.tarifaNelson)}`} />
+      </div>
       <MapaRotas origem={origem} rotas={mapaRotas} soltos={soltos} />
       <div className="space-y-2">{rotas.map((r) => {
         const ps = porRota[r.id] ?? []; const cor = CORES_ROTA[(r.ordem - 1) % CORES_ROTA.length]; const open = aberta === r.id;
@@ -93,11 +158,22 @@ export function RotaPropria({ lote, itens, onAtualizar }: { lote: any; itens: an
             {r.veiculo > 1 && <span className="text-muted-foreground">carro {r.veiculo}</span>}
             <span className="text-muted-foreground">{r.paradas} entrega(s) · {nf(r.km_total, 1)} km · {r.saida} → {r.retorno} ({horas(r.duracao_min)})</span>
             {r.acima_jornada && <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700"><AlertTriangle className="size-3.5" />acima da jornada</span>}
+            {(() => { const c = oc.porRota[r.id]; const rf = refRota(r.id); if (!c) return null; const v = compararCorreios(c.total, rf.cotadas ? rf.soma : null, rf.cotadas, rf.total);
+              return <span className="ml-auto flex items-center gap-2 text-xs"><span>{c.nome} <b className="tabular-nums">{brl(c.total)}</b></span>
+                {v.veredito !== "SEM_REFERENCIA" && <span className={`rounded-full px-2 py-0.5 font-semibold ${v.veredito === "TERCEIRO" ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}`}>Correios {brl(v.correiosRota ?? 0)} · {v.veredito === "TERCEIRO" ? `economia ${brl(v.diferenca ?? 0)}` : `Correios ${brl(-(v.diferenca ?? 0))} mais barato`}</span>}</span>; })()}
           </button>
           {open && <div className="border-t p-2">
+            <div className="mb-2 flex flex-wrap items-end gap-3 text-xs">
+              <Campo l="Motorista desta rota"><select className={`${inputCls} min-w-60`} value={r.motorista_id ?? ""} onChange={(e) => void motoristaDaRota(r.id, e.target.value)}>
+                <option value="">Padrão do lote ({oc.mPadrao ? oc.mPadrao.nome : "Nelson"})</option>
+                {ativos.map((m) => <option key={m.id} value={m.id}>{rotuloMotorista(m)}</option>)}
+              </select></Campo>
+              {(() => { const d = oc.porRota[r.id]?.detalhe; return d ? <span className="pb-2">Combustível {brl(d.combustivel)} ({nf(d.litros, 1)} L) + desgaste {brl(d.desgaste)} + motorista {brl(d.motorista)} ({nf(d.horas, 1)} h){d.extras ? ` + extras ${brl(d.extras)}` : ""} = <b>{brl(d.total)}</b> · {brl(d.porKm)}/km · {brl(d.total / Math.max(1, ps.length))}/entrega</span>
+                : <span className="pb-2">Nelson: {nf(r.km_total, 1)} km × {brl(oc.tarifaNelson)} = <b>{brl(oc.porRota[r.id]?.total ?? 0)}</b></span>; })()}
+            </div>
             <div className="mb-2 flex flex-wrap gap-2 text-xs">{links.map((l, k) => <a key={k} href={l} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted"><MapPin className="size-3.5" />Google Maps{links.length > 1 ? ` · trecho ${k + 1}/${links.length}` : ""}</a>)}</div>
-            <table className="w-full text-sm"><thead><tr className="text-left text-[10px] uppercase text-muted-foreground"><th className="p-1">#</th><th className="p-1">Previsto</th><th className="p-1">Cliente / endereço</th><th className="p-1">Bairro · cidade</th><th className="p-1">CEP</th></tr></thead>
-              <tbody>{ps.map((i) => <tr key={i.id} className="border-t"><td className="p-1 font-semibold">{i.rota_seq}</td><td className="p-1 tabular-nums">{i.rota_eta}</td><td className="p-1">{i.cliente && <b>{i.cliente} · </b>}{[i.endereco, i.numero, i.complemento].filter(Boolean).join(", ")}{i.pedido && <span className="text-xs text-muted-foreground"> · pedido {i.pedido}</span>}</td><td className="p-1 text-xs">{[i.bairro, i.cidade].filter(Boolean).join(" · ")}</td><td className="p-1 font-mono text-xs">{i.cep}</td></tr>)}</tbody></table>
+            <table className="w-full text-sm"><thead><tr className="text-left text-[10px] uppercase text-muted-foreground"><th className="p-1">#</th><th className="p-1">Previsto</th><th className="p-1">Cliente / endereço</th><th className="p-1">Bairro · cidade</th><th className="p-1">CEP</th><th className="p-1 text-right">Correios (ref.)</th></tr></thead>
+              <tbody>{ps.map((i) => <tr key={i.id} className="border-t"><td className="p-1 font-semibold">{i.rota_seq}</td><td className="p-1 tabular-nums">{i.rota_eta}</td><td className="p-1">{i.cliente && <b>{i.cliente} · </b>}{[i.endereco, i.numero, i.complemento].filter(Boolean).join(", ")}{i.pedido && <span className="text-xs text-muted-foreground"> · pedido {i.pedido}</span>}</td><td className="p-1 text-xs">{[i.bairro, i.cidade].filter(Boolean).join(" · ")}</td><td className="p-1 font-mono text-xs">{i.cep}</td><td className="p-1 text-right text-xs tabular-nums">{i.escolha_preco != null ? `${brl(Number(i.escolha_preco))}${i.escolha_servico ? ` · ${i.escolha_servico}` : ""}` : "—"}</td></tr>)}</tbody></table>
           </div>}
         </div>; })}</div>
     </>}
