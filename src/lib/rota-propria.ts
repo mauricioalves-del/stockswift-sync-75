@@ -12,7 +12,7 @@ export type ConfigRota = {
   veiculos: number;          // carros por dia
   max_paradas: number;       // 0 = sem limite
   folga_transito_pct: number; // acréscimo sobre o tempo de direção do mapa
-  distribuir: "cedo" | "equilibrar"; // cedo = menos dias/km; equilibrar = espalha pelo período
+  distribuir: "regioes" | "cedo" | "equilibrar"; // regioes = Norte/Leste/Sul/Oeste + Interior; cedo = menos dias/km; equilibrar = espalha
 };
 
 /** Segunda a sexta da próxima semana a partir de uma data (AAAA-MM-DD). */
@@ -24,7 +24,7 @@ export function proximaSemana(hoje: string): { inicio: string; fim: string } {
 }
 
 export const CONFIG_ROTA_PADRAO = (hoje: string): ConfigRota => ({
-  ...proximaSemana(hoje), dias_semana: [1, 2, 3, 4, 5], saida: "08:00", jornada_h: 8, parada_min: 10, veiculos: 1, max_paradas: 0, folga_transito_pct: 40, distribuir: "cedo",
+  ...proximaSemana(hoje), dias_semana: [1, 2, 3, 4, 5], saida: "08:00", jornada_h: 8, parada_min: 10, veiculos: 1, max_paradas: 0, folga_transito_pct: 40, distribuir: "regioes",
 });
 
 /** Lê a configuração salva/digitada, com limites sensatos. */
@@ -38,7 +38,7 @@ export function lerConfigRota(v: Partial<Record<keyof ConfigRota, unknown>> | nu
     saida: /^\d{2}:\d{2}$/.test(String(o.saida ?? "")) ? String(o.saida) : p.saida,
     jornada_h: n(o.jornada_h, p.jornada_h, 1, 14), parada_min: n(o.parada_min, p.parada_min, 1, 120), veiculos: Math.round(n(o.veiculos, p.veiculos, 1, 10)),
     max_paradas: Math.round(n(o.max_paradas, p.max_paradas, 0, 200)), folga_transito_pct: n(o.folga_transito_pct, p.folga_transito_pct, 0, 200),
-    distribuir: o.distribuir === "equilibrar" ? "equilibrar" : "cedo",
+    distribuir: o.distribuir === "equilibrar" ? "equilibrar" : o.distribuir === "cedo" ? "cedo" : "regioes",
   };
 }
 
@@ -53,6 +53,9 @@ export function diasDoPeriodo(c: Pick<ConfigRota, "inicio" | "fim" | "dias_seman
 export type Regiao = "GRANDE_SP" | "INTERIOR";
 export const ROT_REGIAO: Record<Regiao, string> = { GRANDE_SP: "Grande SP", INTERIOR: "Interior" };
 export type PontoRota = { id: string; lat: number; lng: number; regiao?: Regiao };
+/** Setor da rota: os 4 quadrantes da Grande SP em volta da fábrica e o Interior. */
+export type Setor = "NORTE" | "LESTE" | "SUL" | "OESTE" | "INTERIOR";
+export const ROT_SETOR: Record<Setor, string> = { NORTE: "Norte", LESTE: "Leste", SUL: "Sul", OESTE: "Oeste", INTERIOR: "Interior" };
 /** Distância em linha reta (km). */
 export function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const R = 6371, r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
@@ -105,6 +108,12 @@ export function agruparRotas(pts: PontoRota[], origem: { lat: number; lng: numbe
 export function planejar(pts: PontoRota[], origem: { lat: number; lng: number }, c: ConfigRota) {
   const dias = diasDoPeriodo(c);
   const vagas = dias.flatMap((dia) => Array.from({ length: c.veiculos }, (_, v) => ({ dia, veiculo: v + 1 })));
+  if (c.distribuir === "regioes") {
+    // uma rota por setor (Norte, Leste, Sul, Oeste) e uma do Interior; cada rota ocupa um carro num dia
+    const rs = rotasPorRegiao(pts, origem);
+    const rotas = rs.map((r, i) => ({ ordem: i + 1, pontos: r.pontos, regiao: r.regiao, setor: r.setor as Setor | null, dia: vagas[i]?.dia ?? null, veiculo: vagas[i]?.veiculo ?? 1, estimativa_min: Math.round(estimarMinutos(r.pontos, origem, c)) }));
+    return { dias, vagas: vagas.length, rotas, minimas: rs.length, cabe: rs.length <= vagas.length };
+  }
   // Grande SP e Interior são planejados separados (uma rota nunca mistura as duas regiões)
   const regioes = (["GRANDE_SP", "INTERIOR"] as Regiao[]).map((r) => ({ r, pts: pts.filter((p) => (p.regiao ?? "GRANDE_SP") === r) })).filter((x) => x.pts.length);
   const minPor = regioes.map((x) => agruparRotas(x.pts, origem, c));
@@ -115,7 +124,7 @@ export function planejar(pts: PontoRota[], origem: { lat: number; lng: number },
     return (alvo > minPor[k].length ? agruparRotas(x.pts, origem, c, alvo) : minPor[k]).map((g) => ({ g, regiao: x.r }));
   });
   // cada rota pega a próxima vaga (dia 1 carro 1, dia 1 carro 2…); rotas da mesma região ficam em sequência
-  const rotas = grupos.map(({ g, regiao }, i) => ({ ordem: i + 1, pontos: g, regiao, dia: vagas[i]?.dia ?? null, veiculo: vagas[i]?.veiculo ?? 1, estimativa_min: Math.round(estimarMinutos(g, origem, c)) }));
+  const rotas = grupos.map(({ g, regiao }, i) => ({ ordem: i + 1, pontos: g, regiao, setor: (regiao === "INTERIOR" ? "INTERIOR" : null) as Setor | null, dia: vagas[i]?.dia ?? null, veiculo: vagas[i]?.veiculo ?? 1, estimativa_min: Math.round(estimarMinutos(g, origem, c)) }));
   return { dias, vagas: vagas.length, rotas, minimas: minimas.length, cabe: grupos.length <= vagas.length };
 }
 
@@ -134,5 +143,51 @@ export function linksGoogleMaps(origem: { lat: number; lng: number }, paradas: {
     out.push(`https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=${f(de)}&destination=${f(ate)}${meio.length ? `&waypoints=${encodeURIComponent(meio.map(f).join("|"))}` : ""}`);
     de = ate;
   }
+  return out;
+}
+
+/** Quadrante do ponto em relação à fábrica (rumo: norte 315°–45°, leste 45°–135°, sul 135°–225°, oeste 225°–315°). */
+export function setorDe(p: { lat: number; lng: number }, origem: { lat: number; lng: number }): Exclude<Setor, "INTERIOR"> {
+  const ang = ((Math.atan2((p.lng - origem.lng) * Math.cos((origem.lat * Math.PI) / 180), p.lat - origem.lat) * 180) / Math.PI + 360) % 360;
+  return ang < 45 || ang >= 315 ? "NORTE" : ang < 135 ? "LESTE" : ang < 225 ? "SUL" : "OESTE";
+}
+/** Ordem por vizinho mais próximo saindo da fábrica, e km da volta completa (linha reta; só para comparar alternativas). */
+function vizinho(pts: PontoRota[], origem: { lat: number; lng: number }) {
+  const out: PontoRota[] = []; const resta = [...pts]; let atual: { lat: number; lng: number } = origem;
+  while (resta.length) { let k = 0, best = Infinity; resta.forEach((p, i) => { const d = haversineKm(atual, p); if (d < best) { best = d; k = i; } }); atual = resta.splice(k, 1)[0]; out.push(atual as PontoRota); }
+  return out;
+}
+export function kmVolta(seq: { lat: number; lng: number }[], origem: { lat: number; lng: number }) {
+  let km = 0, a = origem; for (const p of seq) { km += haversineKm(a, p); a = p; } return seq.length ? km + haversineKm(a, origem) : 0;
+}
+/** Menor desvio (km) para encaixar o ponto numa rota já ordenada. */
+export function desvioInsercao(seq: { lat: number; lng: number }[], p: { lat: number; lng: number }, origem: { lat: number; lng: number }) {
+  const c = [origem, ...seq, origem]; let best = Infinity;
+  for (let i = 0; i < c.length - 1; i++) best = Math.min(best, haversineKm(c[i], p) + haversineKm(p, c[i + 1]) - haversineKm(c[i], c[i + 1]));
+  return best;
+}
+/** Rotas por região: Grande SP em 4 rotas (Norte, Leste, Sul, Oeste) e o Interior numa rota só (um dia). Entrega do
+ *  interior que sai mais barata encaixada numa rota da Grande SP (desvio menor que a economia na rota do interior) vai
+ *  junto com ela. */
+export function rotasPorRegiao(pts: PontoRota[], origem: { lat: number; lng: number }) {
+  const set: Record<Exclude<Setor, "INTERIOR">, PontoRota[]> = { NORTE: [], LESTE: [], SUL: [], OESTE: [] };
+  for (const p of pts) if (p.regiao !== "INTERIOR") set[setorDe(p, origem)].push(p);
+  let interior = pts.filter((p) => p.regiao === "INTERIOR");
+  for (;;) {
+    let melhor: { p: PontoRota; s: Exclude<Setor, "INTERIOR">; ganho: number } | null = null;
+    const kmInt = kmVolta(vizinho(interior, origem), origem);
+    for (const p of interior) {
+      const econ = kmInt - kmVolta(vizinho(interior.filter((x) => x !== p), origem), origem);
+      for (const s of Object.keys(set) as Exclude<Setor, "INTERIOR">[]) {
+        if (!set[s].length) continue;
+        const ganho = econ - desvioInsercao(vizinho(set[s], origem), p, origem);
+        if (ganho > 0 && (!melhor || ganho > melhor.ganho)) melhor = { p, s, ganho };
+      }
+    }
+    if (!melhor) break;
+    set[melhor.s].push(melhor.p); interior = interior.filter((x) => x !== melhor!.p);
+  }
+  const out: { setor: Setor; regiao: Regiao; pontos: PontoRota[] }[] = (Object.keys(set) as Exclude<Setor, "INTERIOR">[]).filter((s) => set[s].length).map((s) => ({ setor: s, regiao: "GRANDE_SP" as Regiao, pontos: set[s] }));
+  if (interior.length) out.push({ setor: "INTERIOR", regiao: "INTERIOR", pontos: interior });
   return out;
 }
