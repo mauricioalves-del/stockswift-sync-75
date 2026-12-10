@@ -48,8 +48,12 @@ export const operadorDoLote = (lote: any): Operador => {
   return { tipo: eq.some((x) => x !== "NELSON") ? "TERCEIRO" : "NELSON", equipe: eq };
 };
 /** Quem faz a rota: o motorista escolhido na própria rota ou o da equipe pelo número do carro (carro 1 → 1º da equipe…). */
-export const motoristaDaVez = (r: { motorista_id?: string | null; veiculo?: number | null }, equipe: string[]) =>
-  r.motorista_id ?? equipe[(Math.max(1, Number(r.veiculo ?? 1)) - 1) % Math.max(1, equipe.length)] ?? "NELSON";
+export const motoristaDaVez = (r: { motorista_id?: string | null; veiculo?: number | null; regiao?: string | null }, equipe: string[]) => {
+  if (r.motorista_id) return r.motorista_id;
+  // Interior é feito pelos motoristas terceiros da equipe (o Nelson fica só na Grande SP)
+  const eq = r.regiao === "INTERIOR" && equipe.some((x) => x !== "NELSON") ? equipe.filter((x) => x !== "NELSON") : equipe;
+  return eq[(Math.max(1, Number(r.veiculo ?? 1)) - 1) % Math.max(1, eq.length)] ?? "NELSON";
+};
 export const rotuloMotorista = (m: Motorista) => `${m.nome}${m.veiculo_modelo ? ` · ${m.veiculo_modelo}` : ""} ${m.motor}${m.combustivel === "ETANOL" ? " etanol" : m.combustivel === "DIESEL" ? " diesel" : ""}`.trim();
 
 export type ResumoMotorista = { id: string; nome: string; rotas: number; dias: number; entregas: number; km: number; horas: number; pedagio: number; custo: number };
