@@ -4,6 +4,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { haversineKm, lerConfigRota, planejar, somaHora, type PontoRota, type Regiao } from "./rota-propria";
 import { grandeSP } from "./cotacao-lote";
+import { auditarEndereco, cidadeIgual, semelhancaRua, type DadosCep } from "./endereco";
 import { caixaDe, pracasDoOverpass, pracasNaRota, type Praca } from "./pedagios";
 
 const OSRM = "https://router.project-osrm.org";
@@ -22,8 +23,38 @@ async function origemFabrica() {
   return { nome: String(cfg.nome ?? "Fábrica"), lat: +cfg.lat, lng: +cfg.lng };
 }
 
-/** Localiza uma entrega no mapa (qualquer cidade). O resultado é conferido com o CEP: longe demais da posição do CEP
- *  (rua homônima em outra cidade) é descartado e fica a posição do CEP. Sem posição de CEP, na Grande SP vale o raio de 100 km da fábrica. */
+/** Consulta o CEP (ViaCEP; BrasilAPI de reserva, que às vezes traz a posição). */
+async function dadosCep(cep: string): Promise<(DadosCep & { pos: { lat: number; lng: number } | null }) | null> {
+  if (cep.length !== 8) return null;
+  let d: (DadosCep & { pos: { lat: number; lng: number } | null }) | null = null;
+  try { const r = await fetch(`https://viacep.com.br/ws/${cep}/json/`); if (r.ok) { const j: any = await r.json(); if (!j?.erro) d = { logradouro: j.logradouro || null, bairro: j.bairro || null, cidade: j.localidade || null, uf: j.uf || null, pos: null }; } } catch { /* segue */ }
+  try {
+    const r = await fetch(`https://brasilapi.com.br/api/cep/v2/${cep}`);
+    if (r.ok) { const j: any = await r.json(); const c = j?.location?.coordinates; const pos = c?.latitude && c?.longitude ? { lat: +c.latitude, lng: +c.longitude } : null;
+      d = d ? { ...d, pos } : { logradouro: j.street || null, bairro: j.neighborhood || null, cidade: j.city || null, uf: j.state || null, pos }; }
+  } catch { /* segue */ }
+  return d;
+}
+const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Nominatim: rua + número na cidade do CEP; só aceita resultado na mesma rua e na mesma cidade (prefere o trecho do CEP). */
+async function localizarRua(rua: string, numero: string | null, cidade: string, uf: string, cep: string) {
+  const tenta = async (qs: string) => {
+    await espera(1100); // política de uso do Nominatim: 1 consulta por segundo
+    try { const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=8&countrycodes=br&${qs}`, { headers: UA }); return r.ok ? ((await r.json()) as any[]) : []; } catch { return []; }
+  };
+  const escolhe = (rs: any[]) => {
+    const ok = rs.filter((x) => { const a = x.address ?? {}; const via = a.road ?? a.pedestrian ?? a.footway ?? x.name; const cid = a.city ?? a.town ?? a.village ?? a.municipality;
+      return semelhancaRua(rua, via) >= 0.6 && (!cid || cidadeIgual(cid, cidade)); });
+    const c5 = cep.slice(0, 5); const fmt = `${cep.slice(0, 5)}-${cep.slice(5)}`;
+    return ok.find((x) => x.address?.postcode === fmt) ?? ok.find((x) => String(x.address?.postcode ?? "").replace(/\D/g, "").startsWith(c5)) ?? ok[0] ?? null;
+  };
+  let r = escolhe(await tenta(`street=${encodeURIComponent([numero, rua].filter(Boolean).join(" "))}&city=${encodeURIComponent(cidade)}&state=${encodeURIComponent(uf)}`));
+  if (!r) r = escolhe(await tenta(`q=${encodeURIComponent([rua, cidade, uf].filter(Boolean).join(", "))}`));
+  return r ? { lat: +r.lat, lng: +r.lon, exato: r.addresstype === "building" || r.type === "house" || !!r.address?.house_number } : null;
+}
+
+/** Audita e localiza uma entrega: confere rua × CEP (o CEP é a referência), localiza pelo nome oficial da rua na cidade
+ *  do CEP e, sem achar a rua, usa a posição do CEP. Grava o resultado da auditoria na entrega. */
 export const geocodificarItemLote = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { itemId: string; forcar?: boolean }) => { if (!d || !uuid(d.itemId)) throw new Error("Item inválido."); return { itemId: d.itemId, forcar: !!d.forcar }; })
@@ -31,22 +62,23 @@ export const geocodificarItemLote = createServerFn({ method: "POST" })
     await exigirGestor(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const adm = supabaseAdmin as any;
-    const { data: it } = await adm.from("log_lote_itens").select("id, endereco, numero, bairro, cidade, uf, cep, lat, lng").eq("id", data.itemId).maybeSingle();
+    const { data: it } = await adm.from("log_lote_itens").select("id, endereco, numero, bairro, cidade, uf, cep, lat, lng, geo_status").eq("id", data.itemId).maybeSingle();
     if (!it) throw new Error("Entrega não encontrada.");
-    if (it.lat != null && it.lng != null && !data.forcar) return { ok: true, lat: it.lat, lng: it.lng };
-    const origem = await origemFabrica();
-    const { geocodificar } = await import("./roteirizacao.functions");
-    const cep = String(it.cep ?? "").replace(/\D/g, "");
-    let doCep: { lat: number; lng: number } | null = null;
-    try { const r = await fetch(`https://brasilapi.com.br/api/cep/v2/${cep}`); if (r.ok) { const j: any = await r.json(); const c = j?.location?.coordinates; if (c?.latitude && c?.longitude) doCep = { lat: +c.latitude, lng: +c.longitude }; } } catch { /* segue */ }
-    let g = await geocodificar({ endereco: it.endereco, numero: it.numero, bairro: it.bairro, cep: it.cep, cidade: it.cidade ?? "São Paulo", uf: it.uf ?? "SP" });
-    const gsp = /^0\d{7}$/.test(cep);
-    if (g && doCep && haversineKm(doCep, g) > 40) g = null;
-    else if (g && !doCep && gsp && haversineKm(origem, g) > 100) g = null;
-    if (!g) g = doCep;
-    if (!g) { await adm.from("log_lote_itens").update({ geo_erro: "Endereço não localizado no mapa — revise rua, número e CEP" }).eq("id", it.id); return { ok: false }; }
-    await adm.from("log_lote_itens").update({ lat: g.lat, lng: g.lng, geo_erro: null }).eq("id", it.id);
-    return { ok: true, lat: g.lat, lng: g.lng };
+    if (it.lat != null && it.lng != null && it.geo_status && !data.forcar) return { ok: true, status: it.geo_status };
+    const cep = String(it.cep ?? "").replace(/\D/g, "").padStart(8, "0");
+    const dc = await dadosCep(cep);
+    const a = auditarEndereco(it, dc);
+    const num = String(it.numero ?? "").match(/\d+/)?.[0] ?? null;
+    let g: { lat: number; lng: number; exato?: boolean } | null = a.rua ? await localizarRua(a.rua, num, a.cidade || it.cidade || "São Paulo", a.uf || it.uf || "SP", cep) : null;
+    // rua divergente: tenta também a rua do CEP (o CEP costuma estar certo quando a rua veio errada/abreviada demais)
+    if (!g && a.status === "DIVERGENTE" && dc?.logradouro) g = await localizarRua(dc.logradouro, num, a.cidade, a.uf, cep);
+    let fonte = g ? (g.exato ? "número" : "rua") : null;
+    if (g && dc?.pos && haversineKm(dc.pos, g) > 3) { g = dc.pos; fonte = "CEP"; } // rua homônima longe do CEP
+    if (!g && dc?.pos) { g = dc.pos; fonte = "CEP"; }
+    const extra = { geo_status: a.status, geo_obs: a.obs, geo_fonte: fonte, cep_logradouro: dc?.logradouro ?? null, cep_bairro: dc?.bairro ?? null, cep_cidade: dc?.cidade ?? null };
+    if (!g) { await adm.from("log_lote_itens").update({ ...extra, lat: null, lng: null, geo_erro: "Endereço não localizado no mapa — revise rua, número e CEP" }).eq("id", it.id); return { ok: false, status: a.status }; }
+    await adm.from("log_lote_itens").update({ ...extra, lat: g.lat, lng: g.lng, geo_erro: null }).eq("id", it.id);
+    return { ok: true, status: a.status, fonte };
   });
 
 /** Monta as rotas próprias do lote no período: apaga o plano anterior e grava rotas + sequência/horário de cada entrega. */
