@@ -37,7 +37,7 @@ async function dadosCep(cep: string): Promise<(DadosCep & { pos: { lat: number; 
 }
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Nominatim: rua + número na cidade do CEP; só aceita resultado na mesma rua e na mesma cidade (prefere o trecho do CEP). */
-async function localizarRua(rua: string, numero: string | null, cidade: string, uf: string, cep: string) {
+async function localizarRua(rua: string, numero: string | null, cidade: string, uf: string, cep: string, perto: { lat: number; lng: number } | null = null) {
   const tenta = async (qs: string) => {
     await espera(1100); // política de uso do Nominatim: 1 consulta por segundo
     try { const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=8&countrycodes=br&${qs}`, { headers: UA }); return r.ok ? ((await r.json()) as any[]) : []; } catch { return []; }
@@ -46,7 +46,11 @@ async function localizarRua(rua: string, numero: string | null, cidade: string, 
     const ok = rs.filter((x) => { const a = x.address ?? {}; const via = a.road ?? a.pedestrian ?? a.footway ?? x.name; const cid = a.city ?? a.town ?? a.village ?? a.municipality;
       return semelhancaRua(rua, via) >= 0.6 && (!cid || cidadeIgual(cid, cidade)); });
     const c5 = cep.slice(0, 5); const fmt = `${cep.slice(0, 5)}-${cep.slice(5)}`;
-    return ok.find((x) => x.address?.postcode === fmt) ?? ok.find((x) => String(x.address?.postcode ?? "").replace(/\D/g, "").startsWith(c5)) ?? ok[0] ?? null;
+    // mesma rua em vários trechos/bairros: o trecho do CEP; senão o do mesmo começo de CEP; senão o mais perto do ponto do CEP
+    const porCep = ok.find((x) => x.address?.postcode === fmt) ?? ok.find((x) => String(x.address?.postcode ?? "").replace(/\D/g, "").startsWith(c5));
+    if (porCep) return porCep;
+    if (perto && ok.length > 1) return [...ok].sort((a, b) => haversineKm(perto, { lat: +a.lat, lng: +a.lon }) - haversineKm(perto, { lat: +b.lat, lng: +b.lon }))[0];
+    return ok[0] ?? null;
   };
   let r = escolhe(await tenta(`street=${encodeURIComponent([numero, rua].filter(Boolean).join(" "))}&city=${encodeURIComponent(cidade)}&state=${encodeURIComponent(uf)}`));
   if (!r) r = escolhe(await tenta(`q=${encodeURIComponent([rua, cidade, uf].filter(Boolean).join(", "))}`));
@@ -69,11 +73,21 @@ export const geocodificarItemLote = createServerFn({ method: "POST" })
     const dc = await dadosCep(cep);
     const a = auditarEndereco(it, dc);
     const num = String(it.numero ?? "").match(/\d+/)?.[0] ?? null;
-    let g: { lat: number; lng: number; exato?: boolean } | null = a.rua ? await localizarRua(a.rua, num, a.cidade || it.cidade || "São Paulo", a.uf || it.uf || "SP", cep) : null;
+    let g: { lat: number; lng: number; exato?: boolean } | null = a.rua ? await localizarRua(a.rua, num, a.cidade || it.cidade || "São Paulo", a.uf || it.uf || "SP", cep, dc?.pos ?? null) : null;
     // rua divergente: tenta também a rua do CEP (o CEP costuma estar certo quando a rua veio errada/abreviada demais)
-    if (!g && a.status === "DIVERGENTE" && dc?.logradouro) g = await localizarRua(dc.logradouro, num, a.cidade, a.uf, cep);
+    if (!g && a.status === "DIVERGENTE" && dc?.logradouro) g = await localizarRua(dc.logradouro, num, a.cidade, a.uf, cep, dc?.pos ?? null);
     let fonte = g ? (g.exato ? "número" : "rua") : null;
-    if (g && dc?.pos && haversineKm(dc.pos, g) > 3) { g = dc.pos; fonte = "CEP"; } // rua homônima longe do CEP
+    // (a posição do CEP da BrasilAPI muitas vezes é o centro da cidade: só serve de último recurso)
+    if (!g && cep.length === 8) {
+      // sem achar a rua: a área do CEP no mapa (mesma cidade)
+      await espera(1100);
+      try {
+        const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=3&countrycodes=br&postalcode=${cep.slice(0, 5)}-${cep.slice(5)}`, { headers: UA });
+        const rs: any[] = r.ok ? await r.json() : [];
+        const x = rs.find((y) => { const ad = y.address ?? {}; const cid = ad.city ?? ad.town ?? ad.village ?? ad.municipality; return !cid || cidadeIgual(cid, a.cidade || it.cidade); });
+        if (x) { g = { lat: +x.lat, lng: +x.lon }; fonte = "CEP"; }
+      } catch { /* segue */ }
+    }
     if (!g && dc?.pos) { g = dc.pos; fonte = "CEP"; }
     const extra = { geo_status: a.status, geo_obs: a.obs, geo_fonte: fonte, cep_logradouro: dc?.logradouro ?? null, cep_bairro: dc?.bairro ?? null, cep_cidade: dc?.cidade ?? null };
     if (!g) { await adm.from("log_lote_itens").update({ ...extra, lat: null, lng: null, geo_erro: "Endereço não localizado no mapa — revise rua, número e CEP" }).eq("id", it.id); return { ok: false, status: a.status }; }
