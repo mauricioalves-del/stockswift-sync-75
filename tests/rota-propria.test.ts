@@ -143,3 +143,18 @@ describe("visão executiva", () => {
     expect(v.GRANDE_SP).toMatchObject({ entregas: 1, rotaPropria: 1, roteirizadas: 1, referencia: 25.02, transportadora: 0 });
   });
 });
+
+describe("rota própria · Grande SP e Interior", () => {
+  test("nunca mistura Grande SP e Interior na mesma rota", () => {
+    const interior = [{ id: "i1", lat: -22.906, lng: -47.061, regiao: "INTERIOR" as const }, { id: "i2", lat: -22.91, lng: -47.05, regiao: "INTERIOR" as const }, { id: "i3", lat: -23.18, lng: -46.89, regiao: "INTERIOR" as const }];
+    const todos = [...pts.map((p) => ({ ...p, regiao: "GRANDE_SP" as const })), ...interior];
+    for (const distribuir of ["cedo", "equilibrar"] as const) {
+      const c = lerConfigRota({ inicio: "2026-12-14", fim: "2026-12-18", veiculos: 2, distribuir }, "2026-12-09");
+      const p = planejar(todos, fab, c);
+      expect(p.rotas.flatMap((r) => r.pontos).length).toBe(todos.length);
+      for (const r of p.rotas) expect(new Set(r.pontos.map((x) => x.regiao)).size).toBe(1);
+      for (const r of p.rotas) expect(r.regiao).toBe(r.pontos[0].regiao);
+      expect(p.rotas.some((r) => r.regiao === "INTERIOR")).toBe(true);
+    }
+  });
+});
