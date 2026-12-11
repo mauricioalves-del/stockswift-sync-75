@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ChevronDown, ChevronRight, Copy, Link2, Loader2, Radio, Send } from "lucide-react";
+import { Camera, ChevronDown, ChevronRight, Copy, Link2, Loader2, Radio, Send, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { dataBR, sb } from "@/components/logistica/ui";
 import { agruparParadas, rotuloSetor } from "@/lib/rota-propria";
@@ -25,7 +25,7 @@ export function AcompanhamentoRotas({ lote, origem, nomeDaRota }: { lote: any; o
   const rotasQ = useQuery({ queryKey: ["log-rotas-vivo", lote?.id], enabled: !!lote?.id && aberto, refetchInterval: vivo, queryFn: async () =>
     ((await sb.from("log_lote_rotas").select("id, ordem, dia, veiculo, regiao, setor, motorista_id, saida, retorno, geometria, token_motorista, pos_lat, pos_lng, pos_em, iniciada_em, concluida_em").eq("lote_id", lote.id).order("ordem")).data ?? []) as any[] });
   const itensQ = useQuery({ queryKey: ["log-itens-vivo", lote?.id], enabled: !!lote?.id && aberto, refetchInterval: vivo, queryFn: async () =>
-    ((await sb.from("log_lote_itens").select("id, linha, cliente, pedido, endereco, numero, bairro, cidade, lat, lng, rota_id, rota_seq, rota_eta, entrega_status, entrega_em, entrega_obs, entrega_recebedor").eq("lote_id", lote.id).not("rota_id", "is", null).order("rota_seq").limit(3000)).data ?? []) as any[] });
+    ((await sb.from("log_lote_itens").select("id, linha, cliente, pedido, endereco, numero, bairro, cidade, lat, lng, rota_id, rota_seq, rota_eta, entrega_status, entrega_em, entrega_obs, entrega_recebedor, entrega_documento, entrega_foto").eq("lote_id", lote.id).not("rota_id", "is", null).order("rota_seq").limit(3000)).data ?? []) as any[] });
   const rotas = rotasQ.data ?? []; const itens = itensQ.data ?? [];
   const idsIniciadas = rotas.filter((r) => r.iniciada_em).map((r) => r.id).join(",");
   const trilhaQ = useQuery({ queryKey: ["log-trilhas", idsIniciadas], enabled: aberto && !!idsIniciadas, refetchInterval: aberto ? 30_000 : false, queryFn: async () =>
@@ -45,6 +45,15 @@ export function AcompanhamentoRotas({ lote, origem, nomeDaRota }: { lote: any; o
   const veiculos: VeiculoMapa[] = useMemo(() => rotas.filter((r) => r.pos_lat != null && !r.concluida_em).map((r) => ({ lat: +r.pos_lat, lng: +r.pos_lng, ordem: r.ordem,
     rotulo: `Rota ${r.ordem} · ${nomeDaRota(r)} · há ${haMin(r.pos_em)} min`, trilha: (trilhaQ.data ?? []).filter((p) => p.rota_id === r.id).map((p) => [+p.lat, +p.lng] as [number, number]) })), [rotas, trilhaQ.data]);
 
+  // comprovantes: fotos no bucket privado, abertas por link assinado (1 h)
+  const comBaixa = useMemo(() => itens.filter((i) => i.entrega_status).sort((a, b) => String(b.entrega_em).localeCompare(String(a.entrega_em))), [itens]);
+  const caminhos = [...new Set(comBaixa.map((i) => i.entrega_foto).filter(Boolean))] as string[];
+  const fotosQ = useQuery({ queryKey: ["log-entregas-fotos", caminhos.join("|")], enabled: aberto && caminhos.length > 0, staleTime: 50 * 60_000, queryFn: async () => {
+    const { data } = await sb.storage.from("entregas-fotos").createSignedUrls(caminhos, 3600);
+    return Object.fromEntries((data ?? []).filter((x: any) => x.signedUrl).map((x: any) => [x.path, x.signedUrl])) as Record<string, string>; } });
+  const [verFoto, setVerFoto] = useState<any | null>(null); const [verComp, setVerComp] = useState(false);
+  const ordemDe = Object.fromEntries(rotas.map((r) => [r.id, r.ordem]));
+  const horaBR = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }) : "—");
   const url = (t: string) => `${window.location.origin}/entrega/${t}`;
   async function gerarLinks(novo = false, rotaId?: string) {
     setGerando(true);
@@ -86,7 +95,32 @@ export function AcompanhamentoRotas({ lote, origem, nomeDaRota }: { lote: any; o
           </div> : <span className="text-xs text-muted-foreground">sem link</span>}</td>
         </tr>)}</tbody>
       </table></div>
-      <p className="text-[11px] text-muted-foreground">O motorista abre o link no celular (sem login), vê a rota inteira em ordem, navega parada a parada pelo Google Maps ou Waze e dá baixa em cada entrega; a posição do carro vem enquanto a página dele está aberta. O link vale até 3 dias depois do dia da rota. Replanejar as rotas troca os links.</p>
+      <div className="rounded-md border">
+        <button type="button" onClick={() => setVerComp(!verComp)} className="flex w-full items-center gap-2 p-2 text-left text-sm">
+          {verComp ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}<Camera className="size-4" /><b>Comprovantes de entrega</b>
+          <span className="text-xs text-muted-foreground">{comBaixa.length ? `${comBaixa.filter((i) => i.entrega_status === "ENTREGUE").length} entregue(s) com foto e recebedor · ${comBaixa.filter((i) => i.entrega_status === "NAO_ENTREGUE").length} não entregue(s)` : "nenhuma baixa ainda"}</span>
+        </button>
+        {verComp && comBaixa.length > 0 && <div className="overflow-x-auto border-t"><table className="w-full text-sm">
+          <thead className="bg-muted text-left text-[11px] uppercase text-muted-foreground"><tr><th className="p-2">Quando</th><th className="p-2">Rota</th><th className="p-2">Cliente / endereço</th><th className="p-2">Situação</th><th className="p-2">Recebido por</th><th className="p-2">Foto</th></tr></thead>
+          <tbody>{comBaixa.map((i) => { const f = i.entrega_foto ? fotosQ.data?.[i.entrega_foto] : null; return <tr key={i.id} className="border-t align-top">
+            <td className="p-2 whitespace-nowrap tabular-nums">{horaBR(i.entrega_em)}</td>
+            <td className="p-2">Rota {ordemDe[i.rota_id] ?? "—"}</td>
+            <td className="p-2"><b>{i.cliente ?? `Linha ${i.linha}`}</b>{i.pedido ? ` · ${i.pedido}` : ""}<div className="text-xs text-muted-foreground">{[i.endereco, i.numero].filter(Boolean).join(", ")}{i.bairro ? ` · ${i.bairro}` : ""}</div></td>
+            <td className="p-2">{i.entrega_status === "ENTREGUE" ? <span className="font-semibold text-emerald-700">Entregue</span> : <span className="font-semibold text-red-700">Não entregue</span>}{i.entrega_obs ? <div className="text-xs text-muted-foreground">{i.entrega_obs}</div> : null}</td>
+            <td className="p-2">{i.entrega_recebedor ?? "—"}{i.entrega_documento ? <div className="text-xs text-muted-foreground">doc. {i.entrega_documento}</div> : null}</td>
+            <td className="p-2">{i.entrega_foto ? (f ? <button type="button" onClick={() => setVerFoto({ ...i, url: f })}><img src={f} alt="Comprovante" className="h-14 w-14 rounded border object-cover" /></button> : <Loader2 className="size-4 animate-spin text-muted-foreground" />) : <span className="text-xs text-muted-foreground">sem foto</span>}</td>
+          </tr>; })}</tbody></table></div>}
+      </div>
+      {verFoto && <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/70 p-4" onClick={() => setVerFoto(null)}>
+        <div className="max-h-full max-w-3xl overflow-auto rounded-lg bg-background p-3" onClick={(e) => e.stopPropagation()}>
+          <div className="mb-2 flex items-start justify-between gap-3 text-sm"><div><b>{verFoto.cliente ?? `Linha ${verFoto.linha}`}</b> · {[verFoto.endereco, verFoto.numero].filter(Boolean).join(", ")}
+            <div className="text-muted-foreground">{verFoto.entrega_status === "ENTREGUE" ? `Entregue ${horaBR(verFoto.entrega_em)} · recebido por ${verFoto.entrega_recebedor ?? "—"}${verFoto.entrega_documento ? ` (doc. ${verFoto.entrega_documento})` : ""}` : `Não entregue ${horaBR(verFoto.entrega_em)} · ${verFoto.entrega_obs ?? ""}`}</div></div>
+            <Button size="icon" variant="ghost" onClick={() => setVerFoto(null)} aria-label="Fechar"><X className="size-5" /></Button></div>
+          <img src={verFoto.url} alt="Comprovante de entrega" className="max-h-[75vh] w-full object-contain" />
+          <a href={verFoto.url} target="_blank" rel="noreferrer" className="mt-2 inline-block text-sm text-sky-700 underline">Abrir em tamanho original</a>
+        </div>
+      </div>}
+      <p className="text-[11px] text-muted-foreground">O motorista abre o link no celular (sem login), vê a rota inteira em ordem, navega parada a parada pelo Google Maps ou Waze e dá baixa em cada entrega com foto do comprovante e nome de quem recebeu; a posição do carro vem enquanto a página dele está aberta. O link vale até 3 dias depois do dia da rota. Replanejar as rotas troca os links.</p>
     </div>}
   </div>;
 }
