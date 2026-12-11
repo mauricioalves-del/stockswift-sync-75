@@ -3,7 +3,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { haversineKm, lerConfigRota, planejar, somaHora, type PontoRota, type Regiao } from "./rota-propria";
-import { grandeSP } from "./cotacao-lote";
+import { estadoSP, grandeSP } from "./cotacao-lote";
 import { auditarEndereco, cidadeIgual, semelhancaRua, type DadosCep } from "./endereco";
 import { caixaDe, pracasDoOverpass, pracasNaRota, type Praca } from "./pedagios";
 
@@ -57,6 +57,21 @@ async function localizarRua(rua: string, numero: string | null, cidade: string, 
   return r ? { lat: +r.lat, lng: +r.lon, exato: r.addresstype === "building" || r.type === "house" || !!r.address?.house_number } : null;
 }
 
+/** Sem achar a rua: a área do CEP no mapa (Nominatim, mesma cidade); por último a posição da BrasilAPI (que muitas
+ *  vezes é o centro da cidade). */
+async function pontoDoCep(cep: string, cidade: string | null | undefined, dc?: { pos: { lat: number; lng: number } | null } | null) {
+  if (cep.length !== 8) return null;
+  await espera(1100);
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=3&countrycodes=br&postalcode=${cep.slice(0, 5)}-${cep.slice(5)}`, { headers: UA });
+    const rs: any[] = r.ok ? await r.json() : [];
+    const x = rs.find((y) => { const ad = y.address ?? {}; const cid = ad.city ?? ad.town ?? ad.village ?? ad.municipality; return !cid || !cidade || cidadeIgual(cid, cidade); });
+    if (x) return { lat: +x.lat, lng: +x.lon };
+  } catch { /* segue */ }
+  const d = dc === undefined ? await dadosCep(cep) : dc;
+  return d?.pos ?? null;
+}
+
 /** Audita e localiza uma entrega: confere rua × CEP (o CEP é a referência), localiza pelo nome oficial da rua na cidade
  *  do CEP e, sem achar a rua, usa a posição do CEP. Grava o resultado da auditoria na entrega. */
 export const geocodificarItemLote = createServerFn({ method: "POST" })
@@ -77,18 +92,7 @@ export const geocodificarItemLote = createServerFn({ method: "POST" })
     // rua divergente: tenta também a rua do CEP (o CEP costuma estar certo quando a rua veio errada/abreviada demais)
     if (!g && a.status === "DIVERGENTE" && dc?.logradouro) g = await localizarRua(dc.logradouro, num, a.cidade, a.uf, cep, dc?.pos ?? null);
     let fonte = g ? (g.exato ? "número" : "rua") : null;
-    // (a posição do CEP da BrasilAPI muitas vezes é o centro da cidade: só serve de último recurso)
-    if (!g && cep.length === 8) {
-      // sem achar a rua: a área do CEP no mapa (mesma cidade)
-      await espera(1100);
-      try {
-        const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=3&countrycodes=br&postalcode=${cep.slice(0, 5)}-${cep.slice(5)}`, { headers: UA });
-        const rs: any[] = r.ok ? await r.json() : [];
-        const x = rs.find((y) => { const ad = y.address ?? {}; const cid = ad.city ?? ad.town ?? ad.village ?? ad.municipality; return !cid || cidadeIgual(cid, a.cidade || it.cidade); });
-        if (x) { g = { lat: +x.lat, lng: +x.lon }; fonte = "CEP"; }
-      } catch { /* segue */ }
-    }
-    if (!g && dc?.pos) { g = dc.pos; fonte = "CEP"; }
+    if (!g) { g = await pontoDoCep(cep, a.cidade || it.cidade, dc); if (g) fonte = "CEP"; }
     const extra = { geo_status: a.status, geo_obs: a.obs, geo_fonte: fonte, cep_logradouro: dc?.logradouro ?? null, cep_bairro: dc?.bairro ?? null, cep_cidade: dc?.cidade ?? null };
     if (!g) { await adm.from("log_lote_itens").update({ ...extra, lat: null, lng: null, geo_erro: "Endereço não localizado no mapa — revise rua, número e CEP" }).eq("id", it.id); return { ok: false, status: a.status }; }
     await adm.from("log_lote_itens").update({ ...extra, lat: g.lat, lng: g.lng, geo_erro: null }).eq("id", it.id);
@@ -109,7 +113,7 @@ export const planejarRotasLote = createServerFn({ method: "POST" })
     const { data: lote } = await adm.from("log_lotes_cotacao").select("id, parametros").eq("id", data.loteId).maybeSingle();
     if (!lote) throw new Error("Lote não encontrado.");
     const { data: itens } = await adm.from("log_lote_itens").select("id, lat, lng, cep").eq("lote_id", data.loteId).eq("modo", "ROTA_PROPRIA").limit(2000);
-    const pts: PontoRota[] = (itens ?? []).filter((i: any) => i.lat != null && i.lng != null).map((i: any) => ({ id: i.id, lat: +i.lat, lng: +i.lng, regiao: (grandeSP(i.cep) ? "GRANDE_SP" : "INTERIOR") as Regiao }));
+    const pts: PontoRota[] = (itens ?? []).filter((i: any) => i.lat != null && i.lng != null).map((i: any) => ({ id: i.id, lat: +i.lat, lng: +i.lng, cep: i.cep, regiao: (grandeSP(i.cep) ? "GRANDE_SP" : "INTERIOR") as Regiao }));
     const semMapa = (itens ?? []).length - pts.length;
     if (!pts.length) throw new Error("Nenhuma entrega de rota própria localizada no mapa. Localize os endereços primeiro.");
 
@@ -233,4 +237,53 @@ export const calcularPedagiosLote = createServerFn({ method: "POST" })
     }
     const ped = await pedagiosDasRotas(adm, rotas);
     return { rotas: rotas.length, pracas: ped.pracas };
+  });
+
+/** Confirma os dados de entregas apontadas na auditoria (endereço × CEP): ficam como conferidas pela gestão e entram
+ *  no planejamento. Sem posição no mapa, usa o ponto do CEP. Entrega do estado de SP vai para a rota própria (se não
+ *  tem pedido ativo no Melhor Envio) e, se o lote já tem rotas, é encaixada na rota da mesma região em que o desvio é
+ *  menor — a rota fica marcada para recalcular km, horários e pedágios. */
+export const confirmarEnderecosLote = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { loteId: string; ids: string[] }) => {
+    if (!d || !uuid(d.loteId) || !Array.isArray(d.ids) || !d.ids.length || !d.ids.every(uuid)) throw new Error("Selecione as entregas a confirmar.");
+    return { loteId: d.loteId, ids: d.ids.slice(0, 500) };
+  })
+  .handler(async ({ data, context }) => {
+    await exigirGestor(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const adm = supabaseAdmin as any;
+    const origem = await origemFabrica();
+    const { data: its } = await adm.from("log_lote_itens").select("id, lat, lng, cep, uf, cidade, modo, me_status, rota_id").eq("lote_id", data.loteId).in("id", data.ids);
+    const { data: rotas } = await adm.from("log_lote_rotas").select("id, regiao, paradas").eq("lote_id", data.loteId);
+    let confirmados = 0, incluidos = 0; const semMapa: string[] = [];
+    for (const it of (its ?? []) as any[]) {
+      let pos = it.lat != null && it.lng != null ? { lat: +it.lat, lng: +it.lng } : null;
+      const upd: Record<string, unknown> = { geo_confirmado_em: new Date().toISOString(), geo_confirmado_por: context.userId };
+      if (!pos) { pos = await pontoDoCep(String(it.cep ?? "").replace(/\D/g, "").padStart(8, "0"), it.cidade); if (pos) Object.assign(upd, { lat: pos.lat, lng: pos.lng, geo_fonte: "CEP", geo_erro: null }); else semMapa.push(it.id); }
+      const pedidoAtivo = !!it.me_status && it.me_status !== "CANCELADA";
+      const modo = it.modo !== "ROTA_PROPRIA" && estadoSP(it) && !pedidoAtivo ? "ROTA_PROPRIA" : it.modo;
+      if (modo !== it.modo) upd.modo = modo;
+      const r = await adm.from("log_lote_itens").update(upd).eq("id", it.id);
+      if (r.error) throw new Error(r.error.message);
+      confirmados++;
+      if (it.rota_id || !pos || modo !== "ROTA_PROPRIA" || !rotas?.length) continue;
+      // encaixa na rota da mesma região (Grande SP / Interior) onde o desvio é menor
+      const reg = grandeSP(it.cep) ? "GRANDE_SP" : "INTERIOR";
+      const cand = (rotas as any[]).filter((x) => (x.regiao ?? "GRANDE_SP") === reg); const lista = cand.length ? cand : (rotas as any[]);
+      let melhor: { rota: any; seq: any[]; pos: number; d: number } | null = null;
+      for (const rt of lista) {
+        const { data: ps } = await adm.from("log_lote_itens").select("id, lat, lng, rota_seq").eq("rota_id", rt.id).order("rota_seq");
+        const seq = ((ps ?? []) as any[]).filter((x) => x.lat != null); const cs = [origem, ...seq.map((x) => ({ lat: +x.lat, lng: +x.lng })), origem];
+        for (let k = 0; k < cs.length - 1; k++) { const d = haversineKm(cs[k], pos) + haversineKm(pos, cs[k + 1]) - haversineKm(cs[k], cs[k + 1]); if (!melhor || d < melhor.d) melhor = { rota: rt, seq: (ps ?? []) as any[], pos: k, d }; }
+      }
+      if (!melhor) continue;
+      const depois = melhor.seq.filter((_, k) => k >= melhor!.pos);
+      await Promise.all(depois.map((x) => adm.from("log_lote_itens").update({ rota_seq: Number(x.rota_seq) + 1 }).eq("id", x.id)));
+      await adm.from("log_lote_itens").update({ rota_id: melhor.rota.id, rota_seq: melhor.pos + 1 }).eq("id", it.id);
+      melhor.rota.paradas = Number(melhor.rota.paradas ?? 0) + 1;
+      await adm.from("log_lote_rotas").update({ paradas: melhor.rota.paradas, km_total: null, km_volta: null, pedagios_em: null }).eq("id", melhor.rota.id);
+      incluidos++;
+    }
+    return { confirmados, incluidos, sem_mapa: semMapa.length };
   });
