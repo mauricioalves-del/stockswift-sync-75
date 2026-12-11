@@ -69,6 +69,14 @@ export function haversineKm(a: { lat: number; lng: number }, b: { lat: number; l
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
 }
+/** Mesmo local (≈1 m) = mesma parada: pedidos para o mesmo endereço são entregues numa parada só. */
+export const chaveLocal = (p: { lat: number | string; lng: number | string }) => `${Number(p.lat).toFixed(5)},${Number(p.lng).toFixed(5)}`;
+/** Agrupa as entregas em paradas (mesmo local), na ordem em que aparecem. */
+export function agruparParadas<T extends { lat: number | string; lng: number | string }>(itens: T[]): { lat: number; lng: number; itens: T[] }[] {
+  const m = new Map<string, { lat: number; lng: number; itens: T[] }>(); const out: { lat: number; lng: number; itens: T[] }[] = [];
+  for (const i of itens) { const k = chaveLocal(i); let g = m.get(k); if (!g) { g = { lat: Number(i.lat), lng: Number(i.lng), itens: [] }; m.set(k, g); out.push(g); } g.itens.push(i); }
+  return out;
+}
 const FATOR_RUA = 1.35, VEL_KMH = 24; // estimativa urbana para agrupar; o tempo real vem do mapa depois
 
 /** Estimativa de minutos de uma rota (vizinho mais próximo, ida e volta à fábrica). */
@@ -79,7 +87,7 @@ export function estimarMinutos(pts: PontoRota[], origem: { lat: number; lng: num
     km += best; atual = resta.splice(k, 1)[0];
   }
   km += haversineKm(atual, origem);
-  return (km * FATOR_RUA / VEL_KMH) * 60 * (1 + c.folga_transito_pct / 100) + pts.length * c.parada_min;
+  return (km * FATOR_RUA / VEL_KMH) * 60 * (1 + c.folga_transito_pct / 100) + new Set(pts.map(chaveLocal)).size * c.parada_min;
 }
 
 /** Ordena por ângulo em volta da fábrica, começando no maior "vazio" — assim cada fatia é uma região contígua. */
@@ -153,7 +161,8 @@ export function somaHora(hhmm: string, min: number) {
 
 /** Links do Google Maps em trechos (o link aceita até 9 paradas intermediárias). */
 export function linksGoogleMaps(origem: { lat: number; lng: number }, paradas: { lat: number; lng: number }[], voltar = true) {
-  const pts = voltar ? [...paradas, origem] : paradas; const out: string[] = []; let de = origem;
+  const unicas = agruparParadas(paradas).map((g) => ({ lat: g.lat, lng: g.lng })); // pedidos no mesmo endereço = 1 parada
+  const pts = voltar ? [...unicas, origem] : unicas; const out: string[] = []; let de = origem;
   for (let i = 0; i < pts.length; i += 10) {
     const bloco = pts.slice(i, i + 10); const ate = bloco[bloco.length - 1]; const meio = bloco.slice(0, -1);
     const f = (p: { lat: number; lng: number }) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
@@ -284,4 +293,10 @@ export function rotasProdutividade(pts: PontoRota[], origem: { lat: number; lng:
   const out: { setor: string; regiao: Regiao; pontos: PontoRota[] }[] = gs.sort((a, b) => est(a.pontos) - est(b.pontos)).map((g) => ({ setor: setorDosPontos(g.pontos), regiao: "GRANDE_SP" as Regiao, pontos: g.pontos }));
   if (interior.length) out.push({ setor: "INTERIOR", regiao: "INTERIOR", pontos: interior });
   return out;
+}
+
+/** Navegação até um ponto saindo de onde o motorista está (Google Maps ou Waze). */
+export function linkNavegar(p: { lat: number; lng: number }, app: "google" | "waze" = "google") {
+  const ll = `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
+  return app === "waze" ? `https://waze.com/ul?ll=${ll}&navigate=yes` : `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${ll}`;
 }
