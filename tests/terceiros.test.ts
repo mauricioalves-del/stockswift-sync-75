@@ -65,9 +65,32 @@ describe("pedágios e estado de SP", () => {
     const m = { ...novoMotorista(), nome: "T", consumo_km_l: 10, custo_km_desgaste: 0, valor_hora: 0, diaria_minima: 0, extras_rota: 0 };
     expect(custoRota({ km: 10, duracao_min: 60, pedagio: 4.2 }, m, PRECOS_PADRAO).total).toBeCloseTo(6.35 + 4.2, 2);
   });
+  test("ida e volta: cada passagem paga a cabine do seu sentido (mão única paga só uma vez)", () => {
+    // pista leste-oeste: quem vai para oeste (rumo 270) usa a pista norte; a cabine fica de frente para quem chega (90°)
+    const idaVolta: [number, number][] = [[-46.70, -23.51], [-46.80, -23.51], [-46.90, -23.51], [-46.80, -23.51], [-46.70, -23.51]];
+    const dupla = [
+      { osm_id: "node/10", nome: "P - 1", operador: "Z", lat: -23.5098, lng: -46.75, valor_carro: 5, valor_moto: 0, sentido: "90" },   // cobra quem vai para oeste
+      { osm_id: "node/11", nome: "P - 2", operador: "Z", lat: -23.5102, lng: -46.7501, valor_carro: 5, valor_moto: 0, sentido: "270" }, // cobra quem vai para leste
+    ];
+    const l = pracasNaRota(idaVolta, dupla);
+    expect(l.map((p) => p.osm_id)).toEqual(["node/10", "node/11"]);
+    expect(valorPedagios(l, dupla).total).toBe(10);
+    // praça de mão única (só a cabine do sentido oeste): cobra na ida, não na volta
+    expect(pracasNaRota(idaVolta, [dupla[0]]).map((p) => p.osm_id)).toEqual(["node/10"]);
+    // cabine única que cobra os dois sentidos ("90;270"): cobra nas duas passagens
+    expect(pracasNaRota(idaVolta, [{ ...dupla[0], sentido: "90;270" }]).length).toBe(2);
+    // cabines escalonadas da mesma praça (mesmo nome, 2 km de distância, mesmo sentido): uma cobrança por passagem
+    const escalonada = [dupla[0], { ...dupla[0], osm_id: "node/12", nome: "P - 3", lng: -46.77 }];
+    expect(pracasNaRota(idaVolta, escalonada).length).toBe(1);
+  });
   test("lê valor do Overpass", () => {
     const p = pracasDoOverpass([{ type: "node", id: 5, lat: -23.5, lon: -46.8, tags: { operator: "CCR AutoBAn", charge: "14.50BRL/motorcar;0.00BRL/motorcycle" } }]);
     expect(p[0]).toMatchObject({ osm_id: "node/5", operador: "AutoBAn", valor_carro: 14.5, valor_moto: 0 });
+    const q = pracasDoOverpass([{ type: "node", id: 6, lat: -22.4, lon: -47.5, tags: { operator: "Eixo SP", note: "Rio Claro - 1", direction: "312", charge: "11.60BRL/motorcar" } },
+      { type: "node", id: 7, lat: -22.7, lon: -46.3, tags: { note: "Pedagio informal por dentro de propriedade particular" } }]);
+    expect(q).toEqual([expect.objectContaining({ osm_id: "node/6", nome: "Rio Claro - 1", sentido: "312", valor_carro: 11.6 })]);
+    const ff = pracasDoOverpass([{ type: "node", id: 8, lat: -23.52, lon: -46.58, tags: { note: "Tatuapé", charge: "Mo-Fr 1.05BRL/motorcar;Sa-Su 1.76BRL/motorcar;Mo-Fr 0.00BRL/motorcycle" } }]);
+    expect(ff[0]).toMatchObject({ valor_carro: 1.76, valor_moto: 0 });
   });
   test("estado de SP: Grande SP e interior sim, fora do estado não", () => {
     expect(estadoSP({ uf: "SP", cep: "04058-010" })).toBe(true);
