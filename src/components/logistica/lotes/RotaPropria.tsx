@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, Check, MapPinned, ChevronDown, ChevronRight, Loader2, MapPin, Route as RouteIcon, Scale, Users } from "lucide-react";
+import { AlertTriangle, Check, Download, MapPinned, ChevronDown, ChevronRight, Loader2, MapPin, Route as RouteIcon, Scale, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Campo, CardKpi, brl, dataBR, inputCls, nf, sb } from "@/components/logistica/ui";
@@ -18,6 +18,7 @@ import { calcularPedagiosLote, confirmarEnderecosLote, geocodificarItemLote, pla
 import { ROT_REGIAO, rotuloSetor, agruparParadas, chaveLocal, CONFIG_ROTA_PADRAO, diasDoPeriodo, lerConfigRota, linksGoogleMaps, type ConfigRota } from "@/lib/rota-propria";
 import { CORES_ROTA, MapaRotas, type RotaMapa } from "./MapaRotas";
 import { AcompanhamentoRotas } from "./AcompanhamentoRotas";
+import { ROT_RATEIO, ratearRota, type Componente, type MetodoRateio, type RateioItem } from "@/lib/rateio-rota";
 
 const DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const hojeSP = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
@@ -75,6 +76,36 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
   // Correios (referência) por rota: soma da cotação escolhida das entregas da rota
   const refRota = (rid: string) => { const ps = porRota[rid] ?? []; const q = ps.filter((i) => i.escolha_preco != null); return { soma: q.reduce((s, i) => s + Number(i.escolha_preco), 0), cotadas: q.length, total: ps.length }; };
   const semRef = proprias.filter((i) => i.escolha_preco == null);
+  // rateio do custo de cada rota pelas entregas (componente a componente; soma das entregas = custo da rota)
+  const [metodo, setMetodo] = useState<MetodoRateio>(() => { try { return (localStorage.getItem("rota-rateio") as MetodoRateio) || "DISTANCIA"; } catch { return "DISTANCIA"; } });
+  const escolherMetodo = (m: MetodoRateio) => { setMetodo(m); try { localStorage.setItem("rota-rateio", m); } catch { /* sem storage */ } };
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  const componentesDe = (rid: string): Componente[] => { const c = oc.porRota[rid]; if (!c) return []; const d = c.detalhe;
+    return d ? [{ chave: "combustivel", rotulo: "Combustível", valor: d.combustivel }, { chave: "desgaste", rotulo: "Desgaste", valor: d.desgaste }, { chave: "motorista", rotulo: "Motorista", valor: d.motorista },
+      { chave: "pedagio", rotulo: "Pedágio", valor: d.pedagio }, { chave: "extras", rotulo: "Extras", valor: d.extras }]
+      : [{ chave: "nelson", rotulo: "Nelson (km × tarifa)", valor: r2(c.total - c.pedagio) }, { chave: "pedagio", rotulo: "Pedágio", valor: c.pedagio }]; };
+  const rateio = new Map<string, RateioItem>();
+  for (const r of rotas) for (const x of ratearRota(porRota[r.id] ?? [], origem, componentesDe(r.id), metodo)) rateio.set(x.id, x);
+  const regiaoDe = (r: any) => (r.setor && r.setor !== "INTERIOR" ? `Grande SP · ${rotuloSetor(r.setor)}` : ROT_REGIAO[(r.regiao ?? "GRANDE_SP") as "GRANDE_SP"]);
+  const [exportando, setExportando] = useState(false);
+  async function exportarRateio() {
+    setExportando(true);
+    try {
+      const { montarExcelRateio } = await import("@/lib/rateio-excel");
+      const linhas = rotas.map((r) => { const c = oc.porRota[r.id]; const d = c?.detalhe; const ps = porRota[r.id] ?? []; const rf = refRota(r.id);
+        return { id: r.id, l: { ordem: r.ordem, dia: r.dia ?? null, motorista: c?.nome ?? "", regiao: regiaoDe(r), entregas: ps.length, paradas: agruparParadas(ps.filter((i) => i.lat != null)).length,
+          km: Number(r.km_total ?? 0), kmVolta: r.km_volta != null ? Number(r.km_volta) : null, horas: r2(Number(r.duracao_min ?? 0) / 60),
+          combustivel: d?.combustivel ?? 0, desgaste: d?.desgaste ?? 0, maoDeObra: d?.motorista ?? 0, pedagio: c?.pedagio ?? 0, extras: d?.extras ?? 0, nelson: d ? 0 : r2((c?.total ?? 0) - (c?.pedagio ?? 0)),
+          total: c?.total ?? 0, correios: rf.cotadas ? r2(rf.soma) : null, cotadas: rf.cotadas } }; });
+      const linhaDe = Object.fromEntries(linhas.map((x) => [x.id, x.l]));
+      const entregas = rotas.flatMap((r) => (porRota[r.id] ?? []).map((i) => ({ rota: linhaDe[r.id], item: i, r: rateio.get(i.id)! })).filter((x) => x.r));
+      const pedagios = rotas.flatMap((r) => (oc.porRota[r.id]?.pracas ?? []).map((p, k) => ({ rota: r.ordem, n: k + 1, nome: p.nome, operador: p.operador, volta: !!p.volta, valor: p.valor })));
+      const buf = await montarExcelRateio({ lote: lote?.nome ?? lote?.arquivo ?? "Cotação em lote", metodo, rotas: linhas.map((x) => x.l), entregas, pedagios, geradoEm: new Date() });
+      const url = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+      const a = document.createElement("a"); a.href = url; a.download = `rateio-rota-propria-${new Date().toISOString().slice(0, 10)}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+      toast.success(`Excel gerado: ${entregas.length} entregas em ${rotas.length} rota(s).`);
+    } catch (e: any) { toast.error(e?.message ?? "Não consegui gerar o Excel."); } finally { setExportando(false); }
+  }
   const comp = (() => {
     let custo = 0, correios = 0, cobertas = 0, entregas = 0;
     for (const r of rotas) { const rf = refRota(r.id); const c = compararCorreios(oc.porRota[r.id]?.total ?? 0, rf.cotadas ? rf.soma : null, rf.cotadas, rf.total); custo += oc.porRota[r.id]?.total ?? 0; entregas += rf.total; if (c.veredito !== "SEM_REFERENCIA") { correios += c.correiosRota ?? 0; cobertas += rf.total; } }
@@ -223,6 +254,13 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
         <tbody>{oc.porMotorista.map((x) => <tr key={x.id} className="border-t"><td className="p-2 font-semibold">{x.nome}</td><td className="p-2 text-right tabular-nums">{x.rotas}</td><td className="p-2 text-right tabular-nums">{x.dias}</td><td className="p-2 text-right tabular-nums">{x.entregas}</td><td className="p-2 text-right tabular-nums">{nf(x.km, 1)}</td><td className="p-2 text-right tabular-nums">{nf(x.horas, 1)}</td><td className="p-2 text-right tabular-nums">{x.pedagio ? brl(x.pedagio) : "—"}</td><td className="p-2 text-right font-semibold tabular-nums">{brl(x.custo)}</td><td className="p-2 text-right tabular-nums">{brl(x.custo / Math.max(1, x.entregas))}</td></tr>)}</tbody>
       </table></div>}
       <MapaRotas origem={origem} rotas={mapaRotas} soltos={soltos} />
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border p-2 text-xs">
+        <Scale className="size-4" /><b>Custo por entrega (rateio)</b>
+        <select value={metodo} onChange={(e) => escolherMetodo(e.target.value as MetodoRateio)} className="h-8 rounded-md border bg-background px-2 text-xs">
+          {(Object.keys(ROT_RATEIO) as MetodoRateio[]).map((m) => <option key={m} value={m}>{ROT_RATEIO[m]}</option>)}</select>
+        <span className="text-muted-foreground">{metodo === "DISTANCIA" ? "cada parada paga pela distância de ida e volta da fábrica; pedidos no mesmo endereço dividem a parada" : "todas as entregas da rota pagam o mesmo"} · a soma das entregas = custo da rota</span>
+        <Button size="sm" variant="outline" className="ml-auto" disabled={exportando || !rotas.length} onClick={() => void exportarRateio()}>{exportando ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}Exportar rateio (Excel)</Button>
+      </div>
       <AcompanhamentoRotas lote={lote} origem={origem} nomeDaRota={(r) => nomeDe(motoristaDaVez(r, op.equipe))} />
       <div className="space-y-2">{rotas.map((r) => {
         const ps = porRota[r.id] ?? []; const cor = CORES_ROTA[(r.ordem - 1) % CORES_ROTA.length]; const open = aberta === r.id;
@@ -256,8 +294,9 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
             {oc.porRota[r.id]?.volta && (() => { const v = oc.porRota[r.id].volta!; return <div className="mb-2 rounded-md bg-muted/40 p-1.5 text-xs"><b>Volta à fábrica</b> (última entrega → {origemQ.data?.endereco ?? origem?.nome ?? "fábrica"}), já incluída no custo: {nf(v.km, 1)} km · {oc.porRota[r.id].tipo === "TERCEIRO" ? `combustível ${brl(v.combustivel)} + desgaste ${brl(v.desgaste)}` : `${brl(v.combustivel)} (km × tarifa)`}{v.pedagio ? ` + pedágio ${brl(v.pedagio)}` : " · sem pedágio"} = <b>{brl(v.total)}</b></div>; })()}
             {(oc.porRota[r.id]?.pracas.length ?? 0) > 0 && <div className="mb-2 text-xs"><b>Pedágios no caminho:</b> {oc.porRota[r.id].pracas.map((p, k) => <span key={k} className="mr-2">{k + 1}. {p.nome}{p.volta ? " (volta)" : ""} {p.valor == null ? <span className="text-amber-700">(sem valor)</span> : brl(p.valor)}</span>)}</div>}
             <div className="mb-2 flex flex-wrap gap-2 text-xs">{links.map((l, k) => <a key={k} href={l} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted"><MapPin className="size-3.5" />Google Maps{links.length > 1 ? ` · trecho ${k + 1}/${links.length}` : ""}</a>)}</div>
-            <table className="w-full text-sm"><thead><tr className="text-left text-[10px] uppercase text-muted-foreground"><th className="p-1">Parada</th><th className="p-1">Previsto</th><th className="p-1">Cliente / endereço</th><th className="p-1">Bairro · cidade</th><th className="p-1">CEP</th><th className="p-1 text-right">Correios (ref.)</th></tr></thead>
-              <tbody>{ps.map((i) => { const pa = i.lat != null ? nParada.get(chaveLocal(i)) : null; return <tr key={i.id} className="border-t"><td className="p-1 font-semibold">{pa?.n ?? "—"}{pa && pa.qtd > 1 ? <div className="text-[10px] font-normal text-sky-700">{pa.qtd} pedidos no endereço</div> : null}</td><td className="p-1 tabular-nums">{i.rota_eta}</td><td className="p-1">{i.cliente && <b>{i.cliente} · </b>}{[i.endereco, i.numero, i.complemento].filter(Boolean).join(", ")}{i.pedido && <span className="text-xs text-muted-foreground"> · pedido {i.pedido}</span>}</td><td className="p-1 text-xs">{[i.bairro, i.cidade].filter(Boolean).join(" · ")}</td><td className="p-1 font-mono text-xs">{i.cep}</td><td className="p-1 text-right text-xs tabular-nums">{i.escolha_preco != null ? `${brl(Number(i.escolha_preco))}${i.escolha_servico ? ` · ${i.escolha_servico}` : ""}` : "—"}</td></tr>; })}</tbody></table>
+            <table className="w-full text-sm"><thead><tr className="text-left text-[10px] uppercase text-muted-foreground"><th className="p-1">Parada</th><th className="p-1">Previsto</th><th className="p-1">Cliente / endereço</th><th className="p-1">Bairro · cidade</th><th className="p-1">CEP</th><th className="p-1 text-right">Custo da entrega</th><th className="p-1 text-right">Correios (ref.)</th><th className="p-1 text-right">Economia</th></tr></thead>
+              <tbody>{ps.map((i) => { const pa = i.lat != null ? nParada.get(chaveLocal(i)) : null; return <tr key={i.id} className="border-t"><td className="p-1 font-semibold">{pa?.n ?? "—"}{pa && pa.qtd > 1 ? <div className="text-[10px] font-normal text-sky-700">{pa.qtd} pedidos no endereço</div> : null}</td><td className="p-1 tabular-nums">{i.rota_eta}</td><td className="p-1">{i.cliente && <b>{i.cliente} · </b>}{[i.endereco, i.numero, i.complemento].filter(Boolean).join(", ")}{i.pedido && <span className="text-xs text-muted-foreground"> · pedido {i.pedido}</span>}</td><td className="p-1 text-xs">{[i.bairro, i.cidade].filter(Boolean).join(" · ")}</td><td className="p-1 font-mono text-xs">{i.cep}</td><td className="p-1 text-right tabular-nums">{(() => { const x = rateio.get(i.id); return x ? <><b>{brl(x.total)}</b><div className="text-[10px] text-muted-foreground">{nf(x.peso * 100, 1)}% da rota{x.kmIdaVolta != null && metodo === "DISTANCIA" ? ` · ${nf(x.kmIdaVolta, 0)} km` : ""}</div></> : "—"; })()}</td><td className="p-1 text-right text-xs tabular-nums">{i.escolha_preco != null ? `${brl(Number(i.escolha_preco))}${i.escolha_servico ? ` · ${i.escolha_servico}` : ""}` : "—"}</td>
+                <td className="p-1 text-right text-xs tabular-nums">{(() => { const x = rateio.get(i.id); if (!x || i.escolha_preco == null) return "—"; const d = Number(i.escolha_preco) - x.total; return <span className={d >= 0 ? "text-emerald-700" : "text-red-700"}>{d >= 0 ? "" : "−"}{brl(Math.abs(d))}</span>; })()}</td></tr>; })}</tbody></table>
           </div>}
         </div>; })}</div>
     </>}
