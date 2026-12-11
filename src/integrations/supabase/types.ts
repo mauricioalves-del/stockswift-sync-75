@@ -7058,26 +7058,47 @@ export type Database = {
         Row: {
           bairro: string | null
           cep: string
+          cep_bairro: string | null
+          cep_cidade: string | null
+          cep_logradouro: string | null
           cidade: string | null
           cliente: string | null
           complemento: string | null
           cotacoes: NonNullable<Json>
           cotado_em: string | null
+          documento: string | null
+          email: string | null
           endereco: string
+          entrega_em: string | null
+          entrega_lat: number | null
+          entrega_lng: number | null
+          entrega_obs: string | null
+          entrega_recebedor: string | null
+          entrega_status: string | null
           erro: string | null
           escolha_fonte: string | null
           escolha_manual: boolean
           escolha_prazo: number | null
           escolha_preco: number | null
           escolha_servico: string | null
+          geo_confirmado_em: string | null
+          geo_confirmado_por: string | null
           geo_erro: string | null
+          geo_fonte: string | null
+          geo_obs: string | null
+          geo_status: string | null
           id: string
           item_id: string | null
           lat: number | null
           linha: number
           lng: number | null
           lote_id: string
+          me_erro: string | null
+          me_pedidos: NonNullable<Json>
+          me_rastreio: string | null
+          me_status: string | null
           modo: string
+          nf_chave: string | null
           numero: string | null
           pedido: string | null
           peso_kg: number | null
@@ -7086,6 +7107,7 @@ export type Database = {
           rota_id: string | null
           rota_seq: number | null
           status: string
+          telefone: string | null
           uf: string | null
           valor: number | null
           volumes: number | null
@@ -7094,26 +7116,47 @@ export type Database = {
         Insert: {
           bairro?: string | null
           cep: string
+          cep_bairro?: string | null
+          cep_cidade?: string | null
+          cep_logradouro?: string | null
           cidade?: string | null
           cliente?: string | null
           complemento?: string | null
           cotacoes?: NonNullable<Json>
           cotado_em?: string | null
+          documento?: string | null
+          email?: string | null
           endereco: string
+          entrega_em?: string | null
+          entrega_lat?: number | null
+          entrega_lng?: number | null
+          entrega_obs?: string | null
+          entrega_recebedor?: string | null
+          entrega_status?: string | null
           erro?: string | null
           escolha_fonte?: string | null
           escolha_manual?: boolean
           escolha_prazo?: number | null
           escolha_preco?: number | null
           escolha_servico?: string | null
+          geo_confirmado_em?: string | null
+          geo_confirmado_por?: string | null
           geo_erro?: string | null
+          geo_fonte?: string | null
+          geo_obs?: string | null
+          geo_status?: string | null
           id?: string
           item_id?: string | null
           lat?: number | null
           linha: number
           lng?: number | null
           lote_id: string
+          me_erro?: string | null
+          me_pedidos?: NonNullable<Json>
+          me_rastreio?: string | null
+          me_status?: string | null
           modo?: string
+          nf_chave?: string | null
           numero?: string | null
           pedido?: string | null
           peso_kg?: number | null
@@ -7122,6 +7165,7 @@ export type Database = {
           rota_id?: string | null
           rota_seq?: number | null
           status?: string
+          telefone?: string | null
           uf?: string | null
           valor?: number | null
           volumes?: number | null
@@ -7129,26 +7173,47 @@ export type Database = {
         Update: {
           bairro?: string | null
           cep?: string
+          cep_bairro?: string | null
+          cep_cidade?: string | null
+          cep_logradouro?: string | null
           cidade?: string | null
           cliente?: string | null
           complemento?: string | null
           cotacoes?: NonNullable<Json>
           cotado_em?: string | null
+          documento?: string | null
+          email?: string | null
           endereco?: string
+          entrega_em?: string | null
+          entrega_lat?: number | null
+          entrega_lng?: number | null
+          entrega_obs?: string | null
+          entrega_recebedor?: string | null
+          entrega_status?: string | null
           erro?: string | null
           escolha_fonte?: string | null
           escolha_manual?: boolean
           escolha_prazo?: number | null
           escolha_preco?: number | null
           escolha_servico?: string | null
+          geo_confirmado_em?: string | null
+          geo_confirmado_por?: string | null
           geo_erro?: string | null
+          geo_fonte?: string | null
+          geo_obs?: string | null
+          geo_status?: string | null
           id?: string
           item_id?: string | null
           lat?: number | null
           linha?: number
           lng?: number | null
           lote_id?: string
+          me_erro?: string | null
+          me_pedidos?: NonNullable<Json>
+          me_rastreio?: string | null
+          me_status?: string | null
           modo?: string
+          nf_chave?: string | null
           numero?: string | null
           pedido?: string | null
           peso_kg?: number | null
@@ -7157,6 +7222,7 @@ export type Database = {
           rota_id?: string | null
           rota_seq?: number | null
           status?: string
+          telefone?: string | null
           uf?: string | null
           valor?: number | null
           volumes?: number | null
@@ -7181,48 +7247,87 @@ export type Database = {
       log_lote_rotas: {
         Row: {
           acima_jornada: boolean
+          concluida_em: string | null
           criado_em: string
           dia: string | null
           duracao_min: number | null
           geometria: Json | null
           id: string
+          iniciada_em: string | null
           km_total: number | null
+          km_volta: number | null
           lote_id: string
+          motorista_id: string | null
           ordem: number
           paradas: number
+          pedagios: NonNullable<Json>
+          pedagios_em: string | null
+          pos_em: string | null
+          pos_lat: number | null
+          pos_lng: number | null
+          pos_precisao: number | null
+          regiao: string | null
           retorno: string | null
           saida: string | null
+          setor: string | null
+          token_motorista: string | null
           veiculo: number
         }
         ComputedFields: never
         Insert: {
           acima_jornada?: boolean
+          concluida_em?: string | null
           criado_em?: string
           dia?: string | null
           duracao_min?: number | null
           geometria?: Json | null
           id?: string
+          iniciada_em?: string | null
           km_total?: number | null
+          km_volta?: number | null
           lote_id: string
+          motorista_id?: string | null
           ordem: number
           paradas?: number
+          pedagios?: NonNullable<Json>
+          pedagios_em?: string | null
+          pos_em?: string | null
+          pos_lat?: number | null
+          pos_lng?: number | null
+          pos_precisao?: number | null
+          regiao?: string | null
           retorno?: string | null
           saida?: string | null
+          setor?: string | null
+          token_motorista?: string | null
           veiculo?: number
         }
         Update: {
           acima_jornada?: boolean
+          concluida_em?: string | null
           criado_em?: string
           dia?: string | null
           duracao_min?: number | null
           geometria?: Json | null
           id?: string
+          iniciada_em?: string | null
           km_total?: number | null
+          km_volta?: number | null
           lote_id?: string
+          motorista_id?: string | null
           ordem?: number
           paradas?: number
+          pedagios?: NonNullable<Json>
+          pedagios_em?: string | null
+          pos_em?: string | null
+          pos_lat?: number | null
+          pos_lng?: number | null
+          pos_precisao?: number | null
+          regiao?: string | null
           retorno?: string | null
           saida?: string | null
+          setor?: string | null
+          token_motorista?: string | null
           veiculo?: number
         }
         Relationships: [
@@ -7231,6 +7336,13 @@ export type Database = {
             columns: ["lote_id"]
             isOneToOne: false
             referencedRelation: "log_lotes_cotacao"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "log_lote_rotas_motorista_id_fkey"
+            columns: ["motorista_id"]
+            isOneToOne: false
+            referencedRelation: "log_motoristas"
             referencedColumns: ["id"]
           },
         ]
@@ -7266,6 +7378,79 @@ export type Database = {
           nome?: string
           numero?: never
           parametros?: NonNullable<Json>
+        }
+        Relationships: []
+      }
+      log_motoristas: {
+        Row: {
+          ativo: boolean
+          capacidade_kg: number
+          capacidade_litros: number
+          combustivel: string
+          consumo_km_l: number
+          criado_em: string
+          criado_por: string | null
+          custo_km_desgaste: number
+          diaria_minima: number
+          documento: string | null
+          extras_rota: number
+          id: string
+          motor: string
+          nome: string
+          observacao: string | null
+          pix: string | null
+          placa: string | null
+          telefone: string | null
+          tipo_veiculo: string
+          valor_hora: number
+          veiculo_modelo: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          ativo?: boolean
+          capacidade_kg?: number
+          capacidade_litros?: number
+          combustivel?: string
+          consumo_km_l?: number
+          criado_em?: string
+          criado_por?: string | null
+          custo_km_desgaste?: number
+          diaria_minima?: number
+          documento?: string | null
+          extras_rota?: number
+          id?: string
+          motor?: string
+          nome: string
+          observacao?: string | null
+          pix?: string | null
+          placa?: string | null
+          telefone?: string | null
+          tipo_veiculo?: string
+          valor_hora?: number
+          veiculo_modelo?: string | null
+        }
+        Update: {
+          ativo?: boolean
+          capacidade_kg?: number
+          capacidade_litros?: number
+          combustivel?: string
+          consumo_km_l?: number
+          criado_em?: string
+          criado_por?: string | null
+          custo_km_desgaste?: number
+          diaria_minima?: number
+          documento?: string | null
+          extras_rota?: number
+          id?: string
+          motor?: string
+          nome?: string
+          observacao?: string | null
+          pix?: string | null
+          placa?: string | null
+          telefone?: string | null
+          tipo_veiculo?: string
+          valor_hora?: number
+          veiculo_modelo?: string | null
         }
         Relationships: []
       }
@@ -7349,6 +7534,52 @@ export type Database = {
           },
         ]
       }
+      log_pedagios: {
+        Row: {
+          ativo: boolean
+          atualizado_em: string
+          fonte: string | null
+          id: string
+          lat: number
+          lng: number
+          nome: string
+          operador: string | null
+          osm_id: string | null
+          sentido: string | null
+          valor_carro: number | null
+          valor_moto: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          ativo?: boolean
+          atualizado_em?: string
+          fonte?: string | null
+          id?: string
+          lat: number
+          lng: number
+          nome: string
+          operador?: string | null
+          osm_id?: string | null
+          sentido?: string | null
+          valor_carro?: number | null
+          valor_moto?: number | null
+        }
+        Update: {
+          ativo?: boolean
+          atualizado_em?: string
+          fonte?: string | null
+          id?: string
+          lat?: number
+          lng?: number
+          nome?: string
+          operador?: string | null
+          osm_id?: string | null
+          sentido?: string | null
+          valor_carro?: number | null
+          valor_moto?: number | null
+        }
+        Relationships: []
+      }
       log_prestadores: {
         Row: {
           atende_magio: boolean
@@ -7409,6 +7640,42 @@ export type Database = {
           user_id?: string | null
         }
         Relationships: []
+      }
+      log_rota_posicoes: {
+        Row: {
+          em: string
+          id: number
+          lat: number
+          lng: number
+          precisao: number | null
+          rota_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          em?: string
+          id?: number
+          lat: number
+          lng: number
+          precisao?: number | null
+          rota_id: string
+        }
+        Update: {
+          em?: string
+          id?: number
+          lat?: number
+          lng?: number
+          precisao?: number | null
+          rota_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "log_rota_posicoes_rota_id_fkey"
+            columns: ["rota_id"]
+            isOneToOne: false
+            referencedRelation: "log_lote_rotas"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       log_solicitacoes: {
         Row: {
