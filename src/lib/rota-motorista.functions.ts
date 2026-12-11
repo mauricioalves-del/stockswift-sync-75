@@ -62,7 +62,7 @@ export const rotaDoMotorista = createServerFn({ method: "POST" })
     const adm = await admin();
     const r = await rotaDoToken(adm, data.token);
     const [{ data: its }, { data: cfg }, motorista] = await Promise.all([
-      adm.from("log_lote_itens").select("id, linha, cliente, pedido, endereco, numero, complemento, bairro, cidade, uf, cep, lat, lng, rota_seq, rota_eta, entrega_status, entrega_em, entrega_recebedor, entrega_obs").eq("rota_id", r.id).order("rota_seq"),
+      adm.from("log_lote_itens").select("id, linha, cliente, pedido, endereco, numero, complemento, bairro, cidade, uf, cep, lat, lng, rota_seq, rota_eta, entrega_status, entrega_em, entrega_recebedor, entrega_documento, entrega_obs, entrega_foto").eq("rota_id", r.id).order("rota_seq"),
       adm.from("app_config").select("valor").eq("chave", "log_origem").maybeSingle(),
       nomeMotorista(adm, r),
     ]);
@@ -71,7 +71,7 @@ export const rotaDoMotorista = createServerFn({ method: "POST" })
     const paradas = agruparParadas(ps).map((g, k) => {
       const a = g.itens[0];
       return { n: k + 1, lat: g.lat, lng: g.lng, eta: a.rota_eta, endereco: [a.endereco, a.numero].filter(Boolean).join(", "), bairro: a.bairro, cidade: a.cidade, uf: a.uf, cep: a.cep,
-        itens: g.itens.map((i: any) => ({ id: i.id, linha: i.linha, cliente: i.cliente, pedido: i.pedido, complemento: i.complemento, status: i.entrega_status ?? null, em: i.entrega_em, recebedor: i.entrega_recebedor, obs: i.entrega_obs })) };
+        itens: g.itens.map((i: any) => ({ id: i.id, linha: i.linha, cliente: i.cliente, pedido: i.pedido, complemento: i.complemento, status: i.entrega_status ?? null, em: i.entrega_em, recebedor: i.entrega_recebedor, documento: i.entrega_documento, obs: i.entrega_obs, comFoto: !!i.entrega_foto })) };
     });
     return {
       rota: { id: r.id, ordem: r.ordem, dia: r.dia, saida: r.saida, retorno: r.retorno, km_total: r.km_total, duracao_min: r.duracao_min, regiao: r.regiao, setor: r.setor, geometria: r.geometria, iniciada_em: r.iniciada_em, concluida_em: r.concluida_em, motorista },
@@ -100,20 +100,44 @@ export const enviarPosicaoMotorista = createServerFn({ method: "POST" })
     return { ok: true, concluida: false };
   });
 
-/** Motorista: baixa das entregas de uma parada (entregue / não entregue, ou desfaz). Fecha a rota quando todas têm baixa. */
+export const BUCKET_ENTREGAS = "entregas-fotos";
+const FOTO_MAX = 3_000_000; // ~2,2 MB de JPEG em base64 (a página reduz a foto para ~1280 px antes de enviar)
+/** "data:image/jpeg;base64,..." → bytes, ou erro se não for uma foto válida. */
+function fotoDe(v: unknown) {
+  const m = String(v ?? "").match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return null;
+  if (m[2].length > FOTO_MAX) throw new Error("Foto muito grande. Tire outra foto.");
+  const bin = atob(m[2]); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { bytes, tipo: `image/${m[1]}`, ext: m[1] === "jpeg" ? "jpg" : m[1] };
+}
+
+/** Motorista: baixa das entregas de uma parada. Entregue exige a foto do comprovante e o nome de quem recebeu; não
+ *  entregue exige o motivo (foto opcional, ex.: fachada). Desfazer apaga a baixa. Fecha a rota quando todas têm baixa. */
 export const marcarEntregaMotorista = createServerFn({ method: "POST" })
-  .inputValidator((d: { token: string; ids: string[]; status: "ENTREGUE" | "NAO_ENTREGUE" | null; recebedor?: string; obs?: string; lat?: number | null; lng?: number | null }) => {
+  .inputValidator((d: { token: string; ids: string[]; status: "ENTREGUE" | "NAO_ENTREGUE" | null; recebedor?: string; documento?: string; obs?: string; foto?: string | null; lat?: number | null; lng?: number | null }) => {
     if (!d || !tokenOk(d.token) || !Array.isArray(d.ids) || !d.ids.length || !d.ids.every(uuid)) throw new Error("Entrega inválida.");
     if (d.status !== null && d.status !== "ENTREGUE" && d.status !== "NAO_ENTREGUE") throw new Error("Situação inválida.");
+    const recebedor = String(d.recebedor ?? "").trim().slice(0, 120);
+    if (d.status === "ENTREGUE" && recebedor.length < 2) throw new Error("Informe o nome de quem recebeu.");
     if (d.status === "NAO_ENTREGUE" && !String(d.obs ?? "").trim()) throw new Error("Informe o motivo da não entrega.");
-    return { token: d.token, ids: d.ids.slice(0, 50), status: d.status, recebedor: String(d.recebedor ?? "").trim().slice(0, 120) || null, obs: String(d.obs ?? "").trim().slice(0, 500) || null, lat: num(d.lat), lng: num(d.lng) };
+    const foto = d.status ? fotoDe(d.foto) : null;
+    if (d.status === "ENTREGUE" && !foto) throw new Error("Tire a foto do comprovante da entrega.");
+    return { token: d.token, ids: d.ids.slice(0, 50), status: d.status, recebedor: recebedor || null, documento: String(d.documento ?? "").trim().slice(0, 40) || null,
+      obs: String(d.obs ?? "").trim().slice(0, 500) || null, foto, lat: num(d.lat), lng: num(d.lng) };
   })
   .handler(async ({ data }) => {
     const adm = await admin();
     const r = await rotaDoToken(adm, data.token);
     const agora = new Date().toISOString();
-    const upd = data.status ? { entrega_status: data.status, entrega_em: agora, entrega_recebedor: data.recebedor, entrega_obs: data.obs, entrega_lat: data.lat, entrega_lng: data.lng }
-      : { entrega_status: null, entrega_em: null, entrega_recebedor: null, entrega_obs: null, entrega_lat: null, entrega_lng: null };
+    // foto do comprovante: uma por parada (vale para todos os pedidos entregues juntos no endereço)
+    let fotoPath: string | null = null;
+    if (data.foto) {
+      fotoPath = `${r.lote_id}/${r.id}/${Date.now()}-${data.ids[0]}.${data.foto.ext}`;
+      const up = await adm.storage.from(BUCKET_ENTREGAS).upload(fotoPath, data.foto.bytes, { contentType: data.foto.tipo, upsert: false });
+      if (up.error) throw new Error(`Não consegui salvar a foto: ${up.error.message}`);
+    }
+    const upd = data.status ? { entrega_status: data.status, entrega_em: agora, entrega_recebedor: data.recebedor, entrega_documento: data.documento, entrega_obs: data.obs, entrega_foto: fotoPath, entrega_lat: data.lat, entrega_lng: data.lng }
+      : { entrega_status: null, entrega_em: null, entrega_recebedor: null, entrega_documento: null, entrega_obs: null, entrega_foto: null, entrega_lat: null, entrega_lng: null };
     const u = await adm.from("log_lote_itens").update(upd).eq("rota_id", r.id).in("id", data.ids).select("id");
     if (u.error) throw new Error(u.error.message);
     if (!u.data?.length) throw new Error("Essa entrega não é desta rota.");
