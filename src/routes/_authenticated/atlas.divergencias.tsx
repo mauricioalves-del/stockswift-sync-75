@@ -48,7 +48,7 @@ export function DivergenciasPage({ embutido = false, abrirId }: { embutido?: boo
   const { role } = useRole();
   const pode = role === "ADMINISTRADOR" || role === "GERENTE";
   const qc = useQueryClient();
-  const [f, setF] = useState({ almox: "todos", status: "abertas", hip: "todas", busca: "", recorrentes: false, fechamento: false });
+  const [f, setF] = useState({ almox: "todos", status: "abertas", hip: "todas", busca: "", recorrentes: false, fechamento: false, ini: "", fim: "" });
   const [ordem, setOrdem] = useState<{ col: "data_deteccao" | "valor_estimado" | "confianca_ia" | "id"; asc: boolean }>({ col: "data_deteccao", asc: false });
   const [pag, setPag] = useState(0);
   const [sel, setSel] = useState<Set<number>>(new Set());
@@ -83,6 +83,8 @@ export function DivergenciasPage({ embutido = false, abrirId }: { embutido?: boo
         for (let de = 0; ; de += 1000) {
           let q = sb.from("atlas_divergencias").select("sku").range(de, de + 999);
           if (!f.fechamento) q = q.neq("origem", "fechamento_inventario");
+          if (f.ini) q = q.gte("data_deteccao", f.ini);
+          if (f.fim) q = q.lte("data_deteccao", f.fim);
           const { data } = await q; for (const x of data ?? []) cont.set(x.sku, (cont.get(x.sku) ?? 0) + 1);
           if (!data || data.length < 1000) break;
         }
@@ -93,6 +95,8 @@ export function DivergenciasPage({ embutido = false, abrirId }: { embutido?: boo
       if (f.almox !== "todos") q = q.eq("almoxarifado", f.almox);
       if (f.status === "abertas") q = q.neq("status", "Resolvida"); else if (f.status !== "todos") q = q.eq("status", f.status);
       if (f.hip === "sem") q = q.is("hipotese_regras", null); else if (f.hip !== "todas") q = q.eq("hipotese_ia", f.hip);
+      if (f.ini) q = q.gte("data_deteccao", f.ini);
+      if (f.fim) q = q.lte("data_deteccao", f.fim);
       const b = f.busca.trim();
       if (b) {
         const porDesc = [...(desc ?? new Map<string, string>()).entries()].filter(([, d]) => d?.toLowerCase().includes(b.toLowerCase())).map(([s]) => s).slice(0, 200);
@@ -166,6 +170,11 @@ export function DivergenciasPage({ embutido = false, abrirId }: { embutido?: boo
         <Select value={f.almox} onValueChange={(v) => setF({ ...f, almox: v })}><SelectTrigger className="h-8 w-52"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="todos">Todos os almoxarifados</SelectItem>{(auxQ.data?.almox ?? []).map((a: any) => <SelectItem key={a.codigo} value={a.codigo}>{a.nome_exibicao || a.codigo}</SelectItem>)}</SelectContent></Select>
         <Select value={f.status} onValueChange={(v) => setF({ ...f, status: v })}><SelectTrigger className="h-8 w-44"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="abertas">Não resolvidas</SelectItem><SelectItem value="Aberta">Abertas</SelectItem><SelectItem value="Em_Investigacao">Em investigação</SelectItem><SelectItem value="Resolvida">Resolvidas</SelectItem><SelectItem value="todos">Todas</SelectItem></SelectContent></Select>
         <Select value={f.hip} onValueChange={(v) => setF({ ...f, hip: v })}><SelectTrigger className="h-8 w-56"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="todas">Todas as hipóteses</SelectItem><SelectItem value="sem">Sem diagnóstico</SelectItem>{(auxQ.data?.hip ?? []).map((h) => <SelectItem key={h.codigo} value={h.codigo}>{h.nome || h.codigo}</SelectItem>)}</SelectContent></Select>
+        <div className="flex items-end gap-1.5">
+          <div><Label className="text-[11px] text-muted-foreground">De</Label><Input type="date" value={f.ini} {...(f.fim ? { max: f.fim } : {})} onChange={(e) => setF({ ...f, ini: e.target.value })} className="h-8 w-36 text-xs" /></div>
+          <div><Label className="text-[11px] text-muted-foreground">Até</Label><Input type="date" value={f.fim} {...(f.ini ? { min: f.ini } : {})} onChange={(e) => setF({ ...f, fim: e.target.value })} className="h-8 w-36 text-xs" /></div>
+          {(f.ini || f.fim) && <Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={() => setF({ ...f, ini: "", fim: "" })}>Limpar datas</Button>}
+        </div>
         <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={f.recorrentes} onChange={(e) => setF({ ...f, recorrentes: e.target.checked })} /> Só SKUs recorrentes</label>
         <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={f.fechamento} onChange={(e) => setF({ ...f, fechamento: e.target.checked })} /> Incluir as de fechamento de inventário</label>
         {pode && sel.size > 0 && <Button size="sm" variant="outline" className="ml-auto gap-1" onClick={() => setAjuste(true)}><FileSpreadsheet className="size-4" /> Planilha de ajuste ({sel.size})</Button>}
