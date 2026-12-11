@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { rotasPorRegiao, setorDe, agruparRotas, diasDoPeriodo, lerConfigRota, linksGoogleMaps, planejar, proximaSemana, somaHora } from "../src/lib/rota-propria";
+import { rotasPorRegiao, rotasProdutividade, zonaDe, setorDe, agruparRotas, diasDoPeriodo, lerConfigRota, linksGoogleMaps, planejar, proximaSemana, somaHora } from "../src/lib/rota-propria";
 import { cargaEntrega, catalogoDoLote, grandeSP, prepararLote, resumoLote } from "../src/lib/cotacao-lote";
 
 const fab = { lat: -23.592, lng: -46.679 };
@@ -171,13 +171,50 @@ describe("rota própria · por região", () => {
     const gsp = pts.map((p) => ({ ...p, regiao: "GRANDE_SP" as const }));
     const r = rotasPorRegiao([...gsp, ...interior], fab);
     expect(r.map((x) => x.setor)).toEqual(["NORTE", "LESTE", "SUL", "OESTE", "INTERIOR"]);
+    void setorDe;
     expect(r.flatMap((x) => x.pontos).length).toBe(gsp.length + interior.length);
     const oeste = r.find((x) => x.setor === "OESTE")!; const inte = r.find((x) => x.setor === "INTERIOR")!;
     expect(oeste.pontos.some((p) => p.id === "perto")).toBe(true);
     expect(inte.pontos.map((p) => p.id).sort()).toEqual(["arq", "camp", "mogi"]);
-    for (const x of r.filter((y) => y.setor !== "INTERIOR")) for (const p of x.pontos.filter((q) => q.regiao === "GRANDE_SP")) expect(setorDe(p, fab)).toBe(x.setor);
-    const c = lerConfigRota({ inicio: "2026-12-14", fim: "2026-12-18", veiculos: 2 }, "2026-12-09");
+    for (const x of r.filter((y) => y.setor !== "INTERIOR")) for (const p of x.pontos.filter((q) => q.regiao === "GRANDE_SP" && zonaDe(q) !== "CENTRO")) expect(zonaDe(p)).toBe(x.setor);
+    const c = lerConfigRota({ inicio: "2026-12-14", fim: "2026-12-18", veiculos: 2, distribuir: "regioes" }, "2026-12-09");
     const p = planejar([...gsp, ...interior], fab, c);
     expect(p.rotas.length).toBe(5); expect(p.rotas.every((x) => x.dia)).toBe(true);
+  });
+});
+
+describe("rota própria · zonas pelo CEP e produtividade", () => {
+  test("zona da capital vem do CEP (não da direção em relação à fábrica)", () => {
+    const vnc = { lat: -23.592, lng: -46.679 };
+    expect(zonaDe({ ...vnc, cep: "04530070" })).toBe("SUL");     // Itaim Bibi
+    expect(zonaDe({ ...vnc, cep: "05422001" })).toBe("OESTE");   // Pinheiros
+    expect(zonaDe({ ...vnc, cep: "01424005" })).toBe("CENTRO");  // Jardim Paulista
+    expect(zonaDe({ ...vnc, cep: "02450001" })).toBe("NORTE");   // Santa Teresinha
+    expect(zonaDe({ ...vnc, cep: "08210000" })).toBe("LESTE");   // Itaquera
+    expect(zonaDe({ lat: -23.44, lng: -46.92, cep: "06537485" })).toBe("OESTE"); // Santana de Parnaíba (rumo do Marco Zero)
+    expect(zonaDe({ lat: -23.66, lng: -46.53, cep: "09010000" })).toBe("SUL");    // Santo André
+  });
+  test("2 motoristas: Grande SP em 2 rotas de zonas vizinhas inteiras no 1º dia, Interior no 2º com o carro 1", () => {
+    const z = (id: string, cep: string, lat: number, lng: number) => ({ id, cep, lat, lng, regiao: "GRANDE_SP" as const });
+    const gsp = [
+      z("n1", "02450001", -23.50, -46.64), z("n2", "02010000", -23.51, -46.63),
+      z("l1", "03310000", -23.55, -46.57), z("l2", "08210000", -23.54, -46.46),
+      z("s1", "04530070", -23.585, -46.676), z("s2", "04700000", -23.63, -46.70),
+      z("o1", "05422001", -23.56, -46.69), z("o2", "05036150", -23.525, -46.69),
+      z("c1", "01240000", -23.545, -46.655), z("c2", "01424005", -23.567, -46.66),
+    ];
+    const interior = [{ id: "camp", lat: -22.906, lng: -47.061, regiao: "INTERIOR" as const }, { id: "arq", lat: -21.794, lng: -48.175, regiao: "INTERIOR" as const }];
+    const c = lerConfigRota({ inicio: "2026-12-19", fim: "2026-12-20", dias_semana: [6, 0], veiculos: 2, distribuir: "produtividade" }, "2026-12-10");
+    expect(c.distribuir).toBe("produtividade");
+    const r = rotasProdutividade([...gsp, ...interior], fab, c);
+    const g = r.filter((x) => x.regiao === "GRANDE_SP");
+    expect(g.length).toBe(2);
+    expect(r.flatMap((x) => x.pontos).length).toBe(gsp.length + interior.length);
+    // cada zona (fora o Centro) fica inteira numa rota só
+    for (const zona of ["NORTE", "LESTE", "SUL", "OESTE"] as const) expect(g.filter((x) => x.pontos.some((p) => zonaDe(p) === zona)).length).toBe(1);
+    const p = planejar([...gsp, ...interior], fab, c);
+    expect(p.rotas.filter((x) => x.regiao === "GRANDE_SP").map((x) => [x.dia, x.veiculo])).toEqual([["2026-12-19", 1], ["2026-12-19", 2]]);
+    expect(p.rotas.filter((x) => x.regiao === "INTERIOR").map((x) => [x.dia, x.veiculo])).toEqual([["2026-12-20", 1]]);
+    expect(p.cabe).toBe(true);
   });
 });
