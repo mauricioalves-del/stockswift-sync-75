@@ -34,6 +34,7 @@ import { Route as AuthenticatedRelatoriosRouteImport } from './routes/_authentic
 import { Route as AuthenticatedScannerRouteImport } from './routes/_authenticated/scanner'
 import { Route as AuthenticatedUsuariosRouteImport } from './routes/_authenticated/usuarios'
 import { Route as AuthenticatedWmsRouteImport } from './routes/_authenticated/wms'
+import { Route as EntregaTokenRouteImport } from './routes/entrega.$token'
 import { Route as AuthenticatedAbastecimentoCaixariaRouteImport } from './routes/_authenticated/abastecimento.caixaria'
 import { Route as AuthenticatedAbastecimentoCargaRouteImport } from './routes/_authenticated/abastecimento.carga'
 import { Route as AuthenticatedAbastecimentoCoberturaRouteImport } from './routes/_authenticated/abastecimento.cobertura'
@@ -265,6 +266,11 @@ const AuthenticatedWmsRoute = AuthenticatedWmsRouteImport.update({
   id: '/wms',
   path: '/wms',
   getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const EntregaTokenRoute = EntregaTokenRouteImport.update({
+  id: '/entrega/$token',
+  path: '/entrega/$token',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedAbastecimentoCaixariaRoute =
   AuthenticatedAbastecimentoCaixariaRouteImport.update({
@@ -896,6 +902,7 @@ export interface FileRoutesByFullPath {
   '/scanner': typeof AuthenticatedScannerRoute
   '/usuarios': typeof AuthenticatedUsuariosRoute
   '/wms': typeof AuthenticatedWmsRoute
+  '/entrega/$token': typeof EntregaTokenRoute
   '/abastecimento/caixaria': typeof AuthenticatedAbastecimentoCaixariaRoute
   '/abastecimento/carga': typeof AuthenticatedAbastecimentoCargaRoute
   '/abastecimento/cobertura': typeof AuthenticatedAbastecimentoCoberturaRoute
@@ -1023,6 +1030,7 @@ export interface FileRoutesByTo {
   '/scanner': typeof AuthenticatedScannerRoute
   '/usuarios': typeof AuthenticatedUsuariosRoute
   '/wms': typeof AuthenticatedWmsRoute
+  '/entrega/$token': typeof EntregaTokenRoute
   '/abastecimento/caixaria': typeof AuthenticatedAbastecimentoCaixariaRoute
   '/abastecimento/carga': typeof AuthenticatedAbastecimentoCargaRoute
   '/abastecimento/cobertura': typeof AuthenticatedAbastecimentoCoberturaRoute
@@ -1152,6 +1160,7 @@ export interface FileRoutesById {
   '/_authenticated/scanner': typeof AuthenticatedScannerRoute
   '/_authenticated/usuarios': typeof AuthenticatedUsuariosRoute
   '/_authenticated/wms': typeof AuthenticatedWmsRoute
+  '/entrega/$token': typeof EntregaTokenRoute
   '/_authenticated/abastecimento/caixaria': typeof AuthenticatedAbastecimentoCaixariaRoute
   '/_authenticated/abastecimento/carga': typeof AuthenticatedAbastecimentoCargaRoute
   '/_authenticated/abastecimento/cobertura': typeof AuthenticatedAbastecimentoCoberturaRoute
@@ -1281,6 +1290,7 @@ export interface FileRouteTypes {
     | '/scanner'
     | '/usuarios'
     | '/wms'
+    | '/entrega/$token'
     | '/abastecimento/caixaria'
     | '/abastecimento/carga'
     | '/abastecimento/cobertura'
@@ -1408,6 +1418,7 @@ export interface FileRouteTypes {
     | '/scanner'
     | '/usuarios'
     | '/wms'
+    | '/entrega/$token'
     | '/abastecimento/caixaria'
     | '/abastecimento/carga'
     | '/abastecimento/cobertura'
@@ -1536,6 +1547,7 @@ export interface FileRouteTypes {
     | '/_authenticated/scanner'
     | '/_authenticated/usuarios'
     | '/_authenticated/wms'
+    | '/entrega/$token'
     | '/_authenticated/abastecimento/caixaria'
     | '/_authenticated/abastecimento/carga'
     | '/_authenticated/abastecimento/cobertura'
@@ -1644,6 +1656,7 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  EntregaTokenRoute: typeof EntregaTokenRoute
   ApiPublicAtlasExportarBaixasRoute: typeof ApiPublicAtlasExportarBaixasRoute
   ApiPublicImportConsumoCmdRoute: typeof ApiPublicImportConsumoCmdRoute
   ApiPublicImportConsumoOpRoute: typeof ApiPublicImportConsumoOpRoute
@@ -1832,6 +1845,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/wms'
       preLoaderRoute: typeof AuthenticatedWmsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/entrega/$token': {
+      id: '/entrega/$token'
+      path: '/entrega/$token'
+      fullPath: '/entrega/$token'
+      preLoaderRoute: typeof EntregaTokenRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_authenticated/abastecimento/caixaria': {
       id: '/_authenticated/abastecimento/caixaria'
@@ -2835,6 +2855,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  EntregaTokenRoute: EntregaTokenRoute,
   ApiPublicAtlasExportarBaixasRoute: ApiPublicAtlasExportarBaixasRoute,
   ApiPublicImportConsumoCmdRoute: ApiPublicImportConsumoCmdRoute,
   ApiPublicImportConsumoOpRoute: ApiPublicImportConsumoOpRoute,
