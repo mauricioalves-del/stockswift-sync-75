@@ -15,8 +15,9 @@ import { PedagiosDialog } from "./Pedagios";
 import { ROT_STATUS_END, type StatusEndereco } from "@/lib/endereco";
 import { motoristaDaVez, operadorDoLote, rotuloMotorista, useCustoOperador } from "./useOperador";
 import { calcularPedagiosLote, confirmarEnderecosLote, geocodificarItemLote, planejarRotasLote } from "@/lib/rota-propria.functions";
-import { ROT_REGIAO, rotuloSetor, CONFIG_ROTA_PADRAO, diasDoPeriodo, lerConfigRota, linksGoogleMaps, type ConfigRota } from "@/lib/rota-propria";
+import { ROT_REGIAO, rotuloSetor, agruparParadas, chaveLocal, CONFIG_ROTA_PADRAO, diasDoPeriodo, lerConfigRota, linksGoogleMaps, type ConfigRota } from "@/lib/rota-propria";
 import { CORES_ROTA, MapaRotas, type RotaMapa } from "./MapaRotas";
+import { AcompanhamentoRotas } from "./AcompanhamentoRotas";
 
 const DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const hojeSP = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
@@ -132,6 +133,7 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
   async function planejar() {
     if (!proprias.length && !entram.length) { toast.error("Nenhuma entrega marcada como rota própria."); return; }
     if (!diasPeriodo.length) { toast.error("O período não tem nenhum dia de entrega marcado."); return; }
+    if (rotas.some((r) => r.iniciada_em) && !window.confirm("Há rota em andamento com motorista. Replanejar troca os links dos motoristas (as entregas já com baixa de entregue ficam fora do novo plano). Continuar?")) return;
     try {
       if (entram.length) {
         setProg(`Incluindo ${entram.length} entrega(s) do estado de SP na rota própria…`);
@@ -221,8 +223,11 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
         <tbody>{oc.porMotorista.map((x) => <tr key={x.id} className="border-t"><td className="p-2 font-semibold">{x.nome}</td><td className="p-2 text-right tabular-nums">{x.rotas}</td><td className="p-2 text-right tabular-nums">{x.dias}</td><td className="p-2 text-right tabular-nums">{x.entregas}</td><td className="p-2 text-right tabular-nums">{nf(x.km, 1)}</td><td className="p-2 text-right tabular-nums">{nf(x.horas, 1)}</td><td className="p-2 text-right tabular-nums">{x.pedagio ? brl(x.pedagio) : "—"}</td><td className="p-2 text-right font-semibold tabular-nums">{brl(x.custo)}</td><td className="p-2 text-right tabular-nums">{brl(x.custo / Math.max(1, x.entregas))}</td></tr>)}</tbody>
       </table></div>}
       <MapaRotas origem={origem} rotas={mapaRotas} soltos={soltos} />
+      <AcompanhamentoRotas lote={lote} origem={origem} nomeDaRota={(r) => nomeDe(motoristaDaVez(r, op.equipe))} />
       <div className="space-y-2">{rotas.map((r) => {
         const ps = porRota[r.id] ?? []; const cor = CORES_ROTA[(r.ordem - 1) % CORES_ROTA.length]; const open = aberta === r.id;
+        // pedidos no mesmo endereço = uma parada (o Maps e o motorista veem o endereço uma vez só)
+        const grupos = agruparParadas(ps.filter((i) => i.lat != null)); const nParada = new Map<string, { n: number; qtd: number }>(grupos.map((g, k) => [chaveLocal(g), { n: k + 1, qtd: g.itens.length }]));
         const links = origem ? linksGoogleMaps(origem, ps.filter((i) => i.lat != null).map((i) => ({ lat: +i.lat, lng: +i.lng }))) : [];
         return <div key={r.id} className="rounded-lg border">
           <button type="button" onClick={() => setAberta(open ? null : r.id)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 p-2.5 text-left text-sm">
@@ -233,7 +238,7 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
             {r.setor && r.setor !== "INTERIOR" && ps.some((i) => !grandeSP(i.cep)) && <span className="rounded bg-sky-50 px-1.5 text-[11px] text-sky-800">+ {ps.filter((i) => !grandeSP(i.cep)).length} do interior no caminho</span>}
             <span className={r.dia ? "" : "font-semibold text-red-700"}>{r.dia ? `${diaSemana(r.dia)} ${dataBR(r.dia)}` : "Não coube no período"}</span>
             <span className="rounded bg-muted px-1.5 text-xs">carro {r.veiculo} · {nomeDe(motoristaDaVez(r, op.equipe))}{r.motorista_id ? " (trocado)" : ""}</span>
-            <span className="text-muted-foreground">{r.paradas} entrega(s) · {nf(r.km_total, 1)} km{r.km_volta != null ? ` (com ${nf(r.km_volta, 1)} de volta)` : ""} · {r.saida} → {r.retorno} ({horas(r.duracao_min)})</span>
+            <span className="text-muted-foreground">{ps.length} entrega(s){grupos.length && grupos.length < ps.length ? ` em ${grupos.length} parada(s)` : ""} · {nf(r.km_total, 1)} km{r.km_volta != null ? ` (com ${nf(r.km_volta, 1)} de volta)` : ""} · {r.saida} → {r.retorno} ({horas(r.duracao_min)})</span>
             {r.acima_jornada && <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700"><AlertTriangle className="size-3.5" />acima da jornada</span>}
             {(() => { const c = oc.porRota[r.id]; const rf = refRota(r.id); if (!c) return null; const v = compararCorreios(c.total, rf.cotadas ? rf.soma : null, rf.cotadas, rf.total);
               return <span className="ml-auto flex items-center gap-2 text-xs"><span>{c.nome} <b className="tabular-nums">{brl(c.total)}</b>{c.pracas.length ? <span className="text-muted-foreground"> · {c.pracas.length} pedágio(s) {brl(c.pedagio)}</span> : null}</span>
@@ -251,8 +256,8 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
             {oc.porRota[r.id]?.volta && (() => { const v = oc.porRota[r.id].volta!; return <div className="mb-2 rounded-md bg-muted/40 p-1.5 text-xs"><b>Volta à fábrica</b> (última entrega → {origemQ.data?.endereco ?? origem?.nome ?? "fábrica"}), já incluída no custo: {nf(v.km, 1)} km · {oc.porRota[r.id].tipo === "TERCEIRO" ? `combustível ${brl(v.combustivel)} + desgaste ${brl(v.desgaste)}` : `${brl(v.combustivel)} (km × tarifa)`}{v.pedagio ? ` + pedágio ${brl(v.pedagio)}` : " · sem pedágio"} = <b>{brl(v.total)}</b></div>; })()}
             {(oc.porRota[r.id]?.pracas.length ?? 0) > 0 && <div className="mb-2 text-xs"><b>Pedágios no caminho:</b> {oc.porRota[r.id].pracas.map((p, k) => <span key={k} className="mr-2">{k + 1}. {p.nome}{p.volta ? " (volta)" : ""} {p.valor == null ? <span className="text-amber-700">(sem valor)</span> : brl(p.valor)}</span>)}</div>}
             <div className="mb-2 flex flex-wrap gap-2 text-xs">{links.map((l, k) => <a key={k} href={l} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted"><MapPin className="size-3.5" />Google Maps{links.length > 1 ? ` · trecho ${k + 1}/${links.length}` : ""}</a>)}</div>
-            <table className="w-full text-sm"><thead><tr className="text-left text-[10px] uppercase text-muted-foreground"><th className="p-1">#</th><th className="p-1">Previsto</th><th className="p-1">Cliente / endereço</th><th className="p-1">Bairro · cidade</th><th className="p-1">CEP</th><th className="p-1 text-right">Correios (ref.)</th></tr></thead>
-              <tbody>{ps.map((i) => <tr key={i.id} className="border-t"><td className="p-1 font-semibold">{i.rota_seq}</td><td className="p-1 tabular-nums">{i.rota_eta}</td><td className="p-1">{i.cliente && <b>{i.cliente} · </b>}{[i.endereco, i.numero, i.complemento].filter(Boolean).join(", ")}{i.pedido && <span className="text-xs text-muted-foreground"> · pedido {i.pedido}</span>}</td><td className="p-1 text-xs">{[i.bairro, i.cidade].filter(Boolean).join(" · ")}</td><td className="p-1 font-mono text-xs">{i.cep}</td><td className="p-1 text-right text-xs tabular-nums">{i.escolha_preco != null ? `${brl(Number(i.escolha_preco))}${i.escolha_servico ? ` · ${i.escolha_servico}` : ""}` : "—"}</td></tr>)}</tbody></table>
+            <table className="w-full text-sm"><thead><tr className="text-left text-[10px] uppercase text-muted-foreground"><th className="p-1">Parada</th><th className="p-1">Previsto</th><th className="p-1">Cliente / endereço</th><th className="p-1">Bairro · cidade</th><th className="p-1">CEP</th><th className="p-1 text-right">Correios (ref.)</th></tr></thead>
+              <tbody>{ps.map((i) => { const pa = i.lat != null ? nParada.get(chaveLocal(i)) : null; return <tr key={i.id} className="border-t"><td className="p-1 font-semibold">{pa?.n ?? "—"}{pa && pa.qtd > 1 ? <div className="text-[10px] font-normal text-sky-700">{pa.qtd} pedidos no endereço</div> : null}</td><td className="p-1 tabular-nums">{i.rota_eta}</td><td className="p-1">{i.cliente && <b>{i.cliente} · </b>}{[i.endereco, i.numero, i.complemento].filter(Boolean).join(", ")}{i.pedido && <span className="text-xs text-muted-foreground"> · pedido {i.pedido}</span>}</td><td className="p-1 text-xs">{[i.bairro, i.cidade].filter(Boolean).join(" · ")}</td><td className="p-1 font-mono text-xs">{i.cep}</td><td className="p-1 text-right text-xs tabular-nums">{i.escolha_preco != null ? `${brl(Number(i.escolha_preco))}${i.escolha_servico ? ` · ${i.escolha_servico}` : ""}` : "—"}</td></tr>; })}</tbody></table>
           </div>}
         </div>; })}</div>
     </>}
