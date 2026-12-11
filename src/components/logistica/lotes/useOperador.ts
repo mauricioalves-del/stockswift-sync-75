@@ -2,14 +2,16 @@
 // desgaste + motorista + pedágios + extras). O lote define o padrão (parametros.rota_operador) e cada rota pode ter o seu motorista.
 import { useQuery } from "@tanstack/react-query";
 import { sb } from "@/components/logistica/ui";
-import { PRECOS_PADRAO, custoRota, lerMotorista, type CustoRota, type Motorista, type PrecosCombustivel } from "@/lib/terceiros";
+import { PRECOS_PADRAO, precoLitro, custoRota, lerMotorista, type CustoRota, type Motorista, type PrecosCombustivel } from "@/lib/terceiros";
 import { valorPedagios, type Praca, type PracaNaRota } from "@/lib/pedagios";
 import { grupoEntrega, type GrupoExec } from "@/lib/cotacao-lote";
 
 // equipe: ids dos motoristas na ordem dos carros (carro 1, carro 2…); "NELSON" = Nelson (R$/km)
 export type Operador = { tipo: "NELSON" | "TERCEIRO"; equipe: string[] };
 export type CustoDaRota = { tipo: "NELSON" | "TERCEIRO"; nome: string; total: number; detalhe: CustoRota | null; motorista: Motorista | null;
-  pedagio: number; pracas: (PracaNaRota & { valor: number | null })[]; semValor: number };
+  pedagio: number; pracas: (PracaNaRota & { valor: number | null })[]; semValor: number;
+  /** Parte da volta à fábrica (última entrega → origem), já incluída no total. */
+  volta: { km: number; combustivel: number; desgaste: number; pedagio: number; total: number } | null };
 
 /** Praças de pedágio (tabela editável) usadas pelas rotas informadas. */
 export function usePedagios(rotas: any[]) {
@@ -69,7 +71,13 @@ export function useCustoOperador(lote: any, rotas: any[]) {
     const mid = motoristaDaVez(r, op.equipe);
     const m = mid !== "NELSON" ? ms.find((x) => x.id === mid) ?? null : null;
     const vp = valorPedagios((r.pedagios ?? []) as PracaNaRota[], tabPed, m ? m.tipo_veiculo : "NELSON");
-    const pedx = { pedagio: vp.total, pracas: vp.itens, semValor: vp.semValor };
+    const kmV = r.km_volta != null ? Number(r.km_volta) : null;
+    const pedV = Math.round(vp.itens.filter((x) => x.volta).reduce((s, x) => s + (x.valor ?? 0), 0) * 100) / 100;
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    const volta = kmV == null ? null : m
+      ? (() => { const comb = r2((m.consumo_km_l > 0 ? kmV / m.consumo_km_l : 0) * precoLitro(p, m.combustivel)); const desg = r2(kmV * m.custo_km_desgaste); return { km: kmV, combustivel: comb, desgaste: desg, pedagio: pedV, total: r2(comb + desg + pedV) }; })()
+      : { km: kmV, combustivel: r2(kmV * t), desgaste: 0, pedagio: pedV, total: r2(kmV * t + pedV) };
+    const pedx = { pedagio: vp.total, pracas: vp.itens, semValor: vp.semValor, volta };
     if (m) { const d = custoRota({ km: r.km_total, duracao_min: r.duracao_min, pedagio: vp.total }, m, p); porRota[r.id] = { tipo: "TERCEIRO", nome: m.nome, total: d.total, detalhe: d, motorista: m, ...pedx }; }
     else { const v = Math.round((Number(r.km_total ?? 0) * t + vp.total) * 100) / 100; porRota[r.id] = { tipo: "NELSON", nome: "Nelson", total: v, detalhe: null, motorista: null, ...pedx }; }
     total += porRota[r.id].total;
