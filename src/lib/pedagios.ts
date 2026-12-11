@@ -4,7 +4,8 @@
 import type { TipoVeiculo } from "./terceiros";
 
 export type Praca = { id?: string; osm_id: string | null; nome: string; operador?: string | null; lat: number; lng: number; valor_carro: number | null; valor_moto: number | null; ativo?: boolean };
-export type PracaNaRota = { osm_id: string | null; nome: string; operador: string | null; lat: number; lng: number };
+/** `frac`: posição da praça no trajeto (0 = saída da fábrica, 1 = chegada de volta); `volta`: depois da última entrega. */
+export type PracaNaRota = { osm_id: string | null; nome: string; operador: string | null; lat: number; lng: number; frac?: number; volta?: boolean };
 
 const R = 6371000;
 const rad = (x: number) => (x * Math.PI) / 180;
@@ -48,7 +49,8 @@ export function pracasNaRota(coords: [number, number][], pracas: Praca[], raioM 
     if (prev && a.pos - prev.pos < juntarM && (prev.p.operador ?? "") === (a.p.operador ?? "")) { if ((a.p.valor_carro ?? 0) > (prev.p.valor_carro ?? 0)) prev.p = a.p; continue; }
     out.push({ ...a });
   }
-  return out.map(({ p }) => ({ osm_id: p.osm_id, nome: p.nome, operador: p.operador ?? null, lat: p.lat, lng: p.lng }));
+  const tot = acc[acc.length - 1] || 1;
+  return out.map(({ p, pos }) => ({ osm_id: p.osm_id, nome: p.nome, operador: p.operador ?? null, lat: p.lat, lng: p.lng, frac: Math.round((pos / tot) * 1000) / 1000 }));
 }
 
 /** Pedágio de um veículo: carro/utilitário = tarifa de carro; van (2 eixos, rodagem dupla) = 2×; moto = tarifa de moto. */
