@@ -14,8 +14,8 @@ import { MotoristasDialog } from "./Motoristas";
 import { PedagiosDialog } from "./Pedagios";
 import { ROT_STATUS_END, type StatusEndereco } from "@/lib/endereco";
 import { motoristaDaVez, operadorDoLote, rotuloMotorista, useCustoOperador } from "./useOperador";
-import { calcularPedagiosLote, geocodificarItemLote, planejarRotasLote } from "@/lib/rota-propria.functions";
-import { ROT_REGIAO, ROT_SETOR, CONFIG_ROTA_PADRAO, diasDoPeriodo, lerConfigRota, linksGoogleMaps, type ConfigRota } from "@/lib/rota-propria";
+import { calcularPedagiosLote, confirmarEnderecosLote, geocodificarItemLote, planejarRotasLote } from "@/lib/rota-propria.functions";
+import { ROT_REGIAO, rotuloSetor, CONFIG_ROTA_PADRAO, diasDoPeriodo, lerConfigRota, linksGoogleMaps, type ConfigRota } from "@/lib/rota-propria";
 import { CORES_ROTA, MapaRotas, type RotaMapa } from "./MapaRotas";
 
 const DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -24,11 +24,11 @@ const diaSemana = (d: string) => DIAS[new Date(`${d}T12:00:00Z`).getUTCDay()];
 const horas = (min: number | null | undefined) => (min == null ? "—" : `${Math.floor(min / 60)}h${String(Math.round(min % 60)).padStart(2, "0")}`);
 
 export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotando }: { lote: any; itens: any[]; onAtualizar: () => Promise<void> | void; onCotarReferencia?: (ids: string[]) => Promise<void>; cotando?: boolean }) {
-  const geo = useServerFn(geocodificarItemLote); const plan = useServerFn(planejarRotasLote); const calcPed = useServerFn(calcularPedagiosLote);
+  const geo = useServerFn(geocodificarItemLote); const plan = useServerFn(planejarRotasLote); const calcPed = useServerFn(calcularPedagiosLote); const confirmar = useServerFn(confirmarEnderecosLote);
   const [calcPedag, setCalcPedag] = useState(false); const tentouPed = useRef<string>("");
   const salvo = lerConfigRota(lote?.parametros?.rota ?? {}, hojeSP());
-  // "por região" é o padrão (planos antigos estavam em "o quanto antes" só por ser o padrão da época)
-  const [cfg, setCfg] = useState<ConfigRota>(lote?.parametros?.rota ? { ...salvo, distribuir: salvo.distribuir === "equilibrar" || lote?.parametros?.rota?.distribuir_escolhido ? salvo.distribuir : "regioes" } : CONFIG_ROTA_PADRAO(hojeSP()));
+  // "produtividade" é o padrão (Grande SP num dia, uma rota por motorista; Interior no dia seguinte), salvo escolha explícita
+  const [cfg, setCfg] = useState<ConfigRota>(lote?.parametros?.rota ? { ...salvo, distribuir: lote?.parametros?.rota?.distribuir_escolhido ? salvo.distribuir : "produtividade" } : CONFIG_ROTA_PADRAO(hojeSP()));
   const [prog, setProg] = useState<string | null>(null);
   const [aberta, setAberta] = useState<string | null>(null);
   const [dlgMot, setDlgMot] = useState(false); const [dlgPed, setDlgPed] = useState(false);
@@ -104,6 +104,7 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
   const doEstado = itens.filter((i) => i.modo === "ROTA_PROPRIA" || estadoSP(i));
   const auditados = doEstado.filter((i) => i.geo_status);
   const problemas = doEstado.filter((i) => (i.geo_status && i.geo_status !== "OK") || i.geo_fonte === "CEP" || i.geo_erro);
+  const aConferir = problemas.filter((i) => !i.geo_confirmado_em);
   const [verAud, setVerAud] = useState(false);
   async function auditarEnderecos(ids?: string[]) {
     const lista = ids ? doEstado.filter((i) => ids.includes(i.id)) : doEstado;
@@ -113,6 +114,16 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
       await onAtualizar(); setVerAud(true);
       if (!ids) toast.success(`Auditoria concluída: ${lista.length} endereço(s) conferidos com o CEP. ${rotas.length ? "Replaneje as rotas para usar as posições corrigidas." : ""}`);
     } finally { setProg(null); }
+  }
+  // confirma os dados (a gestão aceita o endereço como está): a entrega entra no planejamento / na rota mais próxima
+  async function confirmarDados(lista: any[]) {
+    if (!lista.length) return;
+    setProg(`Confirmando ${lista.length} endereço(s)…`);
+    try {
+      const r = await confirmar({ data: { loteId: lote.id, ids: lista.map((i) => i.id) } });
+      await onAtualizar(); await rotasQ.refetch();
+      toast.success(`${r.confirmados} endereço(s) confirmado(s)${r.incluidos ? ` · ${r.incluidos} encaixado(s) na rota mais próxima (km, horários e pedágios recalculados)` : rotas.length ? "" : " · entram ao planejar as rotas"}${r.sem_mapa ? ` · ${r.sem_mapa} sem posição no mapa nem pelo CEP` : ""}.`);
+    } catch (e: any) { toast.error(e?.message ?? "Não consegui confirmar os endereços."); } finally { setProg(null); }
   }
   async function usarRuaDoCep(i: any) {
     const r = await sb.from("log_lote_itens").update({ endereco: i.cep_logradouro, bairro: i.cep_bairro ?? i.bairro, cidade: i.cep_cidade ?? i.cidade }).eq("id", i.id);
@@ -163,7 +174,7 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
         <Button size="sm" variant="outline" onClick={() => setDlgMot(true)}><Users className="size-4" />Motoristas e veículos</Button>
         {rotas.length > 0 && <Button size="sm" variant="outline" onClick={() => setDlgPed(true)}>{calcPedag ? <><Loader2 className="size-4 animate-spin" />Calculando pedágios…</> : <>Pedágios {brl(oc.pedagioTotal)}{oc.pedSemValor ? ` · ${oc.pedSemValor} sem valor` : ""}</>}</Button>}
         {rotas.length > 0 && !calcPedag && <Button size="sm" variant="ghost" onClick={() => void recalcularPedagios()} title="Refaz o traçado de cada rota e as praças de pedágio">Recalcular pedágios</Button>}
-        <Button size="sm" variant="outline" disabled={!!prog} onClick={() => void auditarEnderecos()} title="Confere a rua de cada entrega com o CEP dos Correios e relocaliza no mapa"><MapPinned className="size-4" />Auditar endereços × CEP{auditados.length ? ` (${problemas.length} a conferir)` : ""}</Button>
+        <Button size="sm" variant="outline" disabled={!!prog} onClick={() => void auditarEnderecos()} title="Confere a rua de cada entrega com o CEP dos Correios e relocaliza no mapa"><MapPinned className="size-4" />Auditar endereços × CEP{auditados.length ? ` (${aConferir.length} a conferir)` : ""}</Button>
         {onCotarReferencia && semRef.length > 0 && <Button size="sm" variant="outline" disabled={cotando} onClick={() => void cotarReferencia()}>{cotando ? <Loader2 className="size-4 animate-spin" /> : <Scale className="size-4" />}Cotar referência Correios ({semRef.length} sem cotação)</Button>}
         {!ativos.length && !oc.carregando && <span className="text-xs text-muted-foreground">Cadastre um motorista terceiro para calcular combustível, desgaste e remuneração por rota.</span>}
       </div>
@@ -191,11 +202,12 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
     <div className="flex flex-wrap items-end gap-3">
       <div className="text-[11px] font-semibold text-muted-foreground">Dias de entrega
         <div className="mt-1 flex gap-1">{DIAS.map((d, k) => { const on = cfg.dias_semana.includes(k); return <button key={d} type="button" onClick={() => setCfg({ ...cfg, dias_semana: on ? cfg.dias_semana.filter((x) => x !== k) : [...cfg.dias_semana, k].sort() })} className={`h-8 rounded-md border px-2 text-xs ${on ? "border-slate-900 bg-slate-900 text-white" : "bg-background"}`}>{d}</button>; })}</div></div>
-      <Campo l="Como montar as rotas"><select className={inputCls} value={cfg.distribuir} onChange={(e) => setCfg({ ...cfg, distribuir: e.target.value as any, distribuir_escolhido: true } as any)}><option value="regioes">Por região: Norte, Leste, Sul, Oeste + Interior (1 rota cada)</option><option value="cedo">Pela jornada: o quanto antes (menos dias e km)</option><option value="equilibrar">Pela jornada: equilibrar no período</option></select></Campo>
+      <Campo l="Como montar as rotas"><select className={inputCls} value={cfg.distribuir} onChange={(e) => setCfg({ ...cfg, distribuir: e.target.value as any, distribuir_escolhido: true } as any)}><option value="produtividade">Produtividade: Grande SP no 1º dia (1 rota por motorista, por zonas) + Interior no 2º dia (carro 1)</option><option value="regioes">Por região: Norte, Leste, Sul, Oeste + Interior (1 rota cada)</option><option value="cedo">Pela jornada: o quanto antes (menos dias e km)</option><option value="equilibrar">Pela jornada: equilibrar no período</option></select></Campo>
       <Button onClick={() => void planejar()} disabled={!!prog || !lote}>{prog ? <Loader2 className="size-4 animate-spin" /> : <RouteIcon className="size-4" />}{prog ?? (rotas.length ? "Replanejar rotas" : "Planejar rotas")}</Button>
       <span className="text-[11px] text-muted-foreground">{diasPeriodo.length} dia(s) de entrega no período · {proprias.length + entram.length} entrega(s) de rota própria ({[...proprias, ...entram].filter((i) => grandeSP(i.cep)).length} Grande SP · {[...proprias, ...entram].filter((i) => !grandeSP(i.cep)).length} Interior){semMapa.length ? ` · ${semMapa.length} ainda sem localização (localizo ao planejar)` : ""}</span>
     </div>
 
+    {cfg.distribuir === "produtividade" && <div className="text-[11px] text-muted-foreground">Produtividade: no <b>{diasPeriodo[0] ? `${diaSemana(diasPeriodo[0])} ${dataBR(diasPeriodo[0])}` : "1º dia"}</b> toda a Grande SP em {Math.max(1, Number(cfg.veiculos) || 1)} rota(s), uma por motorista ({op.equipe.map((id, k) => `carro ${k + 1} → ${nomeDe(id)}`).join(", ")}), com zonas vizinhas inteiras pelo CEP; no <b>{diasPeriodo[1] ? `${diaSemana(diasPeriodo[1])} ${dataBR(diasPeriodo[1])}` : "2º dia (marque mais um dia no período)"}</b> o Interior com o carro 1 ({nomeDe(motoristaDaVez({ veiculo: 1, regiao: "INTERIOR" }, op.equipe))}). Cada rota sai da fábrica e volta a ela depois da última entrega: combustível, desgaste, horas do motorista e pedágios do trajeto inteiro entram no custo.</div>}
     {entram.length > 0 && <div className="rounded-md border border-sky-300 bg-sky-50 p-2 text-xs text-sky-900"><b>{entram.length} entrega(s) do estado de SP ainda estão fora da rota própria</b> ({entram.filter((i) => !grandeSP(i.cep)).length} do interior: {[...new Set(entram.filter((i) => !grandeSP(i.cep)).map((i) => i.cidade).filter(Boolean))].slice(0, 6).join(", ")}). Ao clicar em <b>{rotas.length ? "Replanejar rotas" : "Planejar rotas"}</b> elas entram no planejamento — o interior vira rota Interior, feita pelos motoristas terceiros.</div>}
     {comPedido.length > 0 && <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900"><b>{comPedido.length} entrega(s) do estado de SP já têm pedido no Melhor Envio</b> e ficam fora da rota própria para não sair em dobro: {comPedido.slice(0, 8).map((i) => `linha ${i.linha}${i.cidade ? ` (${i.cidade})` : ""}`).join(", ")}{comPedido.length > 8 ? "…" : ""}. Para levar com os terceiros, cancele o pedido no Melhor Envio e replaneje.</div>}
     {rotas.length > 0 && <>
@@ -227,7 +239,7 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
             {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
             <span className="inline-block size-3 rounded-full" style={{ background: cor }} />
             <b>Rota {r.ordem}</b>
-            <span className={`rounded px-1.5 text-[11px] font-semibold ${r.regiao === "INTERIOR" ? "bg-sky-100 text-sky-800" : "bg-emerald-100 text-emerald-800"}`}>{r.setor && r.setor !== "INTERIOR" ? `Grande SP · ${ROT_SETOR[r.setor as "NORTE"]}` : ROT_REGIAO[(r.regiao ?? "GRANDE_SP") as "GRANDE_SP"]}</span>
+            <span className={`rounded px-1.5 text-[11px] font-semibold ${r.regiao === "INTERIOR" ? "bg-sky-100 text-sky-800" : "bg-emerald-100 text-emerald-800"}`}>{r.setor && r.setor !== "INTERIOR" ? `Grande SP · ${rotuloSetor(r.setor)}` : ROT_REGIAO[(r.regiao ?? "GRANDE_SP") as "GRANDE_SP"]}</span>
             {r.setor && r.setor !== "INTERIOR" && ps.some((i) => !grandeSP(i.cep)) && <span className="rounded bg-sky-50 px-1.5 text-[11px] text-sky-800">+ {ps.filter((i) => !grandeSP(i.cep)).length} do interior no caminho</span>}
             <span className={r.dia ? "" : "font-semibold text-red-700"}>{r.dia ? `${diaSemana(r.dia)} ${dataBR(r.dia)}` : "Não coube no período"}</span>
             <span className="rounded bg-muted px-1.5 text-xs">carro {r.veiculo} · {nomeDe(motoristaDaVez(r, op.equipe))}{r.motorista_id ? " (trocado)" : ""}</span>
@@ -260,15 +272,21 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
         <span>{auditados.filter((i) => i.geo_status === "OK" && i.geo_fonte !== "CEP").length} conferem</span>
         {(["DIVERGENTE", "CIDADE_DIVERGENTE", "CEP_INVALIDO", "CEP_GERAL"] as StatusEndereco[]).map((st) => { const n = auditados.filter((i) => i.geo_status === st).length; return n ? <span key={st} className="text-amber-800">{n} {ROT_STATUS_END[st].toLowerCase()}</span> : null; })}
         {auditados.some((i) => i.geo_fonte === "CEP") && <span className="text-amber-800">{auditados.filter((i) => i.geo_fonte === "CEP").length} no ponto do CEP (rua não achada no mapa)</span>}
+        {problemas.length > aConferir.length && <span className="text-emerald-700">{problemas.length - aConferir.length} confirmado(s) pela gestão</span>}
         {doEstado.length > auditados.length && <span className="text-muted-foreground">{doEstado.length - auditados.length} ainda não auditadas</span>}
       </button>
+      {verAud && aConferir.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-amber-50 p-1.5 text-amber-900"><span>Confira cada endereço abaixo. Se os dados estiverem certos, confirme: a entrega fica como conferida e entra no planejamento{rotas.length ? " (encaixada na rota mais próxima da mesma região)" : ""}.</span>
+        <Button size="sm" variant="outline" className="ml-auto" disabled={!!prog} onClick={() => void confirmarDados(aConferir)}><Check className="size-4" />Confirmar todos ({aConferir.length})</Button></div>}
       {verAud && problemas.length > 0 && <table className="mt-2 w-full"><thead><tr className="text-left text-[10px] uppercase text-muted-foreground"><th className="p-1">Linha</th><th className="p-1">Na planilha</th><th className="p-1">No CEP (Correios)</th><th className="p-1">Situação</th><th className="p-1" /></tr></thead>
         <tbody>{problemas.map((i) => <tr key={i.id} className="border-t align-top">
           <td className="p-1 font-semibold">{i.linha}{i.cliente ? <div className="font-normal text-muted-foreground">{i.cliente}</div> : null}</td>
           <td className="p-1">{[i.endereco, i.numero].filter(Boolean).join(", ")}<div className="text-muted-foreground">{[i.bairro, i.cidade].filter(Boolean).join(" · ")} · <span className="font-mono">{i.cep}</span></div></td>
           <td className="p-1">{i.cep_logradouro ?? (i.geo_status === "CEP_INVALIDO" ? "—" : "(CEP geral)")}<div className="text-muted-foreground">{[i.cep_bairro, i.cep_cidade].filter(Boolean).join(" · ")}</div></td>
           <td className="p-1"><span className="font-semibold text-amber-800">{i.geo_status ? ROT_STATUS_END[i.geo_status as StatusEndereco] : "—"}</span>{i.geo_fonte ? <div className="text-muted-foreground">no mapa: {i.geo_fonte === "CEP" ? "ponto aproximado do CEP" : `pela ${i.geo_fonte}`}</div> : i.geo_erro ? <div className="text-red-700">não localizado</div> : null}</td>
-          <td className="p-1 text-right">{i.cep_logradouro && i.geo_status !== "OK" && <Button size="sm" variant="outline" disabled={!!prog} onClick={() => void usarRuaDoCep(i)}>Usar rua do CEP</Button>}</td>
+          <td className="p-1 text-right"><div className="flex flex-wrap justify-end gap-1">
+            {i.cep_logradouro && i.geo_status !== "OK" && !i.geo_confirmado_em && <Button size="sm" variant="outline" disabled={!!prog} onClick={() => void usarRuaDoCep(i)}>Usar rua do CEP</Button>}
+            {i.geo_confirmado_em ? <span className="inline-flex items-center gap-1 font-semibold text-emerald-700"><Check className="size-3.5" />Confirmado{i.rota_id ? " · na rota" : ""}</span>
+              : <Button size="sm" disabled={!!prog} onClick={() => void confirmarDados([i])}><Check className="size-4" />Confirmar dados</Button>}</div></td>
         </tr>)}</tbody></table>}
       {verAud && !problemas.length && <p className="mt-1 text-muted-foreground">Todos os endereços conferem com o CEP e foram localizados pela rua.</p>}
     </div>}
