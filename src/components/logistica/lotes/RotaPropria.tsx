@@ -8,8 +8,8 @@ import { AlertTriangle, Check, MapPinned, ChevronDown, ChevronRight, Loader2, Ma
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Campo, CardKpi, brl, dataBR, inputCls, nf, sb } from "@/components/logistica/ui";
-import { cargaEntrega, catalogoDoLote, estadoSP, grandeSP, lerTermico } from "@/lib/cotacao-lote";
-import { cargaLitros, compararCorreios, entregasPorViagem } from "@/lib/terceiros";
+import { estadoSP, grandeSP } from "@/lib/cotacao-lote";
+import { compararCorreios } from "@/lib/terceiros";
 import { MotoristasDialog } from "./Motoristas";
 import { PedagiosDialog } from "./Pedagios";
 import { ROT_STATUS_END, type StatusEndereco } from "@/lib/endereco";
@@ -67,16 +67,8 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
   const mapaRotas: RotaMapa[] = useMemo(() => rotas.map((r) => ({ id: r.id, ordem: r.ordem, geometria: r.geometria, paradas: (porRota[r.id] ?? []).filter((i) => i.lat != null).map((i) => ({ seq: i.rota_seq, lat: +i.lat, lng: +i.lng, rotulo: rotulo(i) })) })), [rotas, porRota]);
   const soltos = useMemo(() => proprias.filter((i) => !i.rota_id && i.lat != null).map((i) => ({ lat: +i.lat, lng: +i.lng, rotulo: rotulo(i) })), [proprias]);
 
-  // carga média por entrega (peso e volume das caixas) → quantas cabem no veículo do terceiro
-  const cargaMedia = useMemo(() => {
-    const cat = catalogoDoLote(lote?.parametros); const term = lerTermico(lote?.parametros?.termico);
-    if (!proprias.length) return null;
-    let kg = 0, l = 0; for (const i of proprias) { const c = cargaEntrega(i, cat, term); kg += c.peso; l += cargaLitros(c.altura, c.largura, c.comprimento, c.volumes); }
-    return { kg: kg / proprias.length, litros: l / proprias.length };
-  }, [proprias, lote]);
-  // capacidade: cada terceiro da equipe; o máximo por rota tem de servir para o menor veículo
-  const capEquipe = cargaMedia ? oc.equipe.filter((m): m is NonNullable<typeof m> => !!m).map((m) => ({ m, ...entregasPorViagem(m, cargaMedia) })) : [];
-  const cap = capEquipe.length ? capEquipe.reduce((a, b) => (b.n < a.n ? b : a)) : null;
+  // terceiros: o carro leva todas as caixas das entregas da rota (sem limite de cubagem por viagem)
+  const equipeTerc = oc.equipe.filter((m): m is NonNullable<typeof m> => !!m);
   const nomeDe = (id: string) => (id === "NELSON" ? "Nelson" : oc.motoristas.find((m) => m.id === id)?.nome ?? "motorista removido");
   const veiculosPlanejados = Number(lote?.parametros?.rota?.veiculos ?? 1);
   // Correios (referência) por rota: soma da cotação escolhida das entregas da rota
@@ -178,11 +170,9 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
         {onCotarReferencia && semRef.length > 0 && <Button size="sm" variant="outline" disabled={cotando} onClick={() => void cotarReferencia()}>{cotando ? <Loader2 className="size-4 animate-spin" /> : <Scale className="size-4" />}Cotar referência Correios ({semRef.length} sem cotação)</Button>}
         {!ativos.length && !oc.carregando && <span className="text-xs text-muted-foreground">Cadastre um motorista terceiro para calcular combustível, desgaste e remuneração por rota.</span>}
       </div>
-      {capEquipe.length > 0 && cargaMedia && <div className="mt-2 space-y-0.5 text-xs">
-        {capEquipe.map(({ m, n, limitante }) => <div key={m.id} className={n < 1 ? "font-semibold text-red-700" : ""}>
-          <b>{m.nome}</b> · {m.veiculo_modelo ?? "veículo"} {m.motor} · {nf(m.consumo_km_l, 1)} km/l {m.combustivel.toLowerCase()} · {brl(m.valor_hora)}/h (mín. {brl(m.diaria_minima)}/rota) · desgaste {brl(m.custo_km_desgaste)}/km · cabem <b>{nf(n)}</b> entregas por viagem (limite: {limitante}; {nf(m.capacidade_kg)} kg / {nf(m.capacidade_litros)} L)</div>)}
-        <div className="text-muted-foreground">Carga por entrega: {nf(cargaMedia.kg, 1)} kg e {nf(cargaMedia.litros, 0)} L.
-          {cap && cap.n > 0 && cfg.max_paradas !== cap.n && <button type="button" className="ml-2 font-semibold text-foreground underline" onClick={() => setCfg({ ...cfg, max_paradas: cap.n })}>usar {cap.n} como máx. por rota{capEquipe.length > 1 ? ` (cabe no carro de ${cap.m.nome})` : ""}</button>}</div>
+      {equipeTerc.length > 0 && <div className="mt-2 space-y-0.5 text-xs">
+        {equipeTerc.map((m) => <div key={m.id}>
+          <b>{m.nome}</b> · {m.veiculo_modelo ?? "veículo"} {m.motor} · {nf(m.consumo_km_l, 1)} km/l {m.combustivel.toLowerCase()} · {brl(m.valor_hora)}/h (mín. {brl(m.diaria_minima)}/rota) · desgaste {brl(m.custo_km_desgaste)}/km · leva todas as caixas das entregas da rota</div>)}
       </div>}
       {rotas.length > 0 && veiculosPlanejados !== op.equipe.length && <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-1.5 text-xs text-amber-900">As rotas atuais foram planejadas para {veiculosPlanejados} carro(s) por dia e a equipe tem {op.equipe.length} motorista(s). Clique em <b>Replanejar rotas</b> para dividir as entregas entre a equipe.</div>}
     </div>
