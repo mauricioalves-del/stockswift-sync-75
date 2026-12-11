@@ -121,6 +121,7 @@ export const planejarRotasLote = createServerFn({ method: "POST" })
     const fator = 1 + cfg.folga_transito_pct / 100; const lim = cfg.jornada_h * 60;
     const rotas: any[] = [];
     for (const r of plano.rotas) {
+      let kmVolta: number | null = null, fracVolta: number | null = null;
       let ordenados = r.pontos, legsMin: number[] = [], km: number | null = null, dirMin: number | null = null, geometria: any = null, completa: [number, number][] | null = null;
       try {
         const coords = [origem, ...r.pontos].map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(";");
@@ -130,6 +131,8 @@ export const planejarRotasLote = createServerFn({ method: "POST" })
           const trip = j.trips[0];
           ordenados = r.pontos.map((p, i) => ({ p, pos: j.waypoints[i + 1].waypoint_index })).sort((a, b) => a.pos - b.pos).map((x) => x.p);
           legsMin = (trip.legs ?? []).map((l: any) => (l.duration / 60) * fator);
+          // volta à fábrica: último trecho do circuito (última entrega → origem)
+          const ult = (trip.legs ?? []).at(-1); kmVolta = ult ? Math.round(ult.distance / 100) / 10 : null; fracVolta = ult && trip.distance ? 1 - ult.distance / trip.distance : null;
           km = Math.round(trip.distance / 100) / 10; dirMin = (trip.duration / 60) * fator; geometria = trip.geometry;
           completa = trip.geometry?.coordinates ?? null; // traçado completo só para achar pedágios; no banco vai o reduzido
           if (completa && completa.length > 1500) { const passo = Math.ceil(completa.length / 1500); geometria = { ...trip.geometry, coordinates: completa.filter((_: any, k: number) => k % passo === 0 || k === completa!.length - 1) }; }
@@ -140,12 +143,12 @@ export const planejarRotasLote = createServerFn({ method: "POST" })
       // horário previsto em cada entrega: saída + trechos + paradas anteriores
       let t = 0; const etas = ordenados.map((_, i) => { t += legsMin[i] ?? 0; const eta = somaHora(cfg.saida, t); t += cfg.parada_min; return eta; });
       const ins = await adm.from("log_lote_rotas").insert({
-        lote_id: data.loteId, ordem: r.ordem, regiao: r.regiao, setor: r.setor, dia: r.dia, veiculo: r.veiculo, paradas: ordenados.length, km_total: km, duracao_min: duracao,
+        lote_id: data.loteId, ordem: r.ordem, regiao: r.regiao, setor: r.setor, dia: r.dia, veiculo: r.veiculo, paradas: ordenados.length, km_total: km, km_volta: kmVolta, duracao_min: duracao,
         saida: cfg.saida, retorno: somaHora(cfg.saida, duracao), acima_jornada: duracao > lim, geometria,
       }).select("id").single();
       if (ins.error) throw new Error(ins.error.message);
       await Promise.all(ordenados.map((p, i) => adm.from("log_lote_itens").update({ rota_id: ins.data.id, rota_seq: i + 1, rota_eta: etas[i] }).eq("id", p.id)));
-      rotas.push({ id: ins.data.id, ordem: r.ordem, dia: r.dia, paradas: ordenados.length, km, duracao_min: duracao, coords: completa });
+      rotas.push({ id: ins.data.id, ordem: r.ordem, dia: r.dia, paradas: ordenados.length, km, duracao_min: duracao, coords: completa, fracVolta });
     }
     const ped = await pedagiosDasRotas(adm, rotas);
     await adm.from("log_lotes_cotacao").update({ parametros: { ...(lote.parametros ?? {}), rota: cfg } }).eq("id", data.loteId);
@@ -154,7 +157,7 @@ export const planejarRotasLote = createServerFn({ method: "POST" })
 
 /** Pedágios das rotas: busca as praças no traçado (OpenStreetMap/Overpass; novas entram na tabela sem mexer em valores
  *  já editados) e grava, em cada rota, as praças cruzadas. Sem Overpass, usa as praças já cadastradas. */
-async function pedagiosDasRotas(adm: any, rotas: { id: string; coords: [number, number][] | null }[]) {
+async function pedagiosDasRotas(adm: any, rotas: { id: string; coords: [number, number][] | null; fracVolta?: number | null }[]) {
   const todas = rotas.flatMap((r) => r.coords ?? []);
   if (!todas.length) return { fonte: "sem traçado", pracas: 0 };
   const bb = caixaDe(todas, 0.01);
@@ -176,7 +179,8 @@ async function pedagiosDasRotas(adm: any, rotas: { id: string; coords: [number, 
   let n = 0;
   for (const r of rotas) {
     if (!r.coords?.length) continue;
-    const lista = pracasNaRota(r.coords, pracas); n += lista.length;
+    // praça depois da última entrega = pedágio da volta à fábrica (entra no custo como as demais)
+    const lista = pracasNaRota(r.coords, pracas).map((x) => ({ ...x, volta: r.fracVolta != null && (x.frac ?? 0) >= r.fracVolta - 0.002 })); n += lista.length;
     await adm.from("log_lote_rotas").update({ pedagios: lista, pedagios_em: new Date().toISOString() }).eq("id", r.id);
   }
   return { fonte, pracas: n };
@@ -195,15 +199,15 @@ export const calcularPedagiosLote = createServerFn({ method: "POST" })
     const { data: lote } = await adm.from("log_lotes_cotacao").select("parametros").eq("id", data.loteId).maybeSingle();
     const cfg = lerConfigRota((lote as any)?.parametros?.rota ?? {}, hojeSP()); const fator = 1 + cfg.folga_transito_pct / 100;
     let q = adm.from("log_lote_rotas").select("id, km_total, saida").eq("lote_id", data.loteId);
-    if (!data.todas) q = q.or("pedagios_em.is.null,km_total.is.null");
+    if (!data.todas) q = q.or("pedagios_em.is.null,km_total.is.null,km_volta.is.null");
     const { data: rs } = await q.limit(200);
     if (!rs?.length) return { rotas: 0, pracas: 0 };
-    const rotas: { id: string; coords: [number, number][] | null }[] = [];
+    const rotas: { id: string; coords: [number, number][] | null; fracVolta?: number | null }[] = [];
     for (const r of rs as any[]) {
       const { data: its } = await adm.from("log_lote_itens").select("id, lat, lng, cep").eq("rota_id", r.id).order("rota_seq");
       const ps = ((its ?? []) as any[]).filter((i) => i.lat != null && i.lng != null);
       const regiao: Regiao = ps.filter((i) => grandeSP(i.cep)).length >= ps.length / 2 ? "GRANDE_SP" : "INTERIOR";
-      let coords: [number, number][] | null = null; let extra: Record<string, unknown> = {};
+      let coords: [number, number][] | null = null; let extra: Record<string, unknown> = {}; let fracVolta: number | null = null;
       if (ps.length) {
         try {
           const pts = [origem, ...ps.map((i) => ({ lat: +i.lat, lng: +i.lng })), origem].map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(";");
@@ -211,20 +215,21 @@ export const calcularPedagiosLote = createServerFn({ method: "POST" })
           const j: any = resp.ok ? await resp.json() : null;
           if (j?.code === "Ok") {
             const rt = j.routes?.[0]; coords = rt?.geometry?.coordinates ?? null;
+            const ult = (rt?.legs ?? []).at(-1); if (ult) { extra.km_volta = Math.round(ult.distance / 100) / 10; fracVolta = rt.distance ? 1 - ult.distance / rt.distance : null; }
             // rota que ficou sem km/tempo no planejamento (mapa fora do ar na hora): completa agora pelo mesmo traçado
             if (r.km_total == null && rt) {
               const dur = Math.round((rt.duration / 60) * fator + ps.length * cfg.parada_min);
               let t = 0; const legs = (rt.legs ?? []).map((l: any) => (l.duration / 60) * fator);
               const etas = ps.map((_, k) => { t += legs[k] ?? 0; const e = somaHora(r.saida ?? cfg.saida, t); t += cfg.parada_min; return e; });
               const geo = coords && coords.length > 1500 ? { ...rt.geometry, coordinates: coords.filter((_: any, k: number) => k % Math.ceil(coords!.length / 1500) === 0 || k === coords!.length - 1) } : rt.geometry;
-              extra = { km_total: Math.round(rt.distance / 100) / 10, duracao_min: dur, retorno: somaHora(r.saida ?? cfg.saida, dur), acima_jornada: dur > cfg.jornada_h * 60, geometria: geo };
+              extra = { ...extra, km_total: Math.round(rt.distance / 100) / 10, duracao_min: dur, retorno: somaHora(r.saida ?? cfg.saida, dur), acima_jornada: dur > cfg.jornada_h * 60, geometria: geo };
               await Promise.all(ps.map((i, k) => adm.from("log_lote_itens").update({ rota_eta: etas[k] }).eq("id", i.id)));
             }
           }
         } catch { /* sem OSRM agora: tenta de novo na próxima abertura */ }
       }
       await adm.from("log_lote_rotas").update({ regiao, ...extra }).eq("id", r.id);
-      if (coords) rotas.push({ id: r.id, coords });
+      if (coords) rotas.push({ id: r.id, coords, fracVolta });
     }
     const ped = await pedagiosDasRotas(adm, rotas);
     return { rotas: rotas.length, pracas: ped.pracas };
