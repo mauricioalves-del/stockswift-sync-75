@@ -173,17 +173,21 @@ async function pedagiosDasRotas(adm: any, rotas: { id: string; coords: [number, 
   const bb = caixaDe(todas, 0.01);
   let fonte = "tabela";
   try {
-    const q = `[out:json][timeout:25];(node["barrier"="toll_booth"](${bb.s},${bb.w},${bb.n},${bb.e});node["highway"="toll_gantry"](${bb.s},${bb.w},${bb.n},${bb.e}););out tags;`;
+    const q = `[out:json][timeout:25];(node["barrier"="toll_booth"](${bb.s},${bb.w},${bb.n},${bb.e});node["highway"="toll_gantry"](${bb.s},${bb.w},${bb.n},${bb.e}););out;`;
     const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 20000);
     const r = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", signal: ctl.signal, headers: { ...UA, "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: "data=" + encodeURIComponent(q) });
     clearTimeout(tm);
     if (r.ok) {
       const novas = pracasDoOverpass(((await r.json()) as any)?.elements ?? []);
+      // praças novas entram na tabela; as já cadastradas mantêm os valores (editáveis) e ganham o sentido da cabine
       if (novas.length) await adm.from("log_pedagios").upsert(novas.map((p) => ({ ...p, fonte: "OpenStreetMap" })), { onConflict: "osm_id", ignoreDuplicates: true });
+      const semSentido = novas.filter((p) => p.sentido);
+      if (semSentido.length) { const { data: ex } = await adm.from("log_pedagios").select("osm_id").is("sentido", null).in("osm_id", semSentido.map((p) => p.osm_id));
+        await Promise.all(((ex ?? []) as any[]).map((x) => adm.from("log_pedagios").update({ sentido: semSentido.find((p) => p.osm_id === x.osm_id)!.sentido }).eq("osm_id", x.osm_id))); }
       fonte = "OpenStreetMap";
     }
   } catch { /* Overpass fora: segue com a tabela */ }
-  const { data: tab } = await adm.from("log_pedagios").select("osm_id, nome, operador, lat, lng, valor_carro, valor_moto, ativo")
+  const { data: tab } = await adm.from("log_pedagios").select("osm_id, nome, operador, lat, lng, valor_carro, valor_moto, ativo, sentido")
     .gte("lat", bb.s).lte("lat", bb.n).gte("lng", bb.w).lte("lng", bb.e).limit(5000);
   const pracas: Praca[] = ((tab ?? []) as any[]).map((p) => ({ ...p, lat: +p.lat, lng: +p.lng }));
   let n = 0;
