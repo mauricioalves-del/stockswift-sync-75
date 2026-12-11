@@ -218,3 +218,19 @@ describe("rota própria · zonas pelo CEP e produtividade", () => {
     expect(p.cabe).toBe(true);
   });
 });
+
+describe("rota própria · paradas no mesmo endereço", () => {
+  test("pedidos no mesmo endereço viram uma parada só (e um ponto só no Google Maps)", async () => {
+    const { agruparParadas, linksGoogleMaps, estimarMinutos } = await import("../src/lib/rota-propria");
+    const a = { lat: -23.5966, lng: -46.67 }; const b = { lat: -23.6095, lng: -46.6557 };
+    const itens = [{ id: "44", ...a }, { id: "x", ...b }, { id: "50", ...a }, { id: "64", lat: -23.596600001, lng: -46.670000002 }];
+    const g = agruparParadas(itens);
+    expect(g.length).toBe(2);
+    expect(g[0].itens.map((i) => i.id)).toEqual(["44", "50", "64"]);
+    const l = linksGoogleMaps(fab, itens);
+    expect(l.length).toBe(1);
+    expect((decodeURIComponent(l[0]).match(/-23\.596600,-46\.670000/g) ?? []).length).toBe(1);
+    const c = { parada_min: 10, folga_transito_pct: 0 };
+    expect(Math.round(estimarMinutos(itens, fab, c) - estimarMinutos([itens[0], itens[1]], fab, c))).toBe(0);
+  });
+});
