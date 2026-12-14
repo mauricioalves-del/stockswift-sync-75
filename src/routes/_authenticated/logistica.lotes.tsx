@@ -239,6 +239,7 @@ function CotacaoLote() {
     const muda = "item_id" in campos || "qtd" in campos;
     const upd: Record<string, unknown> = { ...campos };
     if (campos.modo === "COTAR") { upd.rota_id = null; upd.rota_seq = null; upd.rota_eta = null; }
+    if (campos.modo === "ROTA_PROPRIA") upd.fora_rota_motivo = null; // voltou para a rota própria por escolha da gestão
     for (let k = 0; k < ids.length; k += 200) {
       const bloco = ids.slice(k, k + 200);
       const r = await sb.from("log_lote_itens").update(upd).in("id", bloco);
@@ -318,7 +319,7 @@ function CotacaoLote() {
   const faltaPedido = (i: any) => (rem ? pendenciasPedido(i, rem, servicoIdDe(i.cotacoes, i)) : ["carregando remetente"]);
   const prontas = itens.filter((i) => !propria(i) && i.status === "COTADO" && !i.me_status && i.escolha_fonte === "MELHOR_ENVIO");
   const prontasOk = rem ? prontas.filter((i) => !faltaPedido(i).length) : [];
-  const gspCotar = itens.filter((i) => !propria(i) && estadoSP(i)).map((i) => i.id);
+  const gspCotar = itens.filter((i) => !propria(i) && estadoSP(i) && !i.fora_rota_motivo).map((i) => i.id); // tiradas da rota pela gestão ficam nos Correios
   const selIds = itens.filter((i) => sel.has(i.id)).map((i) => i.id);
   const todosVis = visiveis.length > 0 && visiveis.every((i) => sel.has(i.id));
   const errosPrev = previa?.linhas.filter((l) => l.erros.length).length ?? 0;
