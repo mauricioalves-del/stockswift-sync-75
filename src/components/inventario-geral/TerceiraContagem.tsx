@@ -23,7 +23,7 @@ export function TerceiraContagem({ inv }: { inv: any }) {
       const fat = ls.reduce((s, l) => s + Number(l.qtd_faturada || 0), 0), sis = ls.reduce((s, l) => s + Number(l.qtd_sistema || 0), 0);
       const c1 = ls.reduce((s, l) => s + Number(l.qtd_contagem || 0), 0) + fat, rec = ls.some((l) => l.qtd_recontagem != null), c2 = ls.reduce((s, l) => s + Number(l.qtd_recontagem ?? l.qtd_contagem ?? 0), 0) + fat;
       const inconsistente = auditado ? ls.some((l) => l.terceira_liberada_em) : rec && fora(c1, sis, tol) && fora(c2, sis, tol);
-      return { sku, ls, desc: ls[0].descricao, grupo: ls[0].grupo as string | null, un: ls[0].unidade, sis, c1, c2, rec, inconsistente, feita: ls.every((l) => l.qtd_terceira != null), fin: ls.reduce((s, l) => s + Number(l.qtd_final ?? 0), 0) };
+      return { sku, ls, desc: ls.find((l) => String(l.descricao ?? "").trim())?.descricao ?? null, grupo: ls[0].grupo as string | null, un: ls[0].unidade, sis, c1, c2, rec, inconsistente, feita: ls.every((l) => l.qtd_terceira != null), fin: ls.reduce((s, l) => s + Number(l.qtd_final ?? 0), 0) };
     });
   }, [q.data, tol]);
   const algum3 = (x: (typeof skus)[number]) => x.ls.some((l: any) => l.qtd_terceira != null);
@@ -72,7 +72,7 @@ export function TerceiraContagem({ inv }: { inv: any }) {
           const fim = l.qtd_final == null ? null : Number(l.qtd_final), ori = l.qtd_terceira != null ? "3ª" : l.qtd_recontagem == null ? "1ª" : fim === Number(l.qtd_recontagem) + Number(l.qtd_faturada || 0) ? "2ª" : "1ª";
           return (
             <tr key={l.id} className={`border-t align-top ${x.inconsistente && !x.feita ? "bg-amber-50/60 dark:bg-amber-950/20" : ""}`}>
-              <td className="px-2 py-1">{k === 0 && <><div className="font-mono">{x.sku}</div><div>{x.desc}</div><div className="text-[10px] text-muted-foreground">SKU: sistema {num(x.sis)} · 1ª {num(x.c1)} · 2ª {num(x.c2)}{x.inconsistente ? " · inconsistente" : ""}</div></>}</td>
+              <td className="px-2 py-1"><div className="font-mono">{x.sku}</div><div>{String(l.descricao ?? "").trim() || x.desc || "(sem descrição no cadastro)"}</div>{k === 0 && <div className="text-[10px] text-muted-foreground">SKU: sistema {num(x.sis)} · 1ª {num(x.c1)} · 2ª {num(x.c2)}{x.inconsistente ? " · inconsistente" : ""}</div>}</td>
               <td className="px-2 py-1 font-mono">{l.lote || "—"}</td><td className="px-2 py-1 tabular-nums">{num(l.qtd_sistema)}</td><td className="px-2 py-1 tabular-nums">{num(l.qtd_contagem)}</td><td className="px-2 py-1 tabular-nums">{num(l.qtd_recontagem)}</td>
               <td className="px-2 py-1 font-semibold tabular-nums">{num(fim)} <span className="text-[10px] font-normal text-muted-foreground">({ori})</span></td>
               <td className="px-2 py-1"><Input disabled={!aberta} className="h-8 w-28 text-right" inputMode="decimal" placeholder="—" value={val[l.id] ?? (l.qtd_terceira != null ? String(l.qtd_terceira) : "")} onChange={(e) => digitar(l, e.target.value)} onBlur={(e) => salvar(l, e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} /></td>
