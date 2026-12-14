@@ -79,13 +79,15 @@ function Planejamento({ onCriado, invId }: { onCriado: () => void; invId?: strin
   } });
   const amanha = new Date(Date.now() + 86400000); amanha.setHours(7, 0, 0, 0);
   const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  const [f, setF] = useState({ titulo: "", almoxarifado: "", data: local(amanha), abc: "", padrao: "", exibir: false, tol: "5", modo: "outra_dupla" as ModoRecontagem, terceira: "" });
+  const [f, setF] = useState({ titulo: "", almoxarifado: "", data: local(amanha), abc: "", padrao: "", exibir: false, tol: "5", modo: "outra_dupla" as ModoRecontagem, terceira: "", soGrupos: false });
+  const [soGruposSalvo, setSoGruposSalvo] = useState(false);
   const [duplas, setDuplas] = useState<DuplaForm[]>(() => [novaDupla(1, { reconta: true })]);
   const [status, setStatus] = useState("planejado"); const [carregado, setCarregado] = useState(!invId); const [removidas, setRemovidas] = useState<string[]>([]);
   useEffect(() => { if (!invId) return; (async () => {
     const [inv, du, gr] = await Promise.all([sb.from("inv_inventarios").select("*").eq("id", invId).single(), sb.from("inv_duplas").select("*").eq("inventario_id", invId).order("nome"), sb.from("inv_dupla_grupos").select("dupla_id, grupo").eq("inventario_id", invId)]);
     const v = inv.data; const ds: DuplaForm[] = (du.data ?? []).map((d: any) => ({ key: d.id, id: d.id, nome: d.nome, membro1: d.membro1 ?? "", membro2: d.membro2 ?? "", conta: d.conta, reconta: d.reconta, recontadaPor: d.recontada_por ?? "", grupos: (gr.data ?? []).filter((g: any) => g.dupla_id === d.id).map((g: any) => g.grupo) }));
-    setF({ titulo: v.titulo, almoxarifado: v.almoxarifado, data: local(new Date(v.data_geracao)), abc: v.criterio_abc ?? "", padrao: v.dupla_padrao_id ?? "", exibir: !!v.exibir_sistema, tol: String(v.tolerancia_pct ?? 5), modo: (v.modo_recontagem ?? "outra_dupla") as ModoRecontagem, terceira: v.terceira_dupla_id ?? "" });
+    setF({ titulo: v.titulo, almoxarifado: v.almoxarifado, data: local(new Date(v.data_geracao)), abc: v.criterio_abc ?? "", padrao: v.dupla_padrao_id ?? "", exibir: !!v.exibir_sistema, tol: String(v.tolerancia_pct ?? 5), modo: (v.modo_recontagem ?? "outra_dupla") as ModoRecontagem, terceira: v.terceira_dupla_id ?? "", soGrupos: !!v.so_grupos_duplas });
+    setSoGruposSalvo(!!v.so_grupos_duplas);
     setDuplas(ds.length ? ds : duplas); setStatus(v.status); setCarregado(true);
   })(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [invId]);
   const [salvando, setSalvando] = useState(false);
@@ -95,6 +97,7 @@ function Planejamento({ onCriado, invId }: { onCriado: () => void; invId?: strin
   const semGrupo = (base.data?.grupos ?? []).filter((g) => !usados.has(g));
   const listaGerada = status !== "planejado";
   const padraoKey = f.padrao || duplas.find((d) => d.conta)?.key || "";
+  const gruposEscopo = duplas.filter((d) => d.conta).flatMap((d) => d.grupos).sort();
 
   async function salvar() {
     if (!f.titulo || !f.almoxarifado || !f.data) return toast.error("Preencha nome, almoxarifado e data/hora de geração.");
@@ -103,9 +106,11 @@ function Planejamento({ onCriado, invId }: { onCriado: () => void; invId?: strin
     if (!duplas.some((d) => d.conta)) return toast.error("Defina ao menos uma dupla de contagem.");
     const erroAud = validarPlanejamentoAuditado(duplas, f.modo, f.terceira);
     if (erroAud) return toast.error(erroAud);
+    if (f.soGrupos && !gruposEscopo.length) return toast.error("Marque em alguma dupla o(s) grupo(s) de produtos que serão contados.");
+    if (listaGerada && f.soGrupos && !window.confirm(`A contagem vai ficar só com: ${gruposEscopo.join(", ")}.\n\nOs itens ainda não contados dos outros grupos saem da lista (itens já contados ficam). Continuar?`)) return;
     setSalvando(true);
     try {
-      const cab: any = { titulo: f.titulo, exibir_sistema: f.exibir, tolerancia_pct: Number(f.tol.replace(",", ".")) || 0, modo_recontagem: f.modo };
+      const cab: any = { titulo: f.titulo, exibir_sistema: f.exibir, tolerancia_pct: Number(f.tol.replace(",", ".")) || 0, modo_recontagem: f.modo, so_grupos_duplas: f.soGrupos };
       if (!listaGerada) Object.assign(cab, { almoxarifado: f.almoxarifado, data_geracao: new Date(f.data).toISOString(), criterio_abc: f.abc || null });
       let id = invId;
       if (id) { const r = await sb.from("inv_inventarios").update(cab).eq("id", id); if (r.error) throw r.error; }
@@ -134,7 +139,7 @@ function Planejamento({ onCriado, invId }: { onCriado: () => void; invId?: strin
           if (rr.error) throw rr.error;
         }
       }
-      if (listaGerada) { const r = await sb.rpc("inv_redistribuir", { p_inv: id }); if (r.error) throw r.error; toast.success(`Planejamento atualizado; ${r.data} item(ns) ainda não contados redistribuídos.`); }
+      if (listaGerada) { const r = await sb.rpc("inv_redistribuir", { p_inv: id }); if (r.error) throw r.error; setSoGruposSalvo(f.soGrupos); toast.success(f.soGrupos ? `Planejamento atualizado; a contagem ficou só com ${gruposEscopo.join(", ")}.` : `Planejamento atualizado; ${r.data} item(ns) ainda não contados redistribuídos.`); }
       else toast.success(invId ? "Planejamento atualizado." : "Inventário planejado. A lista será gerada na data e hora definidas (ou pelo botão 'Gerar lista agora').");
       qc.invalidateQueries({ queryKey: ["inv-lista"] }); qc.invalidateQueries({ queryKey: ["inv", id] }); onCriado();
     } catch (e: any) { toast.error(e?.message ?? String(e)); } finally { setSalvando(false); }
@@ -143,14 +148,15 @@ function Planejamento({ onCriado, invId }: { onCriado: () => void; invId?: strin
   const sel = "h-9 w-full rounded-md border bg-background px-2 text-sm";
   return (
     <Card><CardHeader><CardTitle>{invId ? `Editar planejamento — ${f.titulo}` : "Novo inventário"}</CardTitle></CardHeader><CardContent className="space-y-5">
-      {listaGerada && <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">A lista já foi gerada: almoxarifado, data e critério ABC ficam travados. Mudanças de grupos redistribuem só os itens ainda não contados; troca de integrantes vale a partir de agora.</p>}
+      {listaGerada && <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">A lista já foi gerada: almoxarifado, data e critério ABC ficam travados. Mudanças de grupos redistribuem só os itens ainda não contados; troca de integrantes vale a partir de agora. Dá para restringir a contagem aos grupos marcados nas duplas: os itens ainda não contados dos outros grupos saem da lista.</p>}
       <div className="grid gap-3 md:grid-cols-4">
         <div className="md:col-span-2"><Label>Nome *</Label><Input value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} placeholder="Ex.: Inventário geral Loja Pátio — dezembro" /></div>
         <div><Label>Almoxarifado *</Label><select disabled={listaGerada} className={sel} value={f.almoxarifado} onChange={(e) => setF({ ...f, almoxarifado: e.target.value })}><option value="">—</option>{base.data.origens.map((o) => <option key={o.codigo_origem} value={o.codigo_origem}>{o.codigo_origem}{o.descricao ? ` · ${o.descricao}` : ""}</option>)}</select></div>
         <div><Label>Data e hora da geração da lista *</Label><Input disabled={listaGerada} type="datetime-local" value={f.data} onChange={(e) => setF({ ...f, data: e.target.value })} /></div>
         <div><Label>Critério ABC (opcional)</Label><select disabled={listaGerada} className={sel} value={f.abc} onChange={(e) => setF({ ...f, abc: e.target.value })}><option value="">Todos os itens</option><option>A</option><option>B</option><option>C</option></select></div>
         <div><Label>Tolerância por SKU (%)</Label><Input value={f.tol} onChange={(e) => setF({ ...f, tol: e.target.value })} /></div>
-        <div className="md:col-span-2"><Label>Produtos sem grupo atribuído vão para</Label><select className={sel} value={padraoKey} onChange={(e) => setF({ ...f, padrao: e.target.value })}>{duplas.filter((d) => d.conta).map((d) => <option key={d.key} value={d.key}>{d.nome}</option>)}</select></div>
+        <div className={f.soGrupos ? "md:col-span-4" : "md:col-span-2"}><Label>Abrangência da contagem</Label><select aria-label="Abrangência da contagem" className={sel} value={f.soGrupos ? "grupos" : "todos"} onChange={(e) => setF({ ...f, soGrupos: e.target.value === "grupos" })}><option value="todos" disabled={listaGerada && soGruposSalvo}>Todos os itens do almoxarifado</option><option value="grupos">Só os grupos de produtos marcados nas duplas</option></select></div>
+        {!f.soGrupos && <div className="md:col-span-2"><Label>Produtos sem grupo atribuído vão para</Label><select className={sel} value={padraoKey} onChange={(e) => setF({ ...f, padrao: e.target.value })}>{duplas.filter((d) => d.conta).map((d) => <option key={d.key} value={d.key}>{d.nome}</option>)}</select></div>}
         <div><Label>Recontagem (2ª contagem)</Label><select className={sel} value={f.modo} onChange={(e) => setF({ ...f, modo: e.target.value as ModoRecontagem })}><option value="outra_dupla">Por outra dupla (independente)</option><option value="dividir_dupla">Dividir a dupla: um conta, o outro reconta</option></select></div>
         <div><Label>Responsável pela 3ª contagem</Label><select className={sel} value={f.terceira} onChange={(e) => setF({ ...f, terceira: e.target.value })}><option value="">Administrador</option>{duplas.map((d) => <option key={d.key} value={d.key}>{d.nome}</option>)}</select></div>
         <p className="text-xs text-muted-foreground md:col-span-4">Inventário auditado: contagem cega (só o Administrador vê o saldo). Ao fechar todos os lotes de um SKU, se a 1ª contagem passar da tolerância o SKU vai na hora para a recontagem de outra pessoa — quem contou não reconta. 1ª = 2ª confirma divergência real de estoque (sem 3ª); 1ª ≠ 2ª vai para a 3ª contagem do responsável acima (que não pode ter contado nem recontado o SKU). Só o Administrador finaliza e gera o fechamento.</p>
@@ -175,7 +181,8 @@ function Planejamento({ onCriado, invId }: { onCriado: () => void; invId?: strin
                 <select aria-label={`Responsável pela recontagem de ${d.nome}`} className={sel} value={d.recontadaPor} onChange={(e) => upd(d.key, { recontadaPor: e.target.value })}><option value="">Automático — dupla livre com menos fila</option>{f.modo === "dividir_dupla" && d.membro2 && <option value={d.key}>A própria dupla (o outro integrante reconta)</option>}{duplas.filter((r) => r.key !== d.key).map((r) => <option key={r.key} value={r.key}>{r.nome}</option>)}</select></div>
             </div>}
           </div>))}
-        {semGrupo.length > 0 && <p className="text-xs text-amber-700">{semGrupo.length} grupo(s) sem dupla — os itens deles irão para "{duplas.find((d) => d.key === padraoKey)?.nome ?? "—"}".</p>}
+        {f.soGrupos ? <p className={`text-xs ${gruposEscopo.length ? "text-emerald-700" : "text-amber-700"}`}>{gruposEscopo.length ? `Serão contados só os itens de: ${gruposEscopo.join(", ")}. Os demais grupos e os produtos sem grupo ficam fora da lista.` : "Marque em uma dupla o(s) grupo(s) que serão contados."}</p>
+        : semGrupo.length > 0 && <p className="text-xs text-amber-700">{semGrupo.length} grupo(s) sem dupla — os itens deles irão para "{duplas.find((d) => d.key === padraoKey)?.nome ?? "—"}".</p>}
       </div>
       <div className="flex justify-end gap-2">{invId && <Button variant="outline" onClick={onCriado}>Cancelar</Button>}<Button onClick={salvar} disabled={salvando}>{salvando ? "Salvando…" : invId ? "Salvar alterações" : "Criar inventário"}</Button></div>
     </CardContent></Card>
