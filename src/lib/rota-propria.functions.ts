@@ -3,7 +3,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { agruparParadas, chaveLocal, haversineKm, lerConfigRota, planejar, somaHora, type PontoRota, type Regiao } from "./rota-propria";
-import { estadoSP, grandeSP } from "./cotacao-lote";
+import { chaveOpcao, estadoSP, grandeSP, type Cotacao } from "./cotacao-lote";
 import { auditarEndereco, cidadeIgual, semelhancaRua, type DadosCep } from "./endereco";
 import { caixaDe, pracasDoOverpass, pracasNaRota, type Praca } from "./pedagios";
 
@@ -299,4 +299,46 @@ export const confirmarEnderecosLote = createServerFn({ method: "POST" })
       incluidos++;
     }
     return { confirmados, incluidos, sem_mapa: semMapa.length };
+  });
+
+/** SEDEX dos Correios entre as cotações do Melhor Envio da entrega (o SEDEX comum, não o 10/12/Hoje). */
+export function sedexDe(cs: readonly Cotacao[] | null | undefined) {
+  const ok = (cs ?? []).filter((c) => c.fonte === "MELHOR_ENVIO" && c.preco != null && !c.erro && /correios/i.test(c.transportadora));
+  return ok.find((c) => /^sedex$/i.test(c.servico.trim())) ?? ok.find((c) => /^sedex\b(?!\s*(10|12|hoje))/i.test(c.servico.trim())) ?? null;
+}
+
+/** Tira entregas da rota própria e manda para o Melhor Envio com SEDEX (ex.: paradas fora de mão). A entrega fica marcada
+ *  (fora_rota_motivo) para o replanejamento não trazê-la de volta; a rota é renumerada e marcada para recalcular km,
+ *  horários e pedágios — rota que fica vazia é apagada. Não gera pedido no Melhor Envio. */
+export const tirarDaRotaParaCorreios = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { loteId: string; ids: string[]; motivo?: string }) => {
+    if (!d || !uuid(d.loteId) || !Array.isArray(d.ids) || !d.ids.length || !d.ids.every(uuid)) throw new Error("Selecione as entregas.");
+    return { loteId: d.loteId, ids: d.ids.slice(0, 200), motivo: String(d.motivo ?? "").trim().slice(0, 200) || "Fora de mão: enviar pelos Correios (SEDEX)" };
+  })
+  .handler(async ({ data, context }) => {
+    await exigirGestor(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const adm = supabaseAdmin as any;
+    const { data: its, error } = await adm.from("log_lote_itens").select("id, rota_id, cotacoes, escolha_servico").eq("lote_id", data.loteId).in("id", data.ids);
+    if (error) throw new Error(error.message);
+    let sedex = 0; const semSedex: string[] = []; const rotas = new Set<string>();
+    for (const it of (its ?? []) as any[]) {
+      const c = sedexDe(it.cotacoes);
+      const upd: Record<string, unknown> = { modo: "COTAR", fora_rota_motivo: data.motivo, rota_id: null, rota_seq: null, rota_eta: null };
+      if (c) { Object.assign(upd, { escolha_fonte: c.fonte, escolha_servico: chaveOpcao(c), escolha_preco: c.preco, escolha_prazo: c.prazo, escolha_manual: true, status: "COTADO" }); sedex++; }
+      else semSedex.push(it.id);
+      const u = await adm.from("log_lote_itens").update(upd).eq("id", it.id);
+      if (u.error) throw new Error(u.error.message);
+      if (it.rota_id) rotas.add(it.rota_id);
+    }
+    // rotas afetadas: renumera as paradas que ficaram; sem entregas, a rota sai
+    for (const rid of rotas) {
+      const { data: ps } = await adm.from("log_lote_itens").select("id").eq("rota_id", rid).order("rota_seq");
+      const lista = (ps ?? []) as any[];
+      if (!lista.length) { await adm.from("log_lote_rotas").delete().eq("id", rid); continue; }
+      await Promise.all(lista.map((x, k) => adm.from("log_lote_itens").update({ rota_seq: k + 1 }).eq("id", x.id)));
+      await adm.from("log_lote_rotas").update({ paradas: lista.length, km_total: null, km_volta: null, pedagios_em: null }).eq("id", rid);
+    }
+    return { movidos: (its ?? []).length, sedex, sem_sedex: semSedex.length, rotas: rotas.size };
   });
