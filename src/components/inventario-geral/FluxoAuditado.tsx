@@ -51,27 +51,32 @@ export function FluxoAuditado({ inv, itens, eventos, aoVivo, usuarios, duplas }:
 /** Finalização (só Administrador): mostra o que está pendente e exige justificativa para fechar com pendência. */
 export function FinalizarDialog({ inv, aberto, onFechar, onFinalizado }: { inv: any; aberto: boolean; onFechar: () => void; onFinalizado: () => void }) {
   const q = useQuery({ queryKey: ["inv-resumo-fluxo", inv.id, aberto], enabled: aberto, queryFn: async () => { const r = await sb.rpc("inv_resumo_fluxo", { p_inv: inv.id }); if (r.error) throw r.error; return r.data as { skus: number; etapas: Record<string, number> } | null; } });
-  const [just, setJust] = useState(""); const [enviando, setEnviando] = useState(false);
+  const ciclica = !!inv.so_grupos_duplas;
+  const [just, setJust] = useState(""); const [obsCic, setObsCic] = useState<string>(inv.observacao ?? ""); const [enviando, setEnviando] = useState(false);
   const et = q.data?.etapas ?? {};
   const pend = inv.fluxo_auditado ? Object.entries(et).filter(([k]) => !["CONFORME", "DIVERGENCIA_CONFIRMADA", "RESOLVIDO_TERCEIRA", "FINAL_FORCADO"].includes(k)).reduce((a, [, n]) => a + Number(n), 0) : 0;
   async function finalizar() {
-    if (pend > 0 && just.trim().length < 10) return toast.error("Escreva a justificativa (mín. 10 caracteres) para finalizar com pendências.");
+    if (ciclica && obsCic.trim().length < 10) return toast.error("Escreva a observação da contagem cíclica (mín. 10 caracteres): justificativa da contagem e dos ajustes realizados.");
+    const justFinal = just.trim() || (ciclica ? obsCic.trim() : "");
+    if (pend > 0 && justFinal.length < 10) return toast.error("Escreva a justificativa (mín. 10 caracteres) para finalizar com pendências.");
     setEnviando(true);
-    const r = await sb.rpc("inv_finalizar", { p_inv: inv.id, p_forcar: pend > 0, p_justificativa: just.trim() || null });
+    if (ciclica) { const o = await sb.from("inv_inventarios").update({ observacao: obsCic.trim() }).eq("id", inv.id); if (o.error) { setEnviando(false); return toast.error(o.error.message); } }
+    const r = await sb.rpc("inv_finalizar", { p_inv: inv.id, p_forcar: pend > 0, p_justificativa: justFinal || null });
     setEnviando(false);
     if (r.error) return toast.error(r.error.message);
-    toast.success(pend > 0 ? `Inventário finalizado; ${r.data} SKU(s) com final forçado e justificado.` : "Inventário finalizado.");
+    toast.success(ciclica ? (pend > 0 ? `Contagem cíclica finalizada; ${r.data} SKU(s) com final forçado. Sem fechamento oficial.` : "Contagem cíclica finalizada. Sem fechamento oficial (lista de conferência).") : pend > 0 ? `Inventário finalizado; ${r.data} SKU(s) com final forçado e justificado.` : "Inventário finalizado.");
     onFinalizado();
   }
   return (
     <Dialog open={aberto} onOpenChange={(o) => !o && onFechar()}>
-      <DialogContent><DialogHeader><DialogTitle>Finalizar inventário #{inv.numero}</DialogTitle><DialogDescription>Somente o Administrador finaliza. Em seguida o fechamento oficial é gerado para as assinaturas no Atlas.</DialogDescription></DialogHeader>
+      <DialogContent><DialogHeader><DialogTitle>{ciclica ? `Finalizar contagem cíclica #${inv.numero}` : `Finalizar inventário #${inv.numero}`}</DialogTitle><DialogDescription>{ciclica ? "Contagem cíclica de grupo: é uma lista de conferência, não o inventário oficial. Ao finalizar, NÃO é gerado fechamento oficial nem assinaturas no Atlas." : "Somente o Administrador finaliza. Em seguida o fechamento oficial é gerado para as assinaturas no Atlas."}</DialogDescription></DialogHeader>
         {q.isLoading ? <p className="text-sm text-muted-foreground">Conferindo o fluxo…</p> : <div className="space-y-3 text-sm">
           <ul className="grid grid-cols-2 gap-1 text-xs">{Object.entries(et).map(([k, n]) => <li key={k} className="flex justify-between rounded bg-muted px-2 py-1"><span>{ETAPAS[k as Etapa]?.nome ?? k}</span><b className="tabular-nums">{n}</b></li>)}</ul>
           {pend > 0 ? <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">{pend} SKU(s) ainda sem resultado auditado (recontagem ou 3ª contagem pendente). Ao finalizar, o final desses SKUs será a última contagem disponível (3ª → 2ª → 1ª), marcado como <b>final forçado</b> com a sua justificativa na trilha de auditoria.</p>
             : <p className="rounded-md bg-emerald-50 p-2 text-xs text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">Todos os SKUs têm resultado auditado.</p>}
-          {pend > 0 && <label className="block text-xs font-semibold">Justificativa<Textarea className="mt-1" rows={3} value={just} onChange={(e) => setJust(e.target.value)} placeholder="Ex.: SKUs não localizados após 3 buscas; ajuste aprovado pela controladoria" /></label>}
-          <div className="flex justify-end gap-2"><Button variant="outline" onClick={onFechar}>Cancelar</Button><Button onClick={finalizar} disabled={enviando}>{enviando ? "Finalizando…" : pend > 0 ? "Finalizar com justificativa" : "Finalizar e gerar fechamento"}</Button></div>
+          {ciclica && <label className="block text-xs font-semibold">Observação da contagem cíclica *<Textarea className="mt-1" rows={4} value={obsCic} onChange={(e) => setObsCic(e.target.value)} placeholder="Justificativa da contagem e dos ajustes realizados (ex.: conferência cíclica de Produto Acabado; diferenças do lote X ajustadas por erro de apontamento)" /></label>}
+          {pend > 0 && <label className="block text-xs font-semibold">{ciclica ? "Justificativa dos SKUs pendentes (opcional: usa a observação acima)" : "Justificativa"}<Textarea className="mt-1" rows={3} value={just} onChange={(e) => setJust(e.target.value)} placeholder="Ex.: SKUs não localizados após 3 buscas; ajuste aprovado pela controladoria" /></label>}
+          <div className="flex justify-end gap-2"><Button variant="outline" onClick={onFechar}>Cancelar</Button><Button onClick={finalizar} disabled={enviando}>{enviando ? "Finalizando…" : ciclica ? "Finalizar contagem cíclica" : pend > 0 ? "Finalizar com justificativa" : "Finalizar e gerar fechamento"}</Button></div>
         </div>}
       </DialogContent>
     </Dialog>
