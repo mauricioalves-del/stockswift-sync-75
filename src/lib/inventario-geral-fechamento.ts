@@ -34,6 +34,7 @@ export function linhasDoInventario(itens: ItemInvFech[], almoxarifado: string, d
 export async function gerarFechamentoOficial(invId: string, progresso?: (t: string) => void): Promise<ResultadoFechamento> {
   const { data: inv, error } = await sb.from("inv_inventarios").select("*").eq("id", invId).single();
   if (error) throw error;
+  if (inv.so_grupos_duplas) throw new Error("Contagem cíclica de grupo não gera fechamento oficial: é uma lista de conferência.");
   if (inv.status !== "finalizado") throw new Error("Finalize o inventário antes de gerar o fechamento oficial.");
   if (inv.fechamento_id) throw new Error(`Este inventário já gerou o fechamento #${inv.fechamento_id}.`);
   const adm = await sb.rpc("inv_sou_admin");
