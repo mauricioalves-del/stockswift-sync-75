@@ -14,7 +14,7 @@ import { MotoristasDialog } from "./Motoristas";
 import { PedagiosDialog } from "./Pedagios";
 import { ROT_STATUS_END, type StatusEndereco } from "@/lib/endereco";
 import { motoristaDaVez, operadorDoLote, rotuloMotorista, useCustoOperador } from "./useOperador";
-import { calcularPedagiosLote, confirmarEnderecosLote, geocodificarItemLote, planejarRotasLote } from "@/lib/rota-propria.functions";
+import { calcularPedagiosLote, confirmarEnderecosLote, tirarDaRotaParaCorreios, geocodificarItemLote, planejarRotasLote } from "@/lib/rota-propria.functions";
 import { ROT_REGIAO, rotuloSetor, agruparParadas, chaveLocal, CONFIG_ROTA_PADRAO, diasDoPeriodo, lerConfigRota, linksGoogleMaps, type ConfigRota } from "@/lib/rota-propria";
 import { CORES_ROTA, MapaRotas, type RotaMapa } from "./MapaRotas";
 import { AcompanhamentoRotas } from "./AcompanhamentoRotas";
@@ -26,7 +26,7 @@ const diaSemana = (d: string) => DIAS[new Date(`${d}T12:00:00Z`).getUTCDay()];
 const horas = (min: number | null | undefined) => (min == null ? "—" : `${Math.floor(min / 60)}h${String(Math.round(min % 60)).padStart(2, "0")}`);
 
 export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotando }: { lote: any; itens: any[]; onAtualizar: () => Promise<void> | void; onCotarReferencia?: (ids: string[]) => Promise<void>; cotando?: boolean }) {
-  const geo = useServerFn(geocodificarItemLote); const plan = useServerFn(planejarRotasLote); const calcPed = useServerFn(calcularPedagiosLote); const confirmar = useServerFn(confirmarEnderecosLote);
+  const geo = useServerFn(geocodificarItemLote); const plan = useServerFn(planejarRotasLote); const calcPed = useServerFn(calcularPedagiosLote); const confirmar = useServerFn(confirmarEnderecosLote); const paraCorreios = useServerFn(tirarDaRotaParaCorreios);
   const [calcPedag, setCalcPedag] = useState(false); const tentouPed = useRef<string>("");
   const salvo = lerConfigRota(lote?.parametros?.rota ?? {}, hojeSP());
   // "produtividade" é o padrão (Grande SP num dia, uma rota por motorista; Interior no dia seguinte), salvo escolha explícita
@@ -58,7 +58,9 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
   // regra: estado de SP é rota própria (Grande SP e Interior); Melhor Envio só fora do estado. Entrega do estado que
   // ainda está como transportadora entra no próximo planejamento — exceto se já tem pedido ativo no Melhor Envio.
   const pedidoAtivo = (i: any) => !!i.me_status && i.me_status !== "CANCELADA";
-  const foraDaRota = itens.filter((i) => i.modo !== "ROTA_PROPRIA" && estadoSP(i));
+  // entrega tirada da rota pela gestão (ex.: fora de mão → Correios) não volta sozinha no replanejamento
+  const foraDaRota = itens.filter((i) => i.modo !== "ROTA_PROPRIA" && estadoSP(i) && !i.fora_rota_motivo);
+  const tiradas = itens.filter((i) => i.modo !== "ROTA_PROPRIA" && i.fora_rota_motivo);
   const entram = foraDaRota.filter((i) => !pedidoAtivo(i)); const comPedido = foraDaRota.filter(pedidoAtivo);
   const porRota = useMemo(() => { const m: Record<string, any[]> = {}; for (const i of proprias) if (i.rota_id) (m[i.rota_id] ??= []).push(i); for (const k in m) m[k].sort((a, b) => a.rota_seq - b.rota_seq); return m; }, [proprias]);
   const origem = origemQ.data?.lat ? { lat: +origemQ.data.lat, lng: +origemQ.data.lng, nome: origemQ.data.nome } : null;
@@ -149,6 +151,18 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
       toast.success(`${r.confirmados} endereço(s) confirmado(s)${r.incluidos ? ` · ${r.incluidos} encaixado(s) na rota mais próxima (km, horários e pedágios recalculados)` : rotas.length ? "" : " · entram ao planejar as rotas"}${r.sem_mapa ? ` · ${r.sem_mapa} sem posição no mapa nem pelo CEP` : ""}.`);
     } catch (e: any) { toast.error(e?.message ?? "Não consegui confirmar os endereços."); } finally { setProg(null); }
   }
+  // tira entregas da rota e manda para o Melhor Envio com SEDEX; a rota é recalculada (km, horários, pedágios)
+  async function enviarPeloCorreio(lista: any[]) {
+    if (!lista.length) return;
+    const nomes = lista.map((i) => `${[i.endereco, i.numero].filter(Boolean).join(", ")}${i.cidade ? ` (${i.cidade})` : ""}`).join("\n• ");
+    if (!window.confirm(`Tirar da rota própria e enviar pelos Correios (SEDEX, Melhor Envio)?\n\n• ${nomes}\n\nA rota é recalculada sem ${lista.length > 1 ? "essas paradas" : "essa parada"}. Nenhum pedido é gerado no Melhor Envio agora.`)) return;
+    setProg(`Tirando ${lista.length} entrega(s) da rota…`);
+    try {
+      const r = await paraCorreios({ data: { loteId: lote.id, ids: lista.map((i) => i.id) } });
+      await onAtualizar(); await rotasQ.refetch();
+      toast.success(`${r.movidos} entrega(s) saíram da rota e foram para o Melhor Envio${r.sedex ? ` · ${r.sedex} com SEDEX` : ""}${r.sem_sedex ? ` · ${r.sem_sedex} sem cotação SEDEX (recote a entrega)` : ""}. Recalculando a rota…`);
+    } catch (e: any) { toast.error(e?.message ?? "Não consegui tirar da rota."); } finally { setProg(null); }
+  }
   async function usarRuaDoCep(i: any) {
     const r = await sb.from("log_lote_itens").update({ endereco: i.cep_logradouro, bairro: i.cep_bairro ?? i.bairro, cidade: i.cep_cidade ?? i.cidade }).eq("id", i.id);
     if (r.error) { toast.error(r.error.message); return; }
@@ -232,6 +246,7 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
 
     {cfg.distribuir === "produtividade" && <div className="text-[11px] text-muted-foreground">Produtividade: no <b>{diasPeriodo[0] ? `${diaSemana(diasPeriodo[0])} ${dataBR(diasPeriodo[0])}` : "1º dia"}</b> toda a Grande SP em {Math.max(1, Number(cfg.veiculos) || 1)} rota(s), uma por motorista ({op.equipe.map((id, k) => `carro ${k + 1} → ${nomeDe(id)}`).join(", ")}), com zonas vizinhas inteiras pelo CEP; no <b>{diasPeriodo[1] ? `${diaSemana(diasPeriodo[1])} ${dataBR(diasPeriodo[1])}` : "2º dia (marque mais um dia no período)"}</b> o Interior com o carro 1 ({nomeDe(motoristaDaVez({ veiculo: 1, regiao: "INTERIOR" }, op.equipe))}). Cada rota sai da fábrica e volta a ela depois da última entrega: combustível, desgaste, horas do motorista e pedágios do trajeto inteiro entram no custo.</div>}
     {entram.length > 0 && <div className="rounded-md border border-sky-300 bg-sky-50 p-2 text-xs text-sky-900"><b>{entram.length} entrega(s) do estado de SP ainda estão fora da rota própria</b> ({entram.filter((i) => !grandeSP(i.cep)).length} do interior: {[...new Set(entram.filter((i) => !grandeSP(i.cep)).map((i) => i.cidade).filter(Boolean))].slice(0, 6).join(", ")}). Ao clicar em <b>{rotas.length ? "Replanejar rotas" : "Planejar rotas"}</b> elas entram no planejamento — o interior vira rota Interior, feita pelos motoristas terceiros.</div>}
+    {tiradas.length > 0 && <div className="rounded-md border p-2 text-xs text-muted-foreground"><b className="text-foreground">{tiradas.length} entrega(s) tiradas da rota pela gestão</b> vão pelo Melhor Envio e não voltam no replanejamento: {tiradas.slice(0, 8).map((i) => `linha ${i.linha}${i.cidade ? ` (${i.cidade})` : ""}${i.escolha_servico ? ` · ${String(i.escolha_servico).replace(/^Correios · /, "")} ${brl(Number(i.escolha_preco ?? 0))}` : ""}`).join(", ")}{tiradas.length > 8 ? "…" : ""}. Para voltar uma delas, marque-a como rota própria na lista do lote.</div>}
     {comPedido.length > 0 && <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900"><b>{comPedido.length} entrega(s) do estado de SP já têm pedido no Melhor Envio</b> e ficam fora da rota própria para não sair em dobro: {comPedido.slice(0, 8).map((i) => `linha ${i.linha}${i.cidade ? ` (${i.cidade})` : ""}`).join(", ")}{comPedido.length > 8 ? "…" : ""}. Para levar com os terceiros, cancele o pedido no Melhor Envio e replaneje.</div>}
     {rotas.length > 0 && <>
       <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
@@ -294,9 +309,10 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
             {oc.porRota[r.id]?.volta && (() => { const v = oc.porRota[r.id].volta!; return <div className="mb-2 rounded-md bg-muted/40 p-1.5 text-xs"><b>Volta à fábrica</b> (última entrega → {origemQ.data?.endereco ?? origem?.nome ?? "fábrica"}), já incluída no custo: {nf(v.km, 1)} km · {oc.porRota[r.id].tipo === "TERCEIRO" ? `combustível ${brl(v.combustivel)} + desgaste ${brl(v.desgaste)}` : `${brl(v.combustivel)} (km × tarifa)`}{v.pedagio ? ` + pedágio ${brl(v.pedagio)}` : " · sem pedágio"} = <b>{brl(v.total)}</b></div>; })()}
             {(oc.porRota[r.id]?.pracas.length ?? 0) > 0 && <div className="mb-2 text-xs"><b>Pedágios no caminho:</b> {oc.porRota[r.id].pracas.map((p, k) => <span key={k} className="mr-2">{k + 1}. {p.nome}{p.volta ? " (volta)" : ""} {p.valor == null ? <span className="text-amber-700">(sem valor)</span> : brl(p.valor)}</span>)}</div>}
             <div className="mb-2 flex flex-wrap gap-2 text-xs">{links.map((l, k) => <a key={k} href={l} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted"><MapPin className="size-3.5" />Google Maps{links.length > 1 ? ` · trecho ${k + 1}/${links.length}` : ""}</a>)}</div>
-            <table className="w-full text-sm"><thead><tr className="text-left text-[10px] uppercase text-muted-foreground"><th className="p-1">Parada</th><th className="p-1">Previsto</th><th className="p-1">Cliente / endereço</th><th className="p-1">Bairro · cidade</th><th className="p-1">CEP</th><th className="p-1 text-right">Custo da entrega</th><th className="p-1 text-right">Correios (ref.)</th><th className="p-1 text-right">Economia</th></tr></thead>
+            <table className="w-full text-sm"><thead><tr className="text-left text-[10px] uppercase text-muted-foreground"><th className="p-1">Parada</th><th className="p-1">Previsto</th><th className="p-1">Cliente / endereço</th><th className="p-1">Bairro · cidade</th><th className="p-1">CEP</th><th className="p-1 text-right">Custo da entrega</th><th className="p-1 text-right">Correios (ref.)</th><th className="p-1 text-right">Economia</th><th className="p-1" /></tr></thead>
               <tbody>{ps.map((i) => { const pa = i.lat != null ? nParada.get(chaveLocal(i)) : null; return <tr key={i.id} className="border-t"><td className="p-1 font-semibold">{pa?.n ?? "—"}{pa && pa.qtd > 1 ? <div className="text-[10px] font-normal text-sky-700">{pa.qtd} pedidos no endereço</div> : null}</td><td className="p-1 tabular-nums">{i.rota_eta}</td><td className="p-1">{i.cliente && <b>{i.cliente} · </b>}{[i.endereco, i.numero, i.complemento].filter(Boolean).join(", ")}{i.pedido && <span className="text-xs text-muted-foreground"> · pedido {i.pedido}</span>}</td><td className="p-1 text-xs">{[i.bairro, i.cidade].filter(Boolean).join(" · ")}</td><td className="p-1 font-mono text-xs">{i.cep}</td><td className="p-1 text-right tabular-nums">{(() => { const x = rateio.get(i.id); return x ? <><b>{brl(x.total)}</b><div className="text-[10px] text-muted-foreground">{nf(x.peso * 100, 1)}% da rota{x.kmIdaVolta != null && metodo === "DISTANCIA" ? ` · ${nf(x.kmIdaVolta, 0)} km` : ""}</div></> : "—"; })()}</td><td className="p-1 text-right text-xs tabular-nums">{i.escolha_preco != null ? `${brl(Number(i.escolha_preco))}${i.escolha_servico ? ` · ${i.escolha_servico}` : ""}` : "—"}</td>
-                <td className="p-1 text-right text-xs tabular-nums">{(() => { const x = rateio.get(i.id); if (!x || i.escolha_preco == null) return "—"; const d = Number(i.escolha_preco) - x.total; return <span className={d >= 0 ? "text-emerald-700" : "text-red-700"}>{d >= 0 ? "" : "−"}{brl(Math.abs(d))}</span>; })()}</td></tr>; })}</tbody></table>
+                <td className="p-1 text-right text-xs tabular-nums">{(() => { const x = rateio.get(i.id); if (!x || i.escolha_preco == null) return "—"; const d = Number(i.escolha_preco) - x.total; return <span className={d >= 0 ? "text-emerald-700" : "text-red-700"}>{d >= 0 ? "" : "−"}{brl(Math.abs(d))}</span>; })()}</td>
+                <td className="p-1 text-right"><button type="button" disabled={!!prog} onClick={() => void enviarPeloCorreio(pa && pa.qtd > 1 ? ps.filter((x) => x.lat != null && chaveLocal(x) === chaveLocal(i)) : [i])} title="Tirar da rota e enviar pelos Correios (SEDEX, Melhor Envio)" className="whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-amber-50 hover:text-amber-900 disabled:opacity-50">→ Correios</button></td></tr>; })}</tbody></table>
           </div>}
         </div>; })}</div>
     </>}
