@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fetchAll } from "@/lib/fetch-all";
 import { acuracidadePorItem } from "@/lib/inventario-acuracidade";
@@ -46,6 +47,7 @@ function Pagina() {
   const { inv, duplas, gestor, uid } = q.data;
   const minhas = duplas.filter((d) => [d.membro1, d.membro2].includes(uid));
   const acessoContagem = acessoConferencia(isAdmin, minhas.some((d) => d.conta));
+  const ciclica = !!inv.so_grupos_duplas;
   const auditado = inv.fluxo_auditado !== false; const aberto = ["lista_gerada", "em_contagem", "em_recontagem"].includes(inv.status);
   // Fluxo auditado: qualquer dupla pode receber recontagem (a fila é por SKU, nunca de quem contou) e a 3ª contagem do planejamento
   const acessoRecontagem = acessoConferencia(isAdmin, auditado ? minhas.length > 0 : minhas.some((d) => d.reconta));
@@ -63,17 +65,18 @@ function Pagina() {
     <div className="space-y-4">
       <Link to="/inventario-geral" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:underline"><ArrowLeft className="size-3" />Contagem de Inventário</Link>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-xl bg-slate-900 px-4 py-4 text-white sm:px-5 md:flex md:flex-wrap md:items-end md:justify-between">
-        <div className="min-w-0"><h1 className="break-words text-lg font-bold sm:text-xl">#{inv.numero} · {inv.titulo}</h1><p className="mt-1 break-words text-xs leading-5 text-slate-300">{inv.almoxarifado} · lista {inv.gerada_em ? `gerada em ${dataHora(inv.gerada_em)}` : `programada para ${dataHora(inv.data_geracao)}`}{inv.criterio_abc ? ` · classe ${inv.criterio_abc}` : ""}{minhas.length ? ` · você: ${minhas.map((d) => d.nome).join(", ")}` : ""}</p></div>
+        <div className="min-w-0"><h1 className="break-words text-lg font-bold sm:text-xl">#{inv.numero} · {inv.titulo}</h1><p className="mt-1 break-words text-xs leading-5 text-slate-300">{inv.almoxarifado} · lista {inv.gerada_em ? `gerada em ${dataHora(inv.gerada_em)}` : `programada para ${dataHora(inv.data_geracao)}`}{inv.criterio_abc ? ` · classe ${inv.criterio_abc}` : ""}{ciclica ? " · contagem cíclica (lista de conferência, sem fechamento oficial)" : ""}{minhas.length ? ` · você: ${minhas.map((d) => d.nome).join(", ")}` : ""}</p></div>
         <div className="flex flex-wrap items-center gap-2"><StatusInv s={inv.status} />
           {inv.fechamento_id ? <Link to="/atlas/assinatura-fechamento/$id" params={{ id: String(inv.fechamento_id) }}><Button size="sm" variant="secondary">Fechamento oficial #{inv.fechamento_id}</Button></Link>
-            : isAdmin && inv.status === "finalizado" && <Button size="sm" variant="secondary" disabled={gerando} onClick={gerarFechamento}>{gerando ? "Gerando…" : "Gerar fechamento oficial"}</Button>}
+            : isAdmin && inv.status === "finalizado" && !ciclica && <Button size="sm" variant="secondary" disabled={gerando} onClick={gerarFechamento}>{gerando ? "Gerando…" : "Gerar fechamento oficial"}</Button>}
           {gestor && inv.status !== "planejado" && <RelatorioAuditoriaButton inv={inv} />}
           {gestor && inv.status === "planejado" && <Button size="sm" variant="secondary" onClick={() => acao("inv_gerar_lista", { p_inv: id }, "Lista gerada.")}>Gerar lista agora</Button>}
           {gestor && ["lista_gerada", "em_contagem", "em_recontagem"].includes(inv.status) && <Button size="sm" variant="outline" title="Preenche o local de cada item sem local com o endereço do WMS (código × lote × almox)" onClick={async () => { const res = await sb.rpc("wms_preencher_inventario", { p_inv: id }); if (res.error) return toast.error(res.error.message); toast.success(`${res.data ?? 0} item(ns) com endereço do WMS.`); qc.invalidateQueries({ queryKey: ["inv-locais", id] }); }}><MapPin className="mr-1 size-4" />Endereços do WMS</Button>}
           {gestor && ["lista_gerada", "em_contagem"].includes(inv.status) && <Button size="sm" variant="secondary" onClick={() => confirm(auditado ? "Encerrar a 1ª contagem? Lotes não contados contam como zero e o SKU vai para a recontagem independente. A finalização continua com o Administrador." : "Encerrar a 1ª contagem e apurar as divergências? Itens não contados contam como divergência.") && acao("inv_apurar", { p_inv: id }, "1ª contagem encerrada; divergências na fila de recontagem.")}>Encerrar 1ª contagem</Button>}
-          {isAdmin && aberto && <Button size="sm" variant="secondary" onClick={() => setFinalizando(true)}>Finalizar inventário</Button>}
+          {isAdmin && aberto && <Button size="sm" variant="secondary" onClick={() => setFinalizando(true)}>{ciclica ? "Finalizar contagem cíclica" : "Finalizar inventário"}</Button>}
         </div>
       </div>
+      {ciclica && <ObservacaoCiclica inv={inv} podeEditar={gestor} onSalvo={r} />}
       <Tabs defaultValue={abaPadrao}>
         <TabsList className="h-auto w-full justify-start overflow-x-auto">{acessoContagem.visivel && <TabsTrigger className="shrink-0" value="contagem">Contagem</TabsTrigger>}{acessoRecontagem.visivel && <TabsTrigger className="shrink-0" value="recontagem">Recontagem</TabsTrigger>}{gestor && <TabsTrigger className="shrink-0" value="painel">Painel da gestão</TabsTrigger>}{((isAdmin && (auditado ? inv.status !== "planejado" : ["em_recontagem", "finalizado"].includes(inv.status))) || fazTerceira) && <TabsTrigger className="shrink-0" value="terceira">3ª contagem</TabsTrigger>}{gestor && <TabsTrigger className="shrink-0" value="faturamento">Conciliação de faturamento</TabsTrigger>}{isAdmin && inv.status === "finalizado" && <TabsTrigger className="shrink-0" value="acoes">Ações pós-inventário</TabsTrigger>}</TabsList>
         {acessoContagem.visivel && <TabsContent value="contagem"><Conferencia inv={inv} fase="contagem" aberta={acessoContagem.podeLancar && ["lista_gerada", "em_contagem"].includes(inv.status)} visaoAdministrativa={acessoContagem.visaoAdministrativa} uid={uid} /></TabsContent>}
@@ -85,8 +88,28 @@ function Pagina() {
         {isAdmin && inv.status === "finalizado" && <TabsContent value="acoes"><AcoesPosInventario inv={inv} /></TabsContent>}
       </Tabs>
       {!minhas.length && !gestor && <p className="text-sm text-muted-foreground">Você não está escalado neste inventário.</p>}
-      {isAdmin && <FinalizarDialog inv={inv} aberto={finalizando} onFechar={() => setFinalizando(false)} onFinalizado={() => { setFinalizando(false); r(); qc.invalidateQueries({ queryKey: ["inv-painel", id] }); gerarFechamento(); }} />}
+      {isAdmin && <FinalizarDialog inv={inv} aberto={finalizando} onFechar={() => setFinalizando(false)} onFinalizado={() => { setFinalizando(false); r(); qc.invalidateQueries({ queryKey: ["inv-painel", id] }); if (!ciclica) gerarFechamento(); }} />}
     </div>
+  );
+}
+
+/** Contagem cíclica de grupo: observação com a justificativa da contagem e dos ajustes realizados (sem fechamento oficial). */
+function ObservacaoCiclica({ inv, podeEditar, onSalvo }: { inv: any; podeEditar: boolean; onSalvo: () => void }) {
+  const [txt, setTxt] = useState<string>(inv.observacao ?? ""); const [estado, setEstado] = useState<"" | "salvando" | "ok">("");
+  useEffect(() => { setTxt(inv.observacao ?? ""); }, [inv.observacao]);
+  async function salvar() {
+    if ((inv.observacao ?? "") === txt.trim()) return;
+    setEstado("salvando"); const r = await sb.from("inv_inventarios").update({ observacao: txt.trim() || null }).eq("id", inv.id);
+    if (r.error) { setEstado(""); return toast.error(r.error.message); }
+    setEstado("ok"); onSalvo();
+  }
+  return (
+    <Card><CardContent className="space-y-2 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-sm">Observação da contagem cíclica</b><span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Lista de conferência · não gera fechamento oficial</span></div>
+      <p className="text-xs text-muted-foreground">Justificativa da contagem e dos ajustes realizados. É obrigatória para finalizar e sai no Dossiê de auditoria.</p>
+      <Textarea disabled={!podeEditar} rows={3} value={txt} onChange={(e) => { setTxt(e.target.value); setEstado(""); }} onBlur={salvar} placeholder="Ex.: conferência cíclica de Produto Acabado pedida pela controladoria; lote X ajustado por erro de apontamento na produção…" />
+      <div className="h-4 text-[11px]">{estado === "salvando" ? <span className="text-muted-foreground">salvando…</span> : estado === "ok" ? <span className="font-semibold text-emerald-700">✓ salvo</span> : null}</div>
+    </CardContent></Card>
   );
 }
 
