@@ -5746,6 +5746,7 @@ export type Database = {
           modo_recontagem: string
           numero: number
           observacao: string | null
+          so_grupos_duplas: boolean
           status: string
           terceira_dupla_id: string | null
           titulo: string
@@ -5773,6 +5774,7 @@ export type Database = {
           modo_recontagem?: string
           numero?: number
           observacao?: string | null
+          so_grupos_duplas?: boolean
           status?: string
           terceira_dupla_id?: string | null
           titulo: string
@@ -5799,6 +5801,7 @@ export type Database = {
           modo_recontagem?: string
           numero?: number
           observacao?: string | null
+          so_grupos_duplas?: boolean
           status?: string
           terceira_dupla_id?: string | null
           titulo?: string
