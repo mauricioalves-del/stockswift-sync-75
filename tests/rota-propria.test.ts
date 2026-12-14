@@ -234,3 +234,12 @@ describe("rota própria · paradas no mesmo endereço", () => {
     expect(Math.round(estimarMinutos(itens, fab, c) - estimarMinutos([itens[0], itens[1]], fab, c))).toBe(0);
   });
 });
+
+describe("rota própria · tirar parada para os Correios", () => {
+  test("escolhe o SEDEX comum do Melhor Envio (não SEDEX 10/12/Hoje)", async () => {
+    const { sedexDe } = await import("../src/lib/rota-propria.functions");
+    const c = (servico: string, preco: number, transportadora = "Correios") => ({ fonte: "MELHOR_ENVIO" as const, servico, transportadora, preco, prazo: 2, erro: null });
+    expect(sedexDe([c("SEDEX 10", 90), c("PAC", 20), c("SEDEX", 36.99), c("Expresso", 30, "Jadlog")])?.preco).toBe(36.99);
+    expect(sedexDe([c("PAC", 20)])).toBeNull();
+  });
+});
