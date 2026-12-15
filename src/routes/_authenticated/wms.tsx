@@ -72,18 +72,13 @@ function Wms() {
     const r = await sb.rpc("wms_sincronizar_locais"); if (r.error) return toast.error(r.error.message);
     toast.success(`Locais sincronizados: ${r.data.enderecos_criados} endereço(s) novo(s), ${r.data.pendentes} texto(s) a padronizar.`); recarregar();
   }
-  async function carregar(invId: string, numero: number) {
-    if (!confirm(`Substituir o saldo endereçado de ${ALMOX_ROT(almox)} pelas quantidades finais do inventário #${numero}? Os movimentos feitos depois serão perdidos no saldo (o histórico fica).`)) return;
-    const r = await sb.rpc("wms_carregar_inventario", { p_inv: invId }); if (r.error) return toast.error(r.error.message);
-    toast.success(`Inventário #${r.data.inventario}: ${r.data.saldos} saldo(s) endereçado(s); ${r.data.itens_sem_endereco} item(ns) sem endereço reconhecido.`, { duration: 9000 }); recarregar();
-  }
 
   return (
     <div className="space-y-4 p-4">
       <Hero titulo="Endereçamento WMS" sub="Onde cada SKU e lote está: endereço (rua × nível), saldo por endereço e rastreabilidade de cada movimento.">
         <select className="h-8 rounded-md border border-slate-600 bg-slate-800 px-2 text-xs text-white" value={almox} onChange={(e) => { setAlmox(e.target.value); setSel(null); }}>{almoxes.map((a) => <option key={a} value={a}>{ALMOX_ROT(a)}</option>)}</select>
         {gestao && <button type="button" onClick={sincronizar} className="flex h-8 items-center gap-1 rounded-md border border-slate-600 px-3 text-xs font-semibold text-white hover:bg-slate-800"><RefreshCw className="size-3.5" />Sincronizar locais do inventário</button>}
-        {gestao && (() => { const inv = (q.data?.inv ?? []).filter((i) => i.almoxarifado === almox); return inv.length > 0 && <select className="h-8 rounded-md border border-slate-600 bg-slate-800 px-2 text-xs text-white" value="" onChange={(e) => { const i = inv.find((x) => x.id === e.target.value); if (i) carregar(i.id, i.numero); }}><option value="">Carregar saldo de um inventário…</option>{inv.map((i) => <option key={i.id} value={i.id}>#{i.numero} · {i.status}{i.finalizado_em ? ` · ${new Date(i.finalizado_em).toLocaleDateString("pt-BR")}` : ""}</option>)}</select>; })()}
+        <span className="flex h-8 items-center rounded-md border border-emerald-700 bg-emerald-900/40 px-3 text-[11px] font-semibold text-emerald-100" title="Cada lote fica na última posição registrada: contagem ou endereço informado na contagem de inventário (cíclica ou geral), conferência de movimentados, validação de lotes ou movimentação do WMS. Não há carga manual.">Atualização automática pela última posição</span>
       </Hero>
 
       {q.isLoading ? <p className="p-6 text-center text-sm text-muted-foreground">Carregando…</p> : q.error ? <p className="p-6 text-center text-sm text-red-700">{String((q.error as any).message ?? q.error)}</p> : <>
@@ -93,7 +88,7 @@ function Wms() {
           <CardKpi t="SKUs endereçados" v={nf(k.skus)} sub={`${nf(k.lotes)} posição(ões) SKU+lote`} borda="border-l-sky-600" />
           <CardKpi t="Locais a padronizar" v={nf(pendentes.length)} sub="texto livre da contagem sem endereço" borda={pendentes.length ? "border-l-amber-500" : "border-l-slate-300"} tom={pendentes.length ? "text-amber-700" : ""} />
           <CardKpi t="Movimentos (7 dias)" v={nf(k.movs7)} sub="armazenagem, transferência, saída, ajuste" borda="border-l-violet-500" />
-          <CardKpi t="Último inventário" v={(() => { const i = (q.data?.inv ?? []).find((x) => x.almoxarifado === almox); return i ? `#${i.numero}` : "—"; })()} sub="base da carga do saldo endereçado" borda="border-l-slate-300" />
+          <CardKpi t="Último inventário" v={(() => { const i = (q.data?.inv ?? []).find((x) => x.almoxarifado === almox); return i ? `#${i.numero}` : "—"; })()} sub="contagens atualizam o WMS na hora" borda="border-l-slate-300" />
         </div>
 
         <Mapa ends={ends} porEnd={porEnd} sel={sel} setSel={setSel} onMovimentar={(s) => setMov({ ...mov, tipo: "TRANSFERENCIA", sku: s.codigo_produto, lote: s.lote, origem: s.endereco_id, qtd: String(s.quantidade) })} />
