@@ -11501,6 +11501,7 @@ export type Database = {
         Args: { p_fase: string; p_inv: string }
         Returns: Json
       }
+      inv_excluir: { Args: { p_inv: string; p_motivo?: string }; Returns: Json }
       inv_sou_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       inv_sou_gestor: { Args: Record<PropertyKey, never>; Returns: boolean }
       inv_status_sku: {
