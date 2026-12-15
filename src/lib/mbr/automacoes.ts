@@ -28,6 +28,7 @@ export const AUTOMACOES: Automacao[] = [
   { nome: "Lista de Movimentados por almoxarifado", canal: "E-mail", frequencia: "Dias úteis, 22h", desde: "2026-11-06", acao: "LISTA_MOVIMENTADOS_ENVIADA", entrega: "Itens movimentados no dia para contagem D+1" },
   { nome: "Resumo de tarefas", canal: "E-mail", frequencia: "Segunda e quinta, 12h", desde: "2026-08-24", acao: "RESUMO_TAREFAS_ENVIADO", entrega: "Pendências por responsável" },
   { nome: "Tarefas atribuídas", canal: "E-mail", frequencia: "A cada tarefa", desde: "2026-08-21", acao: "TAREFA_EMAIL_ENVIADO", entrega: "Aviso ao responsável da tarefa" },
+  { nome: "Notas pendentes de recebimento e de faturamento", canal: "Sistema", frequencia: "A cada envio da rotina do ERP (API)", desde: "2026-12-15", acao: "NOTAS_PENDENTES_IMPORTADAS", entrega: "Notas a receber e pedidos a faturar/integrar, com tempo em aberto" },
   { nome: "Sincronização de estoque com o ERP", canal: "Sistema", frequencia: "Contínua (API)", desde: "2026-08-28", acao: "SINCRONIZAR_ESTOQUE_API", entrega: "Saldo do ERP no Stock Savvy sem upload manual" },
   { nome: "Contagem cíclica automática", canal: "Sistema", frequencia: "Diária, 09h05", desde: "2026-07-04", acao: "CRIAR_MISSAO", entrega: "Missões de inventário geradas pelos planos de contagem" },
   { nome: "Foto diária de disponibilidade", canal: "Sistema", frequencia: "Diária, 09h", desde: "2026-10-01", entrega: "Ruptura e venda perdida por loja e SKU" },
