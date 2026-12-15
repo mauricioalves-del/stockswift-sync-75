@@ -123,6 +123,7 @@ import { Route as ApiPublicImportEstoqueSistemicoRouteImport } from './routes/ap
 import { Route as ApiPublicImportFichaTecnicaBomRouteImport } from './routes/api/public/import-ficha-tecnica-bom'
 import { Route as ApiPublicImportMovimentacaoErpRouteImport } from './routes/api/public/import-movimentacao-erp'
 import { Route as ApiPublicImportMovimentacaoFefoRouteImport } from './routes/api/public/import-movimentacao-fefo'
+import { Route as ApiPublicImportNotasPendentesRouteImport } from './routes/api/public/import-notas-pendentes'
 import { Route as ApiPublicImportRecebimentoTransferenciaRouteImport } from './routes/api/public/import-recebimento-transferencia'
 import { Route as AuthenticatedAtivacaoEventoIdRouteImport } from './routes/_authenticated/ativacao.evento.$id'
 import { Route as AuthenticatedAtlasAssinaturaFechamentoIdRouteImport } from './routes/_authenticated/atlas.assinatura-fechamento.$id'
@@ -798,6 +799,12 @@ const ApiPublicImportMovimentacaoFefoRoute =
     path: '/api/public/import-movimentacao-fefo',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicImportNotasPendentesRoute =
+  ApiPublicImportNotasPendentesRouteImport.update({
+    id: '/api/public/import-notas-pendentes',
+    path: '/api/public/import-notas-pendentes',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicImportRecebimentoTransferenciaRoute =
   ApiPublicImportRecebimentoTransferenciaRouteImport.update({
     id: '/api/public/import-recebimento-transferencia',
@@ -985,6 +992,7 @@ export interface FileRoutesByFullPath {
   '/api/public/import-ficha-tecnica-bom': typeof ApiPublicImportFichaTecnicaBomRoute
   '/api/public/import-movimentacao-erp': typeof ApiPublicImportMovimentacaoErpRoute
   '/api/public/import-movimentacao-fefo': typeof ApiPublicImportMovimentacaoFefoRoute
+  '/api/public/import-notas-pendentes': typeof ApiPublicImportNotasPendentesRoute
   '/api/public/import-recebimento-transferencia': typeof ApiPublicImportRecebimentoTransferenciaRoute
   '/ativacao/': typeof AuthenticatedAtivacaoIndexRoute
   '/baixas/': typeof AuthenticatedBaixasIndexRoute
@@ -1113,6 +1121,7 @@ export interface FileRoutesByTo {
   '/api/public/import-ficha-tecnica-bom': typeof ApiPublicImportFichaTecnicaBomRoute
   '/api/public/import-movimentacao-erp': typeof ApiPublicImportMovimentacaoErpRoute
   '/api/public/import-movimentacao-fefo': typeof ApiPublicImportMovimentacaoFefoRoute
+  '/api/public/import-notas-pendentes': typeof ApiPublicImportNotasPendentesRoute
   '/api/public/import-recebimento-transferencia': typeof ApiPublicImportRecebimentoTransferenciaRoute
   '/ativacao': typeof AuthenticatedAtivacaoIndexRoute
   '/baixas': typeof AuthenticatedBaixasIndexRoute
@@ -1243,6 +1252,7 @@ export interface FileRoutesById {
   '/api/public/import-ficha-tecnica-bom': typeof ApiPublicImportFichaTecnicaBomRoute
   '/api/public/import-movimentacao-erp': typeof ApiPublicImportMovimentacaoErpRoute
   '/api/public/import-movimentacao-fefo': typeof ApiPublicImportMovimentacaoFefoRoute
+  '/api/public/import-notas-pendentes': typeof ApiPublicImportNotasPendentesRoute
   '/api/public/import-recebimento-transferencia': typeof ApiPublicImportRecebimentoTransferenciaRoute
   '/_authenticated/ativacao/': typeof AuthenticatedAtivacaoIndexRoute
   '/_authenticated/baixas/': typeof AuthenticatedBaixasIndexRoute
@@ -1373,6 +1383,7 @@ export interface FileRouteTypes {
     | '/api/public/import-ficha-tecnica-bom'
     | '/api/public/import-movimentacao-erp'
     | '/api/public/import-movimentacao-fefo'
+    | '/api/public/import-notas-pendentes'
     | '/api/public/import-recebimento-transferencia'
     | '/ativacao/'
     | '/baixas/'
@@ -1501,6 +1512,7 @@ export interface FileRouteTypes {
     | '/api/public/import-ficha-tecnica-bom'
     | '/api/public/import-movimentacao-erp'
     | '/api/public/import-movimentacao-fefo'
+    | '/api/public/import-notas-pendentes'
     | '/api/public/import-recebimento-transferencia'
     | '/ativacao'
     | '/baixas'
@@ -1630,6 +1642,7 @@ export interface FileRouteTypes {
     | '/api/public/import-ficha-tecnica-bom'
     | '/api/public/import-movimentacao-erp'
     | '/api/public/import-movimentacao-fefo'
+    | '/api/public/import-notas-pendentes'
     | '/api/public/import-recebimento-transferencia'
     | '/_authenticated/ativacao/'
     | '/_authenticated/baixas/'
@@ -1665,6 +1678,7 @@ export interface RootRouteChildren {
   ApiPublicImportFichaTecnicaBomRoute: typeof ApiPublicImportFichaTecnicaBomRoute
   ApiPublicImportMovimentacaoErpRoute: typeof ApiPublicImportMovimentacaoErpRoute
   ApiPublicImportMovimentacaoFefoRoute: typeof ApiPublicImportMovimentacaoFefoRoute
+  ApiPublicImportNotasPendentesRoute: typeof ApiPublicImportNotasPendentesRoute
   ApiPublicImportRecebimentoTransferenciaRoute: typeof ApiPublicImportRecebimentoTransferenciaRoute
   ApiPublicHooksResumoTarefasRoute: typeof ApiPublicHooksResumoTarefasRoute
 }
@@ -2469,6 +2483,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicImportMovimentacaoFefoRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/import-notas-pendentes': {
+      id: '/api/public/import-notas-pendentes'
+      path: '/api/public/import-notas-pendentes'
+      fullPath: '/api/public/import-notas-pendentes'
+      preLoaderRoute: typeof ApiPublicImportNotasPendentesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/import-recebimento-transferencia': {
       id: '/api/public/import-recebimento-transferencia'
       path: '/api/public/import-recebimento-transferencia'
@@ -2864,6 +2885,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicImportFichaTecnicaBomRoute: ApiPublicImportFichaTecnicaBomRoute,
   ApiPublicImportMovimentacaoErpRoute: ApiPublicImportMovimentacaoErpRoute,
   ApiPublicImportMovimentacaoFefoRoute: ApiPublicImportMovimentacaoFefoRoute,
+  ApiPublicImportNotasPendentesRoute: ApiPublicImportNotasPendentesRoute,
   ApiPublicImportRecebimentoTransferenciaRoute:
     ApiPublicImportRecebimentoTransferenciaRoute,
   ApiPublicHooksResumoTarefasRoute: ApiPublicHooksResumoTarefasRoute,
