@@ -5172,6 +5172,55 @@ export type Database = {
         }
         Relationships: []
       }
+      faturamento_pendente: {
+        Row: {
+          cliente: string | null
+          comentario: string | null
+          descricao: string | null
+          id: number
+          id_pedido: string
+          linhas: number
+          loja: string | null
+          motivo: string | null
+          primeiro_envio_em: string
+          produto: string
+          qtd: number
+          resolvida_em: string | null
+          ultimo_envio_em: string
+        }
+        ComputedFields: never
+        Insert: {
+          cliente?: string | null
+          comentario?: string | null
+          descricao?: string | null
+          id?: number
+          id_pedido: string
+          linhas?: number
+          loja?: string | null
+          motivo?: string | null
+          primeiro_envio_em?: string
+          produto: string
+          qtd?: number
+          resolvida_em?: string | null
+          ultimo_envio_em?: string
+        }
+        Update: {
+          cliente?: string | null
+          comentario?: string | null
+          descricao?: string | null
+          id?: number
+          id_pedido?: string
+          linhas?: number
+          loja?: string | null
+          motivo?: string | null
+          primeiro_envio_em?: string
+          produto?: string
+          qtd?: number
+          resolvida_em?: string | null
+          ultimo_envio_em?: string
+        }
+        Relationships: []
+      }
       fechamentos_mensais: {
         Row: {
           acoes_concluidas: number
@@ -7072,7 +7121,9 @@ export type Database = {
           documento: string | null
           email: string | null
           endereco: string
+          entrega_documento: string | null
           entrega_em: string | null
+          entrega_foto: string | null
           entrega_lat: number | null
           entrega_lng: number | null
           entrega_obs: string | null
@@ -7084,6 +7135,7 @@ export type Database = {
           escolha_prazo: number | null
           escolha_preco: number | null
           escolha_servico: string | null
+          fora_rota_motivo: string | null
           geo_confirmado_em: string | null
           geo_confirmado_por: string | null
           geo_erro: string | null
@@ -7130,7 +7182,9 @@ export type Database = {
           documento?: string | null
           email?: string | null
           endereco: string
+          entrega_documento?: string | null
           entrega_em?: string | null
+          entrega_foto?: string | null
           entrega_lat?: number | null
           entrega_lng?: number | null
           entrega_obs?: string | null
@@ -7142,6 +7196,7 @@ export type Database = {
           escolha_prazo?: number | null
           escolha_preco?: number | null
           escolha_servico?: string | null
+          fora_rota_motivo?: string | null
           geo_confirmado_em?: string | null
           geo_confirmado_por?: string | null
           geo_erro?: string | null
@@ -7187,7 +7242,9 @@ export type Database = {
           documento?: string | null
           email?: string | null
           endereco?: string
+          entrega_documento?: string | null
           entrega_em?: string | null
+          entrega_foto?: string | null
           entrega_lat?: number | null
           entrega_lng?: number | null
           entrega_obs?: string | null
@@ -7199,6 +7256,7 @@ export type Database = {
           escolha_prazo?: number | null
           escolha_preco?: number | null
           escolha_servico?: string | null
+          fora_rota_motivo?: string | null
           geo_confirmado_em?: string | null
           geo_confirmado_por?: string | null
           geo_erro?: string | null
@@ -8384,6 +8442,86 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      notas_pendentes_envios: {
+        Row: {
+          ativas: number
+          id: number
+          linhas: number
+          novas: number
+          recebido_em: string
+          resolvidas: number
+          tipo: string
+        }
+        ComputedFields: never
+        Insert: {
+          ativas: number
+          id?: number
+          linhas: number
+          novas: number
+          recebido_em?: string
+          resolvidas: number
+          tipo: string
+        }
+        Update: {
+          ativas?: number
+          id?: number
+          linhas?: number
+          novas?: number
+          recebido_em?: string
+          resolvidas?: number
+          tipo?: string
+        }
+        Relationships: []
+      }
+      notas_pendentes_recebimento: {
+        Row: {
+          comentario: string | null
+          dias_em_aberto: number | null
+          dt_emissao: string | null
+          id: number
+          lanc_interno: string
+          local_lancamento: string | null
+          nr_nf: string
+          primeiro_envio_em: string
+          resolvida_em: string | null
+          rsocial: string | null
+          serie: string
+          status: string | null
+          ultimo_envio_em: string
+        }
+        ComputedFields: never
+        Insert: {
+          comentario?: string | null
+          dias_em_aberto?: number | null
+          dt_emissao?: string | null
+          id?: number
+          lanc_interno: string
+          local_lancamento?: string | null
+          nr_nf: string
+          primeiro_envio_em?: string
+          resolvida_em?: string | null
+          rsocial?: string | null
+          serie?: string
+          status?: string | null
+          ultimo_envio_em?: string
+        }
+        Update: {
+          comentario?: string | null
+          dias_em_aberto?: number | null
+          dt_emissao?: string | null
+          id?: number
+          lanc_interno?: string
+          local_lancamento?: string | null
+          nr_nf?: string
+          primeiro_envio_em?: string
+          resolvida_em?: string | null
+          rsocial?: string | null
+          serie?: string
+          status?: string | null
+          ultimo_envio_em?: string
+        }
+        Relationships: []
       }
       notas_transferencia_recebimento: {
         Row: {
@@ -10540,6 +10678,49 @@ export type Database = {
           },
         ]
       }
+      wms_saldos_backup: {
+        Row: {
+          almoxarifado: string | null
+          atualizado_em: string | null
+          codigo_produto: string | null
+          descricao: string | null
+          endereco: string | null
+          endereco_id: string | null
+          lote: string | null
+          motivo: string | null
+          quantidade: number | null
+          snapshot_em: string
+          unidade: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          almoxarifado?: string | null
+          atualizado_em?: string | null
+          codigo_produto?: string | null
+          descricao?: string | null
+          endereco?: string | null
+          endereco_id?: string | null
+          lote?: string | null
+          motivo?: string | null
+          quantidade?: number | null
+          snapshot_em?: string
+          unidade?: string | null
+        }
+        Update: {
+          almoxarifado?: string | null
+          atualizado_em?: string | null
+          codigo_produto?: string | null
+          descricao?: string | null
+          endereco?: string | null
+          endereco_id?: string | null
+          lote?: string | null
+          motivo?: string | null
+          quantidade?: number | null
+          snapshot_em?: string
+          unidade?: string | null
+        }
+        Relationships: []
+      }
     }
     Views: {
       item_custo_mestre: {
@@ -10789,6 +10970,10 @@ export type Database = {
         }
         Returns: number
       }
+      _wms_codigo_local: {
+        Args: { p_almox: string; p_texto: string }
+        Returns: string
+      }
       _wms_fixar_posicao: {
         Args: {
           p_almox: string
@@ -10805,6 +10990,16 @@ export type Database = {
       _wms_resolver_endereco: {
         Args: { p_almox: string; p_texto: string }
         Returns: string
+      }
+      _wms_tem_mais_recente: {
+        Args: {
+          p_almox: string
+          p_codigo: string
+          p_lote: string
+          p_quando: string
+          p_ref: string
+        }
+        Returns: boolean
       }
       abast__almox_origem: {
         Args: { p_loja_origem: string; p_tipo: string }
@@ -11322,6 +11517,10 @@ export type Database = {
       log_origem_fabrica: { Args: Record<PropertyKey, never>; Returns: Json }
       log_sincronizar_envio: { Args: { p_ordem: string }; Returns: undefined }
       log_sou_parceiro: { Args: Record<PropertyKey, never>; Returns: boolean }
+      notas_pendentes_aplicar: {
+        Args: { p_linhas: Json; p_tipo: string }
+        Returns: Json
+      }
       pendencias_assinatura_inventario: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -11504,6 +11703,10 @@ export type Database = {
         }[]
       }
       wms_preencher_inventario: { Args: { p_inv: string }; Returns: number }
+      wms_recompor_posicoes: {
+        Args: { p_almox?: string; p_aplicar?: boolean }
+        Returns: Json
+      }
       wms_registrar_contagem: {
         Args: {
           p_almox: string
