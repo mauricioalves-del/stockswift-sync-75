@@ -61,6 +61,7 @@ const NAV: (NavItem | NavGroup)[] = [
       // { to: "/abastecimento/demandas", label: "Demandas Extras", icon: Sparkles, role: "write" },
       { to: "/producao/confirmacao-recebimento", label: "Confirmação de Recebimento", icon: PackageCheck, role: "any" },
       { to: "/suprimentos/farol-recebimento", label: "Farol de Recebimento Pendente", icon: Truck, role: "any" },
+      { to: "/suprimentos/notas-pendentes", label: "Notas Pendentes (recebimento e faturamento)", icon: ClipboardList, role: "any" },
       { to: "/wms", label: "Endereçamento WMS", icon: MapPin, role: "any" },
     ],
   },
