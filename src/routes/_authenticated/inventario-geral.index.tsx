@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fetchAll } from "@/lib/fetch-all";
 import { dividirInventarios } from "@/lib/inventario-status";
@@ -50,21 +52,41 @@ function Pagina() {
 
 function Lista({ inv, duplas, uid, gestor, onEditar, carregando, vazio }: { inv: any[]; duplas: any[]; uid: string; gestor: boolean; onEditar: (id: string) => void; carregando: boolean; vazio: string }) {
   const qc = useQueryClient();
-  async function excluir(id: string) { if (!confirm("Excluir este inventário e todas as contagens?")) return; const r = await sb.from("inv_inventarios").delete().eq("id", id); if (r.error) return toast.error(r.error.message); qc.invalidateQueries({ queryKey: ["inv-lista"] }); }
+  const admin = useQuery({ queryKey: ["inv-admin"], queryFn: async () => (await sb.rpc("inv_sou_admin")).data === true });
+  const [alvo, setAlvo] = useState<any | null>(null); const [motivo, setMotivo] = useState(""); const [excluindo, setExcluindo] = useState(false);
+  // Planejado: gestão exclui. Lista já gerada (em contagem/recontagem): só o Administrador. Finalizado: nunca.
+  const podeExcluir = (i: any) => i.status !== "finalizado" && (i.status === "planejado" ? gestor : !!admin.data);
+  async function excluir() {
+    if (!alvo) return;
+    if (alvo.status !== "planejado" && motivo.trim().length < 10) return toast.error("Informe o motivo da exclusão (mín. 10 caracteres).");
+    setExcluindo(true);
+    const r = await sb.rpc("inv_excluir", { p_inv: alvo.id, p_motivo: motivo.trim() || null });
+    setExcluindo(false);
+    if (r.error) return toast.error(r.error.message);
+    toast.success(`Inventário #${alvo.numero} excluído${(r.data as any)?.contados ? ` (${(r.data as any).contados} contagem(ns) guardada(s) na auditoria)` : ""}.`);
+    setAlvo(null); setMotivo(""); qc.invalidateQueries({ queryKey: ["inv-lista"] });
+  }
   return (
     <Card><CardContent className="p-3 md:p-0">
+      <Dialog open={!!alvo} onOpenChange={(o) => { if (!o) { setAlvo(null); setMotivo(""); } }}>
+        <DialogContent><DialogHeader><DialogTitle>Excluir inventário #{alvo?.numero}</DialogTitle>
+          <DialogDescription>{alvo?.titulo} · {alvo?.almoxarifado}. A lista, as duplas e as contagens deste inventário serão apagadas. Não dá para desfazer; o que já foi contado fica registrado na auditoria, e as posições do WMS atualizadas pelas contagens continuam valendo.</DialogDescription></DialogHeader>
+          {alvo && alvo.status !== "planejado" && <label className="block text-xs font-semibold">Motivo da exclusão *<Textarea className="mt-1" rows={3} value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: contagem planejada com o grupo errado; será refeita" /></label>}
+          <DialogFooter><Button variant="outline" onClick={() => { setAlvo(null); setMotivo(""); }}>Cancelar</Button><Button variant="destructive" disabled={excluindo} onClick={excluir}><Trash2 className="mr-2 size-4" />{excluindo ? "Excluindo…" : "Excluir inventário"}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
       <div className="space-y-3 md:hidden">{inv.map((i) => { const ds = duplas.filter((d) => d.inventario_id === i.id); const minha = ds.find((d) => [d.membro1, d.membro2].includes(uid)); return (
         <article key={i.id} className="space-y-3 rounded-xl border bg-card p-4 shadow-sm">
           <div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="text-xs font-semibold text-muted-foreground">Inventário #{i.numero}</div><Link to="/inventario-geral/$id" params={{ id: i.id }} className="mt-1 block break-words font-semibold leading-5 hover:underline">{i.titulo}</Link></div><StatusInv s={i.status} /></div>
           {minha && <p className="rounded-md bg-muted px-3 py-2 text-xs">Você está na <b>{minha.nome}</b></p>}
           <dl className="grid grid-cols-2 gap-3 text-xs"><div className="min-w-0"><dt className="text-muted-foreground">Almoxarifado</dt><dd className="mt-1 break-words font-medium">{i.almoxarifado}</dd></div><div><dt className="text-muted-foreground">Duplas</dt><dd className="mt-1 font-medium">{ds.length}</dd></div><div className="col-span-2"><dt className="text-muted-foreground">Geração da lista</dt><dd className="mt-1 font-medium">{dataHora(i.data_geracao)}</dd></div></dl>
-          <div className="grid grid-cols-2 gap-2"><Link to="/inventario-geral/$id" params={{ id: i.id }} className={gestor && !["finalizado", "cancelado"].includes(i.status) ? "" : "col-span-2"}><Button className="w-full" variant="outline">Abrir inventário</Button></Link>{gestor && !["finalizado", "cancelado"].includes(i.status) && <Button variant="secondary" onClick={() => onEditar(i.id)}>Editar</Button>}{gestor && i.status === "planejado" && <Button className="col-span-2" variant="ghost" onClick={() => excluir(i.id)}><Trash2 className="mr-2 size-4" />Excluir planejamento</Button>}</div>
+          <div className="grid grid-cols-2 gap-2"><Link to="/inventario-geral/$id" params={{ id: i.id }} className={gestor && !["finalizado", "cancelado"].includes(i.status) ? "" : "col-span-2"}><Button className="w-full" variant="outline">Abrir inventário</Button></Link>{gestor && !["finalizado", "cancelado"].includes(i.status) && <Button variant="secondary" onClick={() => onEditar(i.id)}>Editar</Button>}{podeExcluir(i) && <Button className="col-span-2" variant="ghost" onClick={() => setAlvo(i)}><Trash2 className="mr-2 size-4" />{i.status === "planejado" ? "Excluir planejamento" : "Excluir inventário"}</Button>}</div>
         </article>); })}</div>
       <table className="hidden w-full text-sm md:table"><thead className="bg-muted text-xs"><tr>{["#", "Inventário", "Almoxarifado", "Geração da lista", "Duplas", "Status", ""].map((h) => <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
         <tbody>{inv.map((i) => { const ds = duplas.filter((d) => d.inventario_id === i.id); const minha = ds.find((d) => [d.membro1, d.membro2].includes(uid)); return (
           <tr key={i.id} className="border-t hover:bg-muted/40"><td className="px-3 py-2">{i.numero}</td><td className="px-3 py-2 font-semibold"><Link to="/inventario-geral/$id" params={{ id: i.id }} className="hover:underline">{i.titulo}</Link>{minha && <div className="text-[11px] font-normal text-muted-foreground">você está na {minha.nome}</div>}</td>
             <td className="px-3 py-2">{i.almoxarifado}</td><td className="px-3 py-2">{dataHora(i.data_geracao)}</td><td className="px-3 py-2">{ds.length}</td><td className="px-3 py-2"><StatusInv s={i.status} /></td>
-            <td className="px-3 py-2 text-right"><Link to="/inventario-geral/$id" params={{ id: i.id }}><Button size="sm" variant="outline">Abrir</Button></Link>{gestor && !["finalizado", "cancelado"].includes(i.status) && <Button size="sm" variant="ghost" onClick={() => onEditar(i.id)}>Editar</Button>}{gestor && i.status === "planejado" && <Button size="sm" variant="ghost" onClick={() => excluir(i.id)}><Trash2 className="size-4" /></Button>}</td></tr>); })}</tbody></table>
+            <td className="px-3 py-2 text-right"><Link to="/inventario-geral/$id" params={{ id: i.id }}><Button size="sm" variant="outline">Abrir</Button></Link>{gestor && !["finalizado", "cancelado"].includes(i.status) && <Button size="sm" variant="ghost" onClick={() => onEditar(i.id)}>Editar</Button>}{podeExcluir(i) && <Button size="sm" variant="ghost" title="Excluir inventário" aria-label="Excluir inventário" onClick={() => setAlvo(i)}><Trash2 className="size-4" /></Button>}</td></tr>); })}</tbody></table>
       {!inv.length && <p className="py-10 text-center text-sm text-muted-foreground">{carregando ? "Carregando…" : vazio}</p>}
     </CardContent></Card>
   );
