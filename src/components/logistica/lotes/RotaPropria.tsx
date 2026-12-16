@@ -83,9 +83,10 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
   const escolherMetodo = (m: MetodoRateio) => { setMetodo(m); try { localStorage.setItem("rota-rateio", m); } catch { /* sem storage */ } };
   const r2 = (v: number) => Math.round(v * 100) / 100;
   const componentesDe = (rid: string): Componente[] => { const c = oc.porRota[rid]; if (!c) return []; const d = c.detalhe;
-    return d ? [{ chave: "combustivel", rotulo: "Combustível", valor: d.combustivel }, { chave: "desgaste", rotulo: "Desgaste", valor: d.desgaste }, { chave: "motorista", rotulo: "Motorista", valor: d.motorista },
+    const aj: Componente[] = c.ajuste ? [{ chave: "ajuste", rotulo: "Ajuste ao frete fechado", valor: c.ajuste }] : [];
+    return [...(d ? [{ chave: "combustivel", rotulo: "Combustível", valor: d.combustivel }, { chave: "desgaste", rotulo: "Desgaste", valor: d.desgaste }, { chave: "motorista", rotulo: "Motorista", valor: d.motorista },
       { chave: "pedagio", rotulo: "Pedágio", valor: d.pedagio }, { chave: "extras", rotulo: "Extras", valor: d.extras }]
-      : [{ chave: "nelson", rotulo: "Nelson (km × tarifa)", valor: r2(c.total - c.pedagio) }, { chave: "pedagio", rotulo: "Pedágio", valor: c.pedagio }]; };
+      : [{ chave: "nelson", rotulo: "Nelson (km × tarifa)", valor: r2(c.estimado - c.pedagio) }, { chave: "pedagio", rotulo: "Pedágio", valor: c.pedagio }]), ...aj]; };
   const rateio = new Map<string, RateioItem>();
   for (const r of rotas) for (const x of ratearRota(porRota[r.id] ?? [], origem, componentesDe(r.id), metodo)) rateio.set(x.id, x);
   const regiaoDe = (r: any) => (r.setor && r.setor !== "INTERIOR" ? `Grande SP · ${rotuloSetor(r.setor)}` : ROT_REGIAO[(r.regiao ?? "GRANDE_SP") as "GRANDE_SP"]);
@@ -97,7 +98,7 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
       const linhas = rotas.map((r) => { const c = oc.porRota[r.id]; const d = c?.detalhe; const ps = porRota[r.id] ?? []; const rf = refRota(r.id);
         return { id: r.id, l: { ordem: r.ordem, dia: r.dia ?? null, motorista: c?.nome ?? "", regiao: regiaoDe(r), entregas: ps.length, paradas: agruparParadas(ps.filter((i) => i.lat != null)).length,
           km: Number(r.km_total ?? 0), kmVolta: r.km_volta != null ? Number(r.km_volta) : null, horas: r2(Number(r.duracao_min ?? 0) / 60),
-          combustivel: d?.combustivel ?? 0, desgaste: d?.desgaste ?? 0, maoDeObra: d?.motorista ?? 0, pedagio: c?.pedagio ?? 0, extras: d?.extras ?? 0, nelson: d ? 0 : r2((c?.total ?? 0) - (c?.pedagio ?? 0)),
+          combustivel: d?.combustivel ?? 0, desgaste: d?.desgaste ?? 0, maoDeObra: d?.motorista ?? 0, pedagio: c?.pedagio ?? 0, extras: d?.extras ?? 0, nelson: d ? 0 : r2((c?.estimado ?? 0) - (c?.pedagio ?? 0)), ajuste: c?.ajuste ?? 0,
           total: c?.total ?? 0, correios: rf.cotadas ? r2(rf.soma) : null, cotadas: rf.cotadas } }; });
       const linhaDe = Object.fromEntries(linhas.map((x) => [x.id, x.l]));
       const entregas = rotas.flatMap((r) => (porRota[r.id] ?? []).map((i) => ({ rota: linhaDe[r.id], item: i, r: rateio.get(i.id)! })).filter((x) => x.r));
@@ -120,6 +121,17 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
     setCfg((c) => ({ ...c, veiculos: eq.length })); // um carro por motorista por dia
     const r = await sb.from("log_lotes_cotacao").update({ parametros: { ...(lote.parametros ?? {}), rota_operador: novo } }).eq("id", lote.id);
     if (r.error) { toast.error(r.error.message); return; }
+    await onAtualizar();
+  }
+  /** Frete fechado da rota própria (todas as rotas do lote); vazio volta ao calculado. */
+  async function salvarFechado(txt: string) {
+    const t = txt.trim().replace(/[R$\s]/g, ""); const v = t === "" ? null : Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t);
+    if (v != null && !(Number.isFinite(v) && v > 0)) { toast.error("Informe o frete fechado em reais (ex.: 2500)."); return; }
+    if ((v ?? null) === (oc.fechado ?? null)) return;
+    const par = { ...(lote.parametros ?? {}) }; if (v == null) delete par.rota_fechado; else par.rota_fechado = Math.round(v * 100) / 100;
+    const r = await sb.from("log_lotes_cotacao").update({ parametros: par }).eq("id", lote.id);
+    if (r.error) { toast.error(r.error.message); return; }
+    toast.success(v == null ? "Frete fechado removido: vale o custo calculado." : `Frete fechado em ${brl(v)}: diferença distribuída entre as rotas.`);
     await onAtualizar();
   }
   async function motoristaDaRota(rid: string, v: string) {
@@ -257,7 +269,10 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
         <CardKpi t="Alertas" v={nf(semDia + acima)} sub={semDia || acima ? `${semDia} fora do prazo · ${acima} acima da jornada` : "tudo dentro do prazo"} borda={semDia || acima ? "border-l-amber-500" : "border-l-emerald-500"} />
       </div>
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-        <CardKpi t={`Custo rota própria · ${oc.rotulo}`} v={brl(oc.total)} sub={rotas.length ? `${brl(oc.total / Math.max(1, comp.entregas))} por entrega · ${brl(kmTotal ? oc.total / kmTotal : 0)}/km${oc.pedagioTotal ? ` · inclui ${brl(oc.pedagioTotal)} de pedágio` : ""}` : ""} borda="border-l-sky-500" />
+        <div><CardKpi t={`Custo rota própria · ${oc.rotulo}${oc.fechado != null ? " · frete fechado" : ""}`} v={brl(oc.total)} sub={rotas.length ? `${oc.fechado != null ? `calculado ${brl(oc.estimado)} · diferença ${brl(oc.fechado - oc.estimado)} distribuída entre as rotas · ` : ""}${brl(oc.total / Math.max(1, comp.entregas))} por entrega · ${brl(kmTotal ? oc.total / kmTotal : 0)}/km${oc.pedagioTotal ? ` · ${oc.fechado != null ? "calculado com" : "inclui"} ${brl(oc.pedagioTotal)} de pedágio` : ""}` : ""} borda="border-l-sky-500" />
+          <div className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">Frete fechado (R$)
+            <input key={String(lote?.parametros?.rota_fechado ?? "")} className="h-7 w-24 rounded-md border bg-background px-1 text-xs text-foreground" inputMode="decimal" placeholder="calculado" defaultValue={oc.fechado != null ? String(oc.fechado).replace(".", ",") : ""}
+              onBlur={(e) => void salvarFechado(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} title="Valor combinado com os motoristas para todas as rotas; a diferença para o calculado é distribuída entre as rotas na proporção do custo de cada uma. Deixe em branco para usar o calculado." /></div></div>
         <CardKpi t="Se fosse por Correios (Melhor Envio)" v={comp.cobertas ? brl(comp.correios) : "—"} sub={comp.cobertas ? `${comp.cobertas < comp.entregas ? `projetado de ${comp.cobertas} de ${comp.entregas} cotadas` : `${comp.entregas} entregas cotadas`} · ${brl(comp.correios / comp.entregas)} por entrega` : "cote a referência para comparar"} />
         {comp.cobertas > 0 && (() => { const custoCob = comp.custo; const d = comp.correios - custoCob; return <CardKpi t={d >= 0 ? "Rota própria sai mais barato" : "Correios sai mais barato"} v={brl(Math.abs(d))} sub={`${nf(Math.abs(d) / Math.max(1, comp.correios) * 100, 0)}% ${d >= 0 ? "de economia" : "a mais na rota própria"}`} borda={d >= 0 ? "border-l-emerald-500" : "border-l-red-500"} tom={d >= 0 ? "text-emerald-700" : "text-red-700"} />; })()}
         <CardKpi t="Nelson (referência)" v={brl(Math.round((kmTotal * oc.tarifaNelson + oc.pedagioTotal) * 100) / 100)} sub={`${nf(kmTotal, 1)} km × ${brl(oc.tarifaNelson)}${oc.pedagioTotal ? ` + pedágio ${brl(oc.pedagioTotal)}` : ""}`} />
@@ -303,8 +318,8 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
                 <option value="">Pela equipe (carro {r.veiculo} → {nomeDe(motoristaDaVez({ ...r, motorista_id: null }, op.equipe))})</option>
                 {ativos.map((m) => <option key={m.id} value={m.id}>{rotuloMotorista(m)}</option>)}
               </select></Campo>
-              {(() => { const d = oc.porRota[r.id]?.detalhe; return d ? <span className="pb-2">Combustível {brl(d.combustivel)} ({nf(d.litros, 1)} L) + desgaste {brl(d.desgaste)} + motorista {brl(d.motorista)} ({nf(d.horas, 1)} h){d.pedagio ? ` + pedágio ${brl(d.pedagio)}` : ""}{d.extras ? ` + extras ${brl(d.extras)}` : ""} = <b>{brl(d.total)}</b> · {brl(d.porKm)}/km · {brl(d.total / Math.max(1, ps.length))}/entrega</span>
-                : <span className="pb-2">Nelson: {nf(r.km_total, 1)} km × {brl(oc.tarifaNelson)}{oc.porRota[r.id]?.pedagio ? ` + pedágio ${brl(oc.porRota[r.id].pedagio)}` : ""} = <b>{brl(oc.porRota[r.id]?.total ?? 0)}</b></span>; })()}
+              {(() => { const d = oc.porRota[r.id]?.detalhe; return d ? <span className="pb-2">Combustível {brl(d.combustivel)} ({nf(d.litros, 1)} L) + desgaste {brl(d.desgaste)} + motorista {brl(d.motorista)} ({nf(d.horas, 1)} h){d.pedagio ? ` + pedágio ${brl(d.pedagio)}` : ""}{d.extras ? ` + extras ${brl(d.extras)}` : ""} = {(() => { const aj = oc.porRota[r.id]?.ajuste ?? 0; return aj ? <>{brl(d.total)} {aj > 0 ? "+" : "−"} ajuste ao frete fechado {brl(Math.abs(aj))} = </> : null; })()}<b>{brl(oc.porRota[r.id]?.total ?? d.total)}</b> · {brl((oc.porRota[r.id]?.total ?? d.total) / Math.max(1, Number(r.km_total) || 1))}/km · {brl(d.total / Math.max(1, ps.length))}/entrega</span>
+                : <span className="pb-2">Nelson: {nf(r.km_total, 1)} km × {brl(oc.tarifaNelson)}{oc.porRota[r.id]?.pedagio ? ` + pedágio ${brl(oc.porRota[r.id].pedagio)}` : ""}{oc.porRota[r.id]?.ajuste ? ` ${oc.porRota[r.id].ajuste > 0 ? "+" : "−"} ajuste ao frete fechado ${brl(Math.abs(oc.porRota[r.id].ajuste))}` : ""} = <b>{brl(oc.porRota[r.id]?.total ?? 0)}</b></span>; })()}
             </div>
             {oc.porRota[r.id]?.volta && (() => { const v = oc.porRota[r.id].volta!; return <div className="mb-2 rounded-md bg-muted/40 p-1.5 text-xs"><b>Volta à fábrica</b> (última entrega → {origemQ.data?.endereco ?? origem?.nome ?? "fábrica"}), já incluída no custo: {nf(v.km, 1)} km · {oc.porRota[r.id].tipo === "TERCEIRO" ? `combustível ${brl(v.combustivel)} + desgaste ${brl(v.desgaste)}` : `${brl(v.combustivel)} (km × tarifa)`}{v.pedagio ? ` + pedágio ${brl(v.pedagio)}` : " · sem pedágio"} = <b>{brl(v.total)}</b></div>; })()}
             {(oc.porRota[r.id]?.pracas.length ?? 0) > 0 && <div className="mb-2 text-xs"><b>Pedágios no caminho:</b> {oc.porRota[r.id].pracas.map((p, k) => <span key={k} className="mr-2">{k + 1}. {p.nome}{p.volta ? " (volta)" : ""} {p.valor == null ? <span className="text-amber-700">(sem valor)</span> : brl(p.valor)}</span>)}</div>}
