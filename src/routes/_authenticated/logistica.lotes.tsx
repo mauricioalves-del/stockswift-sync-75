@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { brl, CardKpi, Campo, Hero, inputCls, nf, sb } from "@/components/logistica/ui";
 import { cotarItemLote, diagnosticoCotacaoMe, statusCotacaoLote } from "@/lib/cotacao-lote.functions";
+import { ratearRota, type MetodoRateio } from "@/lib/rateio-rota";
 import { ROT_FONTE, ROT_GRUPO, ROT_MODO, grupoEntrega, regiaoDasRotas, prazoRot, visaoExecutiva, cargaEntrega, chaveOpcao, escolherCotacao, modoDoLote, opcoesDoModo, type ModoCotacao, catalogoDoLote, lerTermico, cotaLalamove, grandeSP, estadoSP, lerParametros, novoItem, precoCobrar, prepararLote, resumoLote, type Cotacao, type LinhaLote } from "@/lib/cotacao-lote";
 import { CatalogoItens, EditorTermico, daEdicao, paraEdicao, termicoParaEdicao, type ItemEdit, type TermicoEdit } from "@/components/logistica/lotes/CatalogoItens";
 import { RotaPropria } from "@/components/logistica/lotes/RotaPropria";
@@ -81,8 +82,6 @@ function CotacaoLote() {
   const term = lerTermico(lote?.parametros?.termico);
   const modo = modoDoLote(lote?.parametros);
   const carga = (i: any) => cargaEntrega(i, cat, term);
-  const cobrar = (i: any) => precoCobrar(i.escolha_preco, parLote, term.repassar ? carga(i).custoTermico : 0);
-  const totalCobrar = Math.round(itens.filter((i) => i.modo !== "ROTA_PROPRIA").reduce((s, i) => s + (cobrar(i) ?? 0), 0) * 100) / 100;
   const propria = (i: any) => i.modo === "ROTA_PROPRIA";
   /** Entregas de rota própria sempre levam a "Caixa relevo" (regra garantida também no banco). */
   const caixaRelevo = cat.find((c) => c.nome.trim().toLowerCase() === "caixa relevo") ?? null;
@@ -91,6 +90,22 @@ function CotacaoLote() {
     && (filtro === "todos" || (filtro === "transp" ? !propria(i) : filtro === "propria" ? propria(i) : filtro === "sp" ? cotaLalamove(i.uf) : filtro === "fora" ? !cotaLalamove(i.uf) : i.status === "ERRO" && !propria(i))));
   const rotasXls = useQuery({ queryKey: ["log-lote-rotas", atual], enabled: !!atual, queryFn: async () => ((await sb.from("log_lote_rotas").select("*").eq("lote_id", atual).order("ordem")).data ?? []) as any[] });
   const opCusto = useCustoOperador(lote, rotasXls.data ?? []);
+  // Cotação real da rota própria: o custo de cada rota (frete fechado/RPA, se houver) rateado pelas entregas dela
+  // (mesmo método do rateio do painel da rota) — é o frete real da entrega de rota própria.
+  const origemQ = useQuery({ queryKey: ["log-origem-fabrica"], queryFn: async () => ((await sb.rpc("log_origem_fabrica")).data ?? null) as any });
+  const freteRota = useMemo(() => {
+    const m = new Map<string, number>(); const o = origemQ.data; const origem = o?.lat ? { lat: +o.lat, lng: +o.lng } : null;
+    let metodo: MetodoRateio = "DISTANCIA"; try { if (localStorage.getItem("rota-rateio") === "IGUAL") metodo = "IGUAL"; } catch { /* sem storage */ }
+    for (const r of rotasXls.data ?? []) {
+      const ps = itens.filter((i) => i.rota_id === r.id && i.modo === "ROTA_PROPRIA").sort((a, b) => a.rota_seq - b.rota_seq);
+      for (const x of ratearRota(ps, origem, [{ chave: "frete", rotulo: "Frete", valor: opCusto.porRota[r.id]?.total ?? 0 }], metodo)) m.set(x.id, x.total);
+    }
+    return m;
+  }, [itens, rotasXls.data, opCusto, origemQ.data]);
+  /** Frete real da entrega: transportadora escolhida ou a parte da rota própria. */
+  const freteReal = (i: any): number | null => (i.modo === "ROTA_PROPRIA" ? freteRota.get(i.id) ?? null : i.escolha_preco ?? null);
+  const cobrar = (i: any) => precoCobrar(freteReal(i), parLote, term.repassar ? carga(i).custoTermico : 0);
+  const totalCobrar = Math.round(itens.reduce((s, i) => s + (cobrar(i) ?? 0), 0) * 100) / 100;
   const recarregar = () => qc.invalidateQueries({ queryKey: ["log-lote-itens", atual] });
 
   async function ler(f: File) {
@@ -263,7 +278,7 @@ function CotacaoLote() {
         linha: i.linha, cliente: i.cliente ?? "", pedido: i.pedido ?? "", endereco: [i.endereco, i.numero, i.complemento].filter(Boolean).join(", "), bairro: i.bairro ?? "",
         cidade: i.cidade ?? "", uf: (i.uf ?? "").toUpperCase(), cep: i.cep ?? "", grupo: ROT_GRUPO[grupoEntrega(i, reg)], entrega: pr ? "Rota própria" : "Transportadora",
         item: itemDe(i).nome, qtd: Number(i.qtd ?? 1), peso: carga(i).peso,
-        servico: pr ? "" : String(i.escolha_servico ?? "").replace(/^Correios · /, ""), frete: pr ? null : i.escolha_preco ?? null, cobrar: pr ? null : cobrar(i),
+        servico: pr ? "" : String(i.escolha_servico ?? "").replace(/^Correios · /, ""), frete: freteReal(i), cobrar: cobrar(i),
         prazo: !pr && i.escolha_prazo ? `${i.escolha_prazo} d` : "",
         situacao: pr ? "Rota própria" : i.status === "COTADO" ? "Cotado" : i.status === "ERRO" ? "Com erro" : "Pendente",
         pedidoMe: pr ? "—" : i.me_status ? ROT_STATUS_ME[i.me_status] ?? i.me_status : "Sem pedido", rastreio: i.me_rastreio ?? "",
@@ -329,7 +344,7 @@ function CotacaoLote() {
         item: it.nome, qtd: c.qtd, volumes: c.volumes, peso: c.peso, prazo: pr ? null : esc?.prazo ?? null,
         frete: pr ? freteRota.get(i.id) ?? 0 : Number(i.escolha_preco ?? 0),
         isoporQtd: isoQ, isopor: Math.round(isoQ * term.isopor_custo * 100) / 100, geloxQtd: gxQ, gelox: Math.round(gxQ * term.gelox_custo * 100) / 100,
-        cobrar: pr ? null : cobrar(i), referencia: pr && i.escolha_preco != null ? Number(i.escolha_preco) : null,
+        cobrar: cobrar(i), referencia: pr && i.escolha_preco != null ? Number(i.escolha_preco) : null,
         situacao: pr ? (i.entrega_status === "ENTREGUE" ? "Entregue" : r ? "Roteirizada" : "Sem rota") : i.status === "COTADO" ? "Cotado" : i.status === "ERRO" ? "Erro" : "Pendente" } };
     }).sort((a, b) => ordemG.indexOf(a.g) - ordemG.indexOf(b.g) || a.e.modal.localeCompare(b.e.modal) || (a.e.rota ?? 0) - (b.e.rota ?? 0) || (a.e.seq ?? 0) - (b.e.seq ?? 0) || a.e.linha - b.e.linha).map((x) => x.e);
     const rotasRel = rotas.map((r: any) => { const c = opCusto.porRota[r.id]; const ps = itens.filter((i) => i.rota_id === r.id && propria(i)); const ref = ps.filter((i) => i.escolha_preco != null);
@@ -391,14 +406,14 @@ function CotacaoLote() {
         {!lotesQ.data?.length ? <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">Nenhum lote ainda. Importe a planilha de endereços (colunas Endereço, Número, Bairro, UF, CEP; opcionais Cliente, Pedido, Item, Quantidade, Peso, Volumes, Valor).</p> : <>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-7">
             <CardKpi t="Entregas" v={nf(res.entregas)} sub={`${res.cotadas} cotadas · ${res.erros} com erro${res.pendentes ? ` · ${res.pendentes} pendentes` : ""}${res.rotaPropria.n ? ` · ${res.rotaPropria.n} rota própria` : ""}`} />
-            <CardKpi t="Frete real (escolhido)" v={brl(res.total)} sub={res.cotadas ? `média ${brl(res.total / res.cotadas)} · transportadoras` : ""} borda="border-l-emerald-500" />
+            <CardKpi t="Frete real (escolhido)" v={brl(res.total + opCusto.total)} sub={`transportadoras ${brl(res.total)}${res.rotaPropria.n ? ` + rota própria ${brl(opCusto.total)}` : ""} · média ${brl((res.total + opCusto.total) / Math.max(1, res.cotadas + res.rotaPropria.roteirizadas))}`} borda="border-l-emerald-500" />
             <CardKpi t="A cobrar dos clientes" v={brl(totalCobrar)} sub={[parLote.margem_pct ? `margem ${nf(parLote.margem_pct, 1)}%` : "", parLote.arredondar ? "arredondado" : "", term.repassar ? "+ isopor/Gelo-X" : ""].filter(Boolean).join(" · ") || "= frete real"} borda="border-l-violet-500" />
-            <CardKpi t="Rota própria (estado de SP)" v={nf(res.rotaPropria.n)} sub={res.rotaPropria.n ? `${res.rotaPropria.roteirizadas} roteirizadas${res.rotaPropria.referencia ? ` · ref. transportadora ${brl(res.rotaPropria.referencia)}` : ""}` : "nenhuma"} borda="border-l-sky-500" />
+            <CardKpi t="Rota própria (estado de SP)" v={res.rotaPropria.n ? brl(opCusto.total) : "—"} sub={res.rotaPropria.n ? `${res.rotaPropria.n} entregas · ${res.rotaPropria.roteirizadas} roteirizadas${lote?.parametros?.rota_rpa ? " · RPA" : opCusto.fechado != null ? " · frete fechado" : ""}${res.rotaPropria.referencia ? ` · Correios seria ${brl(res.rotaPropria.referencia)}` : ""}` : "nenhuma"} borda="border-l-sky-500" />
             <CardKpi t="SP (transportadora)" v={brl(res.sp.total)} sub={`${res.sp.n} entrega(s)`} />
             <CardKpi t="Fora de SP" v={brl(res.fora.total)} sub={`${res.fora.n} entrega(s)`} />
             {Object.entries(res.porFonte).map(([f, v]) => <CardKpi key={f} t={ROT_FONTE[f] ?? f} v={brl(v.total)} sub={`${v.n} entrega(s)`} borda="border-l-sky-500" />)}
           </div>
-          {lote && <div className="mt-3"><VisaoExecutiva itens={itens} cobrar={cobrar} rotas={rotasXls.data ?? []} operador={opCusto} /></div>}
+          {lote && <div className="mt-3"><VisaoExecutiva itens={itens} cobrar={cobrar} rotas={rotasXls.data ?? []} operador={{ ...opCusto, rpa: !!lote?.parametros?.rota_rpa }} /></div>}
           {lote && <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/50 p-2 text-sm">
             <b>Cotação</b>
             {(["SEDEX", "CORREIOS", "GERAL"] as ModoCotacao[]).map((m) => <Button key={m} size="sm" variant={modo === m ? "default" : "outline"} disabled={trocandoModo || !!prog} onClick={() => void trocarModo(m)}>{trocandoModo && modo !== m ? <Loader2 className="size-4 animate-spin" /> : null}{ROT_MODO[m]}</Button>)}
@@ -480,7 +495,7 @@ function CotacaoLote() {
                   : validas.length ? <select className="h-8 w-full max-w-64 rounded-md border bg-background px-1 text-xs" value={selk < 0 ? "" : String(selk)} onChange={(e) => { const c = validas[Number(e.target.value)]; if (c) void escolher(i, c); }}>
                   {selk < 0 && <option value="">—</option>}{validas.map((c, k) => <option key={k} value={k}>{brl(c.preco)} · {opRot(c)}</option>)}</select> : i.status === "PENDENTE" ? <span className="text-muted-foreground">aguardando</span> : <span className="text-red-600">sem opção</span>}
                   {i.escolha_manual && !pr && <div className="mt-0.5 text-[10px] text-muted-foreground">escolha manual</div>}</td>
-                <td className={`p-2 text-right text-sm font-bold tabular-nums ${pr ? "text-muted-foreground" : "text-violet-800"}`}>{pr ? (cobrar(i) != null ? <span title="Referência se fosse por transportadora">ref. {brl(cobrar(i))}</span> : "—") : brl(cobrar(i))}</td>
+                <td className="p-2 text-right text-sm font-bold tabular-nums text-violet-800">{cobrar(i) != null ? brl(cobrar(i)) : <span className="text-muted-foreground">{pr ? "sem rota" : "—"}</span>}{pr && <div className="text-[10px] font-normal text-muted-foreground" title="Rota própria: frete real = custo da rota rateado pelas entregas">rota {brl(freteReal(i) ?? 0)}{i.escolha_preco != null ? ` · Correios ${brl(Number(i.escolha_preco))}` : ""}</div>}</td>
                 <td className="w-44 p-2 text-xs">{!pr && <>
                   <StatusPedidoMe it={i} />
                   {!i.me_status && i.status === "COTADO" && i.escolha_fonte === "MELHOR_ENVIO" && (() => { const f = faltaPedido(i); return f.length
