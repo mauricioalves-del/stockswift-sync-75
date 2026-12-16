@@ -48,7 +48,7 @@ export async function montarRelatorioLote(p: ParamsRel, ent: EntregaRel[], rotas
     ["Custo médio por entrega", nEnt ? r2(custoTotal / nEnt) : 0, MOEDA],
     ["Frete de transporte", r2(ent.reduce((s, e) => s + e.frete, 0)), MOEDA],
     ["Embalagem térmica (isopor + Gelo-X)", r2(ent.reduce((s, e) => s + e.isopor + e.gelox, 0)), MOEDA],
-    ["A cobrar dos clientes (transportadora)", r2(ent.reduce((s, e) => s + (e.cobrar ?? 0), 0)), MOEDA],
+    ["A cobrar dos clientes", r2(ent.reduce((s, e) => s + (e.cobrar ?? 0), 0)), MOEDA],
   ];
   let r = 4;
   for (const [k, v, f] of kpis) {
@@ -76,7 +76,7 @@ export async function montarRelatorioLote(p: ParamsRel, ent: EntregaRel[], rotas
       { formula: `COUNTIFS(${crit})` }, { formula: `SUMIFS(${E("N")},${crit})` }, { formula: `SUMIFS(${E("P")},${crit})` },
       { formula: `SUMIFS(${E("Q")},${crit})` }, { formula: `SUMIFS(${E("R")},${crit})` }, { formula: `D${r}+E${r}+F${r}` },
       { formula: `IF(B${r}=0,0,G${r}/B${r})` }, null,
-      m === "Rota própria" ? null : { formula: `SUMIFS(${E("T")},${crit})` }, m === "Rota própria" ? { formula: `SUMIFS(${E("U")},${crit})` } : null,
+      { formula: `SUMIFS(${E("T")},${crit})` }, m === "Rota própria" ? { formula: `SUMIFS(${E("U")},${crit})` } : null,
       m === "Rota própria" ? { formula: `K${r}-D${r}` } : null] as any;
     r++;
   }
@@ -116,7 +116,7 @@ export async function montarRelatorioLote(p: ParamsRel, ent: EntregaRel[], rotas
       ? `frete fechado de ${rs$(p.freteFechado)} (calculado ${rs$(p.freteCalculado)}; a diferença foi distribuída entre as rotas na proporção do custo de cada uma)`
       : `custo calculado das rotas (${rs$(p.freteCalculado)})`],
     ...(p.rpa ? [["Pagamento por RPA", `motoristas recebem ${rs$(p.rpa.liquido)} líquidos; a Mágio paga ${rs$(p.rpa.bruto)} de bruto (ISS ${rs$(p.rpa.iss)} · INSS ${rs$(p.rpa.inss)}${p.rpa.irrf ? ` · IRRF ${rs$(p.rpa.irrf)}` : ""}), que é o frete fechado`] as [string, string]] : []),
-    ["Rateio da rota própria", `custo de cada rota dividido pelas suas entregas — ${p.metodoRateio}`],
+    ["Rateio da rota própria", `custo de cada rota dividido pelas suas entregas — ${p.metodoRateio}; esse é o frete real da entrega e a base do valor a cobrar (com margem${p.repassar ? " e embalagem" : ""}, como na transportadora)`],
     ["Ref. Correios", "o que as entregas de rota própria custariam pelos Correios (Melhor Envio), só para comparação; a economia compara com o frete da rota (a embalagem é a mesma nos dois casos)"],
   ];
   for (const [k, v] of prem) { rs.getCell(r, 1).value = k; rs.getCell(r, 1).font = { bold: true }; rs.getCell(r, 2).value = v; rs.mergeCells(r, 2, r, 12); r++; }
