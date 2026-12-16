@@ -1,5 +1,9 @@
 # Correção de grupos das Baixas Operacionais
 
+## Embalagens térmicas: cadastro e edição
+- [x] Adicionar formulário para cadastrar e editar nome, tipo, capacidade, custo e status, preservando permissões.
+- [x] Seis testes passaram; edição preenchida, inclusão, bloqueio de custo negativo e formulário no celular verificados. Gravação real não exercitada para preservar os produtos existentes.
+
 ## Pedidos e requisições: códigos nativos
 - [x] Corrigir códigos sem zeros pela referência nativa do estoque, sem alterar quantidades ou apagar registros.
 - [x] 57 itens de pedidos e 56 de requisições corrigidos; 32 verificações de inclusão/edição passaram sem persistir testes. Os seis produtos destacados exibem código nativo e estoque na separação real, sem confirmar baixas; nenhuma divergência de código restante contra a referência nativa.

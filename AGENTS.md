@@ -42,3 +42,4 @@
 - Inventory conference tabs use a shared access helper; unassigned administrators read all phase items through existing RLS-protected paginated reads without widening assignment-scoped writes.
 - Inventory audit Excel is built client-side from paginated session-scoped reads; official results and lot-level adjustments stay separate, with invoiced SKUs excluded from general corrections.
 - Lot signals use a scoped RPC after SKU completion to keep blind counts private.
+- Thermal packaging forms share a client/server validation schema and save through an authenticated session-scoped server function, preserving the existing management RLS.

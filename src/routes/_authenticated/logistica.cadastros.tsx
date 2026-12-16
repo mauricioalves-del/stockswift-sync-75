@@ -7,8 +7,9 @@ import { Secao } from "@/components/abast-dash/comum";
 import { Button } from "@/components/ui/button";
 import { brl, Campo, Hero, inputCls, sb } from "@/components/logistica/ui";
 import { ZONA_ROTULO, type Zona } from "@/lib/tms";
+import { EmbalagensTermicas } from "@/components/logistica/EmbalagensTermicas";
 
-export const Route = createFileRoute("/_authenticated/logistica/cadastros")({ component: Cadastros, head: () => ({ meta: [{ title: "Cadastros de transporte — Controle Logístico" }] }) });
+export const Route = createFileRoute("/_authenticated/logistica/cadastros")({ component: Cadastros, head: () => ({ meta: [{ title: "Cadastros de transporte — Controle Logístico" }, { name: "description", content: "Cadastro de prestadores, tabelas de serviço e embalagens térmicas para cotações de transporte." }, { property: "og:title", content: "Cadastros de transporte — Controle Logístico" }, { property: "og:description", content: "Gerencie prestadores, tabelas de serviço e embalagens térmicas." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }) });
 const MODAIS = ["aplicativo", "veiculo_proprio", "correios", "rodoviario", "aereo"];
 const TIPOS = ["pj", "transportadora", "aplicativo", "aerea", "correios", "motorista"];
 
@@ -67,9 +68,7 @@ function Cadastros() {
       </Secao>
       <Secao letra="D" titulo="Origem das entregas (centro das zonas do mapa)"><Origem /></Secao>
       <Secao letra="C" titulo="Embalagens térmicas">
-        <table className="w-full text-sm"><thead className="bg-muted text-xs"><tr>{["Embalagem", "Tipo", "Capacidade", "Custo"].map((h) => <th key={h} className="px-2 py-1 text-left">{h}</th>)}</tr></thead>
-          <tbody>{(q.data?.emb ?? []).map((e) => <tr key={e.id} className="border-t"><td className="px-2 py-1">{e.nome}</td><td className="px-2 py-1">{e.tipo}</td><td className="px-2 py-1">{e.capacidade_kg ? `${e.capacidade_kg} kg` : "—"}</td>
-            <td className="px-2 py-1"><input className="h-8 w-24 rounded-md border bg-background px-1 text-right text-sm" defaultValue={e.custo} onBlur={(ev) => Number(ev.target.value.replace(",", ".")) !== +e.custo && exec(sb.from("log_embalagens").update({ custo: num(ev.target.value) }).eq("id", e.id), "Custo atualizado")} /></td></tr>)}</tbody></table>
+        <EmbalagensTermicas itens={q.data?.emb ?? []} />
       </Secao>
     </div>
   );
