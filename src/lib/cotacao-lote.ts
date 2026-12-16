@@ -224,17 +224,17 @@ export type ResumoGrupo = {
   grupo: GrupoExec; entregas: number; transportadora: number; rotaPropria: number;
   cotadas: number; pendentes: number; erros: number; frete: number; cobrar: number; prazoMedio: number | null;
   servicos: Record<string, number>; pedidos: Record<string, number>; ufs: Record<string, number>;
-  roteirizadas: number; referencia: number;
+  roteirizadas: number; referencia: number; cobrarPropria: number;
 };
 /** Resumo por grupo e por status (cotação, serviço e pedido). `cobrar` = valor a cobrar da entrega. */
 export function visaoExecutiva(itens: readonly any[], cobrar: (i: any) => number | null, rotas?: RegiaoDasRotas): Record<GrupoExec, ResumoGrupo> {
-  const novo = (g: GrupoExec): ResumoGrupo => ({ grupo: g, entregas: 0, transportadora: 0, rotaPropria: 0, cotadas: 0, pendentes: 0, erros: 0, frete: 0, cobrar: 0, prazoMedio: null, servicos: {}, pedidos: {}, ufs: {}, roteirizadas: 0, referencia: 0 });
+  const novo = (g: GrupoExec): ResumoGrupo => ({ grupo: g, entregas: 0, transportadora: 0, rotaPropria: 0, cotadas: 0, pendentes: 0, erros: 0, frete: 0, cobrar: 0, prazoMedio: null, servicos: {}, pedidos: {}, ufs: {}, roteirizadas: 0, referencia: 0, cobrarPropria: 0 });
   const r: Record<GrupoExec, ResumoGrupo> = { FORA_SP: novo("FORA_SP"), INTERIOR_SP: novo("INTERIOR_SP"), GRANDE_SP: novo("GRANDE_SP") };
   const prazos: Record<GrupoExec, number[]> = { FORA_SP: [], INTERIOR_SP: [], GRANDE_SP: [] };
   for (const i of itens) {
     const g = grupoEntrega(i, rotas); const x = r[g]; x.entregas++;
     const uf = String(i.uf ?? "").toUpperCase() || "?"; x.ufs[uf] = (x.ufs[uf] ?? 0) + 1;
-    if (i.modo === "ROTA_PROPRIA") { x.rotaPropria++; if (i.rota_id) x.roteirizadas++; if (i.escolha_preco != null) x.referencia += Number(i.escolha_preco); continue; }
+    if (i.modo === "ROTA_PROPRIA") { x.rotaPropria++; if (i.rota_id) x.roteirizadas++; if (i.escolha_preco != null) x.referencia += Number(i.escolha_preco); x.cobrarPropria += cobrar(i) ?? 0; continue; }
     x.transportadora++;
     if (i.status === "COTADO") x.cotadas++; else if (i.status === "ERRO") x.erros++; else x.pendentes++;
     if (i.status === "COTADO" && i.escolha_preco != null) {
@@ -245,7 +245,7 @@ export function visaoExecutiva(itens: readonly any[], cobrar: (i: any) => number
     const p = i.me_status ?? "SEM_PEDIDO"; x.pedidos[p] = (x.pedidos[p] ?? 0) + 1;
   }
   for (const g of Object.keys(r) as GrupoExec[]) {
-    const x = r[g]; x.frete = Math.round(x.frete * 100) / 100; x.cobrar = Math.round(x.cobrar * 100) / 100; x.referencia = Math.round(x.referencia * 100) / 100;
+    const x = r[g]; x.frete = Math.round(x.frete * 100) / 100; x.cobrar = Math.round(x.cobrar * 100) / 100; x.referencia = Math.round(x.referencia * 100) / 100; x.cobrarPropria = Math.round(x.cobrarPropria * 100) / 100;
     x.prazoMedio = prazos[g].length ? Math.round((prazos[g].reduce((a, b) => a + b, 0) / prazos[g].length) * 10) / 10 : null;
   }
   return r;
