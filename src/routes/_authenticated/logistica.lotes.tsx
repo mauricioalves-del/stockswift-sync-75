@@ -83,6 +83,8 @@ function CotacaoLote() {
   const cobrar = (i: any) => precoCobrar(i.escolha_preco, parLote, term.repassar ? carga(i).custoTermico : 0);
   const totalCobrar = Math.round(itens.filter((i) => i.modo !== "ROTA_PROPRIA").reduce((s, i) => s + (cobrar(i) ?? 0), 0) * 100) / 100;
   const propria = (i: any) => i.modo === "ROTA_PROPRIA";
+  /** Entregas de rota própria sempre levam a "Caixa relevo" (regra garantida também no banco). */
+  const caixaRelevo = cat.find((c) => c.nome.trim().toLowerCase() === "caixa relevo") ?? null;
   const termo = busca.trim().toLowerCase();
   const visiveis = itens.filter((i) => (!termo || `${i.cliente ?? ""} ${i.endereco} ${i.bairro ?? ""} ${i.cidade ?? ""} ${i.cep}`.toLowerCase().includes(termo))
     && (filtro === "todos" || (filtro === "transp" ? !propria(i) : filtro === "propria" ? propria(i) : filtro === "sp" ? cotaLalamove(i.uf) : filtro === "fora" ? !cotaLalamove(i.uf) : i.status === "ERRO" && !propria(i))));
@@ -439,7 +441,7 @@ function CotacaoLote() {
                   <button type="button" title="Editar endereço" aria-label="Editar endereço" className="ml-1 mt-1 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-200" onClick={() => setEdEnd({ id: i.id, modo: i.modo ?? "", cliente: i.cliente ?? "", endereco: i.endereco ?? "", numero: i.numero ?? "", complemento: i.complemento ?? "", bairro: i.bairro ?? "", cidade: i.cidade ?? "", uf: i.uf ?? "", cep: i.cep ?? "" })}><Pencil className="size-3" />Editar</button>
                   <button type="button" title="Remover da lista" aria-label="Remover da lista" className="ml-1 mt-1 inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-700 hover:bg-red-100" onClick={() => void removerEntrega(i)}><Trash2 className="size-3" />Remover</button>
                   {i.erro && !pr && <div className="mt-0.5 text-[11px] text-amber-700">{i.erro}</div>}</td>
-                <td className="p-2 text-xs"><select className="h-7 w-full max-w-36 rounded-md border bg-background px-1" value={itemDe(i).id} onChange={(e) => void alterar([i.id], { item_id: e.target.value })}>{cat.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select>
+                <td className="p-2 text-xs"><select className="h-7 w-full max-w-36 rounded-md border bg-background px-1 disabled:opacity-80" value={itemDe(i).id} disabled={propria(i) && !!caixaRelevo} title={propria(i) && caixaRelevo ? "Rota própria sempre leva Caixa relevo" : undefined} onChange={(e) => void alterar([i.id], { item_id: e.target.value })}>{cat.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select>
                   <input key={`${i.id}-${i.qtd}`} className="mt-1 h-7 w-14 rounded-md border bg-background px-1" inputMode="numeric" defaultValue={String(i.qtd ?? 1)} onBlur={(e) => { const q = Number(e.target.value.replace(",", ".")); if (q > 0 && q !== Number(i.qtd ?? 1)) void alterar([i.id], { qtd: q }); }} />
                   <div className="mt-0.5 text-[10px] text-muted-foreground">{nf(cg.volumes)} vol · {nf(cg.peso, 2)} kg{itemDe(i).isopor ? " · isopor" : ""}{itemDe(i).gelox ? ` · ${itemDe(i).gelox} Gelo-X` : ""}</div></td>
                 <td className="p-2 text-xs">{me ? <><b className="tabular-nums">{brl(me.preco)}</b><div className="text-muted-foreground">{me.transportadora} {me.servico}{me.prazo ? ` · ${prazoRot(me)}` : ""}</div></> : i.status === "PENDENTE" && !pr ? "…" : "—"}</td>
