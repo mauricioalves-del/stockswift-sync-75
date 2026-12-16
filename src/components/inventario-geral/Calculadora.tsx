@@ -45,13 +45,14 @@ export function CalculadoraFlutuante({ alvo, lotes = [], podeAplicar, onAplicar,
   const idx = alvo ? lotes.findIndex((l) => l.id === alvo.id) : -1;
   const ir = (d: number) => { if (!lotes.length || !onSelecionar) return; const n = idx < 0 ? 0 : idx + d; if (n >= 0 && n < lotes.length) onSelecionar(lotes[n].id); };
   const ultimo = idx >= lotes.length - 1;
-  const [conta, setConta] = useState(alvo?.atual ?? "");
+  // conferência às cegas: a calculadora nunca mostra quantidade já lançada nem saldo — a conta sempre começa vazia
+  const [conta, setConta] = useState("");
   const [min, setMin] = useState(false);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const arraste = useRef<{ dx: number; dy: number } | null>(null);
   const caixa = useRef<HTMLDivElement>(null);
   // trocou o lote selecionado: a conta recomeça da quantidade dele
-  useEffect(() => { setConta(alvo?.atual ?? ""); }, [alvo?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setConta(""); }, [alvo?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const res = avaliarConta(conta);
 
   const tecla = (k: string) => {
@@ -115,7 +116,7 @@ export function CalculadoraFlutuante({ alvo, lotes = [], podeAplicar, onAplicar,
             className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1 text-left ${l.id === alvo?.id ? "border-primary bg-primary/5 ring-1 ring-primary" : "bg-background hover:bg-muted"}`}
             title={`Contar o lote ${l.lote || "sem lote"}`}>
             <span className="min-w-0 break-all font-mono text-[11px]"><span className="mr-1 text-muted-foreground">{k + 1}.</span>{l.lote || "sem lote"}</span>
-            <span className={`shrink-0 text-[11px] tabular-nums ${l.contado ? "font-semibold text-emerald-700" : "text-muted-foreground"}`}>{l.atual !== "" ? l.atual : "—"}</span>
+            <span className={`shrink-0 text-[10px] ${l.contado ? "font-semibold text-emerald-700" : "text-muted-foreground"}`}>{l.contado ? "✓ lançado" : "a contar"}</span>
           </button>)}</div>
         </div>}
         <input data-calc="1" className="w-full rounded-lg border bg-background px-3 py-2 text-right font-mono text-lg tabular-nums" value={conta} onChange={(e) => setConta(e.target.value.replace(/[^0-9+\-*/().,%×÷ ]/g, ""))}
