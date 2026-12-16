@@ -1,5 +1,6 @@
 // Calculadora flutuante da conferência: fica por cima da lista (arrastável), minimiza ou fecha, e já parte do lote
 // selecionado — o resultado pode ir direto para a quantidade desse lote, sem o conferente sair do inventário.
+// O lote também pode ser escolhido dentro da calculadora (busca, anterior/próximo, próximo sem contagem).
 import { useEffect, useRef, useState } from "react";
 import { Calculator, ChevronLeft, ChevronRight, Minus, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
