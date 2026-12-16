@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { sb } from "@/components/logistica/ui";
 import { PRECOS_PADRAO, precoLitro, custoRota, lerMotorista, type CustoRota, type Motorista, type PrecosCombustivel } from "@/lib/terceiros";
 import { valorPedagios, type Praca, type PracaNaRota } from "@/lib/pedagios";
-import { grupoEntrega, type GrupoExec } from "@/lib/cotacao-lote";
+import { grupoEntrega, regiaoDasRotas, type GrupoExec } from "@/lib/cotacao-lote";
 import { dividirCentavos } from "@/lib/rateio-rota";
 
 /** Frete da rota própria fechado com o(s) motorista(s) (parametros.rota_fechado), ou null quando vale o calculado. */
@@ -115,13 +115,14 @@ export function useCustoOperador(lote: any, rotas: any[]) {
   return { op, porRota, porMotorista, estimado, fechado: fechado != null && estimado > 0 ? fechado : null, pedagioTotal, pedSemValor, pracasTabela: tabPed, total: Math.round(total * 100) / 100, rotulo, terceiro, motoristas: ms, precos: p, tarifaNelson: t, equipe, mPadrao, carregando: mot.isLoading };
 }
 
-/** Custo da rota própria por grupo (Grande SP / interior): cada rota é rateada pelas entregas de cada grupo. */
+/** Custo da rota própria por grupo (Grande SP / interior): cada rota conta inteira no grupo da sua região. */
 export type CustoGrupo = { custo: number; km: number; pedagio: number; rotas: number };
 export function custoPorGrupo(rotas: any[], porRota: Record<string, { total: number; pedagio: number }>, itens: any[]) {
   const out: Record<GrupoExec, CustoGrupo> = { FORA_SP: { custo: 0, km: 0, pedagio: 0, rotas: 0 }, INTERIOR_SP: { custo: 0, km: 0, pedagio: 0, rotas: 0 }, GRANDE_SP: { custo: 0, km: 0, pedagio: 0, rotas: 0 } };
   for (const r of rotas) {
     const ps = itens.filter((i) => i.rota_id === r.id); if (!ps.length) continue;
-    const n: Partial<Record<GrupoExec, number>> = {}; for (const i of ps) { const g = grupoEntrega(i); n[g] = (n[g] ?? 0) + 1; }
+    const reg = regiaoDasRotas(rotas);
+    const n: Partial<Record<GrupoExec, number>> = {}; for (const i of ps) { const g = grupoEntrega(i, reg); n[g] = (n[g] ?? 0) + 1; }
     for (const [g, k] of Object.entries(n) as [GrupoExec, number][]) {
       const f = k / ps.length; const o = out[g];
       o.custo += (porRota[r.id]?.total ?? 0) * f; o.pedagio += (porRota[r.id]?.pedagio ?? 0) * f; o.km += Number(r.km_total ?? 0) * f; o.rotas++;
