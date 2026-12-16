@@ -209,7 +209,13 @@ export const ROT_GRUPO: Record<GrupoExec, string> = { FORA_SP: "Fora do estado d
 /** Entrega no estado de SP (Grande SP ou interior): vai por rota própria; fora do estado segue nos Correios. */
 export const estadoSP = (i: { uf?: string | null; cep?: string | null }) => { const uf = String(i.uf ?? "").trim().toUpperCase(); return grandeSP(i.cep) || uf === "SP" || (!uf && cepSP(i.cep)); };
 const cepSP = (cep: unknown) => { const d = String(cep ?? "").replace(/\D/g, "").padStart(8, "0"); return d.length === 8 && d >= "01000000" && d <= "19999999"; };
-export function grupoEntrega(i: { uf?: string | null; cep?: string | null }): GrupoExec {
+/** Região de cada rota própria (id → GRANDE_SP | INTERIOR), para agrupar as entregas pela rota que as leva. */
+export type RegiaoDasRotas = Record<string, string | null | undefined>;
+export const regiaoDasRotas = (rotas: readonly { id: string; regiao?: string | null }[]): RegiaoDasRotas => Object.fromEntries(rotas.map((r) => [r.id, r.regiao ?? "GRANDE_SP"]));
+/** Grupo da entrega. Entrega de rota própria já roteirizada fica no grupo da região da sua rota (como no painel da rota
+ *  própria): uma parada do interior no caminho de uma rota da Grande SP conta na Grande SP, com o custo dessa rota. */
+export function grupoEntrega(i: { uf?: string | null; cep?: string | null; modo?: string | null; rota_id?: string | null }, rotas?: RegiaoDasRotas): GrupoExec {
+  if (rotas && i.modo === "ROTA_PROPRIA" && i.rota_id && rotas[i.rota_id] !== undefined) return rotas[i.rota_id] === "INTERIOR" ? "INTERIOR_SP" : "GRANDE_SP";
   if (grandeSP(i.cep)) return "GRANDE_SP";
   const uf = String(i.uf ?? "").trim().toUpperCase();
   return uf === "SP" || (!uf && cepSP(i.cep)) ? "INTERIOR_SP" : "FORA_SP";
@@ -221,12 +227,12 @@ export type ResumoGrupo = {
   roteirizadas: number; referencia: number;
 };
 /** Resumo por grupo e por status (cotação, serviço e pedido). `cobrar` = valor a cobrar da entrega. */
-export function visaoExecutiva(itens: readonly any[], cobrar: (i: any) => number | null): Record<GrupoExec, ResumoGrupo> {
+export function visaoExecutiva(itens: readonly any[], cobrar: (i: any) => number | null, rotas?: RegiaoDasRotas): Record<GrupoExec, ResumoGrupo> {
   const novo = (g: GrupoExec): ResumoGrupo => ({ grupo: g, entregas: 0, transportadora: 0, rotaPropria: 0, cotadas: 0, pendentes: 0, erros: 0, frete: 0, cobrar: 0, prazoMedio: null, servicos: {}, pedidos: {}, ufs: {}, roteirizadas: 0, referencia: 0 });
   const r: Record<GrupoExec, ResumoGrupo> = { FORA_SP: novo("FORA_SP"), INTERIOR_SP: novo("INTERIOR_SP"), GRANDE_SP: novo("GRANDE_SP") };
   const prazos: Record<GrupoExec, number[]> = { FORA_SP: [], INTERIOR_SP: [], GRANDE_SP: [] };
   for (const i of itens) {
-    const g = grupoEntrega(i); const x = r[g]; x.entregas++;
+    const g = grupoEntrega(i, rotas); const x = r[g]; x.entregas++;
     const uf = String(i.uf ?? "").toUpperCase() || "?"; x.ufs[uf] = (x.ufs[uf] ?? 0) + 1;
     if (i.modo === "ROTA_PROPRIA") { x.rotaPropria++; if (i.rota_id) x.roteirizadas++; if (i.escolha_preco != null) x.referencia += Number(i.escolha_preco); continue; }
     x.transportadora++;
