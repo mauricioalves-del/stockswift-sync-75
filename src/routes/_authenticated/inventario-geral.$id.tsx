@@ -234,14 +234,6 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
   }
   async function remover(l: Linha) { if (!confirm(`Remover o lote ${l.lote || "(sem lote)"} incluído manualmente?`)) return; const r = await sb.rpc("inv_remover_manual", { p_item: l.id }); if (r.error) return toast.error(r.error.message); recarregar(); }
   async function concluir() { if (fila.length) return toast.error("Aguarde o envio dos lançamentos feitos sem sinal antes de concluir."); if (k.pend > 0 && !confirm(`Faltam ${k.pend} SKU(s). Concluir mesmo assim?`)) return; const r = await sb.rpc("inv_concluir", { p_inv: inv.id, p_fase: fase }); if (r.error) return toast.error(r.error.message); toast.success("Etapa da sua dupla concluída."); if (fase === "recontagem") setCorrecao(true); }
-  function exportar() {
-    const cab = ["SKU", "Produto", "Grupo", "Família", "Lote", ...(verSistema ? ["Sistema"] : []), "Contado", ...(fase === "recontagem" ? ["Identificado na 2ª"] : []), "Observação"];
-    const num = (v: unknown) => v == null || v === "" ? "" : (Math.round(Number(v) * 10000) / 10000).toLocaleString("pt-BR", { maximumFractionDigits: 4, useGrouping: false });
-    const txt = (v: unknown) => v == null || v === "" ? "" : `="${String(v)}"`;
-    const rows = linhas.map((l) => [txt(l.codigo_produto), l.descricao, l.grupo ?? "", extras.data?.fam.get(l.codigo_produto) ?? "", txt(l.lote), ...(verSistema ? [num(l.sistema)] : []), num(l.qtd), ...(fase === "recontagem" ? [l.identificado == null ? "" : l.identificado ? "Sim" : "Não"] : []), l.observacao ?? ""]);
-    const csv = [cab, ...rows].map((r) => r.map((c) => { const t = String(c ?? ""); return t.startsWith('="') ? t : `"${t.replace(/"/g, '""')}"`; }).join(";")).join("\r\n");
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" })); a.download = `inventario-${inv.numero}-${fase}.csv`; a.click();
-  }
   const Kpi = ({ t, v, tom = "" }: { t: string; v: string; tom?: string }) => <div className="min-w-0 rounded-xl border bg-card px-3 py-2.5 shadow-sm sm:rounded-2xl sm:px-4 sm:py-3"><div className="truncate text-[10px] font-semibold uppercase text-muted-foreground">{t}</div><div className={`text-xl font-bold tabular-nums sm:text-2xl ${tom}`}>{v}</div></div>;
   const ST: Record<string, string> = { PENDENTE: "bg-slate-200 text-slate-700", CONTADO: "bg-sky-100 text-sky-800", ACURADO: "bg-emerald-100 text-emerald-800", DIVERGENTE: "bg-red-100 text-red-700" };
   /** Unidade de medida: KG e LT em amarelo para o time não contar peso/volume como unidade. */
@@ -266,7 +258,6 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-        <Button size="sm" variant="outline" className="h-10 w-full sm:h-9 sm:w-auto" onClick={exportar}><Download className="mr-1 size-4" />Baixar Excel</Button>
         <Button size="sm" variant="outline" className="h-10 w-full sm:h-9 sm:w-auto" title="Lista para contar no papel ou no Excel, sem o saldo do sistema" onClick={() => baixarPlanilhaCega(inv, fase, linhas, (sku) => extras.data?.fam.get(sku))}><FileSpreadsheet className="mr-1 size-4" />Planilha às cegas</Button>
         {aberta && <Button size="sm" variant="outline" className="h-10 w-full sm:h-9 sm:w-auto" onClick={() => fila.length ? toast.error("Aguarde o envio dos lançamentos feitos sem sinal antes de importar.") : setImportar(true)}><Upload className="mr-1 size-4" />Importar contagem</Button>}
         {fase === "recontagem" && verSistema && <Button size="sm" variant="outline" className="h-10 w-full sm:h-9 sm:w-auto" onClick={() => setCorrecao(true)}><Download className="mr-1 size-4" />Lotes a corrigir</Button>}
