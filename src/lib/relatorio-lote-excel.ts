@@ -19,7 +19,7 @@ export type EntregaRel = {
 export type RotaRel = { ordem: number; dia: string | null; motorista: string; regiao: string; entregas: number; km: number; horas: number;
   calculado: number; ajuste: number; custo: number; correios: number | null };
 export type ParamsRel = { lote: string; numero: number | string; modo: string; geradoEm: Date; isoporCusto: number; geloxCusto: number; repassar: boolean;
-  margemPct: number; freteFechado: number | null; freteCalculado: number; metodoRateio: string; dados: Record<string, unknown>[] };
+  margemPct: number; freteFechado: number | null; rpa?: { liquido: number; bruto: number; iss: number; inss: number; irrf: number } | null; freteCalculado: number; metodoRateio: string; dados: Record<string, unknown>[] };
 
 const dataBR = (d: string | null) => (d ? d.split("-").reverse().join("/") : "");
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -115,6 +115,7 @@ export async function montarRelatorioLote(p: ParamsRel, ent: EntregaRel[], rotas
     ["Rota própria", p.freteFechado != null
       ? `frete fechado de ${rs$(p.freteFechado)} (calculado ${rs$(p.freteCalculado)}; a diferença foi distribuída entre as rotas na proporção do custo de cada uma)`
       : `custo calculado das rotas (${rs$(p.freteCalculado)})`],
+    ...(p.rpa ? [["Pagamento por RPA", `motoristas recebem ${rs$(p.rpa.liquido)} líquidos; a Mágio paga ${rs$(p.rpa.bruto)} de bruto (ISS ${rs$(p.rpa.iss)} · INSS ${rs$(p.rpa.inss)}${p.rpa.irrf ? ` · IRRF ${rs$(p.rpa.irrf)}` : ""}), que é o frete fechado`] as [string, string]] : []),
     ["Rateio da rota própria", `custo de cada rota dividido pelas suas entregas — ${p.metodoRateio}`],
     ["Ref. Correios", "o que as entregas de rota própria custariam pelos Correios (Melhor Envio), só para comparação; a economia compara com o frete da rota (a embalagem é a mesma nos dois casos)"],
   ];
