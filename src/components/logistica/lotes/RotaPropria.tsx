@@ -13,7 +13,7 @@ import { compararCorreios } from "@/lib/terceiros";
 import { MotoristasDialog } from "./Motoristas";
 import { PedagiosDialog } from "./Pedagios";
 import { ROT_STATUS_END, type StatusEndereco } from "@/lib/endereco";
-import { motoristaDaVez, operadorDoLote, rotuloMotorista, useCustoOperador } from "./useOperador";
+import { freteFechado, motoristaDaVez, operadorDoLote, rotuloMotorista, useCustoOperador } from "./useOperador";
 import { calcularPedagiosLote, confirmarEnderecosLote, tirarDaRotaParaCorreios, geocodificarItemLote, planejarRotasLote } from "@/lib/rota-propria.functions";
 import { ROT_REGIAO, rotuloSetor, agruparParadas, chaveLocal, CONFIG_ROTA_PADRAO, diasDoPeriodo, lerConfigRota, linksGoogleMaps, type ConfigRota } from "@/lib/rota-propria";
 import { CORES_ROTA, MapaRotas, type RotaMapa } from "./MapaRotas";
@@ -124,10 +124,11 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
     await onAtualizar();
   }
   /** Frete fechado da rota própria (todas as rotas do lote); vazio volta ao calculado. */
+  const fechadoSalvo = freteFechado(lote);
   async function salvarFechado(txt: string) {
     const t = txt.trim().replace(/[R$\s]/g, ""); const v = t === "" ? null : Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t);
     if (v != null && !(Number.isFinite(v) && v > 0)) { toast.error("Informe o frete fechado em reais (ex.: 2500)."); return; }
-    if ((v ?? null) === (oc.fechado ?? null)) return;
+    if ((v ?? null) === fechadoSalvo) return;
     const par = { ...(lote.parametros ?? {}) }; if (v == null) delete par.rota_fechado; else par.rota_fechado = Math.round(v * 100) / 100;
     const r = await sb.from("log_lotes_cotacao").update({ parametros: par }).eq("id", lote.id);
     if (r.error) { toast.error(r.error.message); return; }
@@ -271,7 +272,7 @@ export function RotaPropria({ lote, itens, onAtualizar, onCotarReferencia, cotan
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
         <div><CardKpi t={`Custo rota própria · ${oc.rotulo}${oc.fechado != null ? " · frete fechado" : ""}`} v={brl(oc.total)} sub={rotas.length ? `${oc.fechado != null ? `calculado ${brl(oc.estimado)} · diferença ${brl(oc.fechado - oc.estimado)} distribuída entre as rotas · ` : ""}${brl(oc.total / Math.max(1, comp.entregas))} por entrega · ${brl(kmTotal ? oc.total / kmTotal : 0)}/km${oc.pedagioTotal ? ` · ${oc.fechado != null ? "calculado com" : "inclui"} ${brl(oc.pedagioTotal)} de pedágio` : ""}` : ""} borda="border-l-sky-500" />
           <div className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">Frete fechado (R$)
-            <input key={String(lote?.parametros?.rota_fechado ?? "")} className="h-7 w-24 rounded-md border bg-background px-1 text-xs text-foreground" inputMode="decimal" placeholder="calculado" defaultValue={oc.fechado != null ? String(oc.fechado).replace(".", ",") : ""}
+            <input key={String(lote?.parametros?.rota_fechado ?? "")} className="h-7 w-24 rounded-md border bg-background px-1 text-xs text-foreground" inputMode="decimal" placeholder="calculado" defaultValue={fechadoSalvo != null ? String(fechadoSalvo).replace(".", ",") : ""}
               onBlur={(e) => void salvarFechado(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} title="Valor combinado com os motoristas para todas as rotas; a diferença para o calculado é distribuída entre as rotas na proporção do custo de cada uma. Deixe em branco para usar o calculado." /></div></div>
         <CardKpi t="Se fosse por Correios (Melhor Envio)" v={comp.cobertas ? brl(comp.correios) : "—"} sub={comp.cobertas ? `${comp.cobertas < comp.entregas ? `projetado de ${comp.cobertas} de ${comp.entregas} cotadas` : `${comp.entregas} entregas cotadas`} · ${brl(comp.correios / comp.entregas)} por entrega` : "cote a referência para comparar"} />
         {comp.cobertas > 0 && (() => { const custoCob = comp.custo; const d = comp.correios - custoCob; return <CardKpi t={d >= 0 ? "Rota própria sai mais barato" : "Correios sai mais barato"} v={brl(Math.abs(d))} sub={`${nf(Math.abs(d) / Math.max(1, comp.correios) * 100, 0)}% ${d >= 0 ? "de economia" : "a mais na rota própria"}`} borda={d >= 0 ? "border-l-emerald-500" : "border-l-red-500"} tom={d >= 0 ? "text-emerald-700" : "text-red-700"} />; })()}
