@@ -21,6 +21,7 @@ import { CatalogoItens, EditorTermico, daEdicao, paraEdicao, termicoParaEdicao, 
 import { RotaPropria } from "@/components/logistica/lotes/RotaPropria";
 import { VisaoExecutiva } from "@/components/logistica/lotes/VisaoExecutiva";
 import { custoPorGrupo, useCustoOperador } from "@/components/logistica/lotes/useOperador";
+import { lerRpaLote, paramsDoRpa, rpaDoLiquido } from "@/lib/rpa";
 import { gerarHtmlLote, type FiltrosRelatorio, type LinhaRelatorio } from "@/lib/relatorio-lote-html";
 import { DestinatarioDialog, RemetentePainel, StatusPedidoMe, useRemetente } from "@/components/logistica/lotes/PedidoMe";
 import { atualizarPedidosMe, comprarEtiquetasMe, gerarPedidoMe, imprimirEtiquetasMe, removerDoCarrinhoMe } from "@/lib/pedido-me.functions";
@@ -336,7 +337,7 @@ function CotacaoLote() {
         entregas: ps.length, km: Number(r.km_total ?? 0), horas: Math.round(Number(r.duracao_min ?? 0) / 6) / 10, calculado: c?.estimado ?? 0, ajuste: c?.ajuste ?? 0, custo: c?.total ?? 0,
         correios: ref.length ? Math.round(ref.reduce((s2, i) => s2 + Number(i.escolha_preco), 0) * 100) / 100 : null }; });
     const buf = await montarRelatorioLote({ lote: lote?.nome ?? "", numero: lote?.numero ?? "", modo: ROT_MODO[modo], geradoEm: new Date(), isoporCusto: term.isopor_custo, geloxCusto: term.gelox_custo,
-      repassar: !!term.repassar, margemPct: Number(parLote.margem_pct ?? 0), freteFechado: (opCusto as any).fechado ?? null, freteCalculado: (opCusto as any).estimado ?? opCusto.total,
+      repassar: !!term.repassar, margemPct: Number(parLote.margem_pct ?? 0), freteFechado: (opCusto as any).fechado ?? null, rpa: (() => { const r = lerRpaLote(parLote); return r ? rpaDoLiquido(r.liquido, paramsDoRpa(r)) : null; })(), freteCalculado: (opCusto as any).estimado ?? opCusto.total,
       metodoRateio: ROT_RATEIO[metodo].toLowerCase(), dados: linhas }, ent, rotasRel);
     const url = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     const a = document.createElement("a"); a.href = url; a.download = `custo-logistico-lote-${lote?.numero ?? ""}-${new Date().toISOString().slice(0, 10)}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
