@@ -2,7 +2,7 @@
 // a situação por status — cotação, serviço escolhido e pedido no Melhor Envio — além de frete, prazo e rotas.
 import { Car, MapPinned, Truck } from "lucide-react";
 import { brl, nf } from "@/components/logistica/ui";
-import { ROT_GRUPO, visaoExecutiva, type GrupoExec, type ResumoGrupo } from "@/lib/cotacao-lote";
+import { ROT_GRUPO, regiaoDasRotas, visaoExecutiva, type GrupoExec, type ResumoGrupo } from "@/lib/cotacao-lote";
 import { ROT_STATUS_ME } from "@/lib/pedido-me";
 import { custoPorGrupo } from "./useOperador";
 
@@ -21,7 +21,7 @@ const Linha = ({ r, v, forte }: { r: string; v: string; forte?: boolean }) => <d
 
 export type OperadorResumo = { rotulo: string; total: number; tarifaNelson: number; terceiro: boolean; porRota: Record<string, { total: number; pedagio: number }>; pedagioTotal: number; fechado?: number | null };
 export function VisaoExecutiva({ itens, cobrar, rotas, operador }: { itens: any[]; cobrar: (i: any) => number | null; rotas: any[]; operador: OperadorResumo }) {
-  const v = visaoExecutiva(itens, cobrar);
+  const v = visaoExecutiva(itens, cobrar, regiaoDasRotas(rotas));
   const km = rotas.reduce((s, r) => s + Number(r.km_total ?? 0), 0);
   const custoNelson = operador.total; const quem = operador.rotulo;
   const porGrupo = custoPorGrupo(rotas, operador.porRota, itens);
