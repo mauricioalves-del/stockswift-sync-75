@@ -3,7 +3,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, Pencil, Download, MapPin, PackagePlus, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Pencil, Download, FileSpreadsheet, MapPin, PackagePlus, Plus, Search, Trash2, Upload } from "lucide-react";
 import { sounds } from "@/lib/audio";
 import { gerarFechamentoOficial } from "@/lib/inventario-geral-fechamento";
 import { AcoesPosInventario } from "@/components/inventario-geral/AcoesPosInventario";
@@ -27,6 +27,7 @@ import { useRole } from "@/hooks/useRole";
 import { aplicarPendentes, chaveManual, chaveRegistrar, ehFalhaDeRede, enfileirar, enviarFila, gravarFila, lerFila, type OpOffline } from "@/lib/inventario-offline";
 import { ConciliacaoFaturamento } from "@/components/inventario-geral/ConciliacaoFaturamento";
 import { CorrecaoLotesDialog } from "@/components/inventario-geral/CorrecaoLotesDialog";
+import { baixarPlanilhaCega, ImportarContagemDialog } from "@/components/inventario-geral/PlanilhaContagem";
 import { dataHora, nomeUsuario, num, sb, StatusInv, type Usuario } from "@/components/inventario-geral/comum";
 
 export const Route = createFileRoute("/_authenticated/inventario-geral/$id")({ component: Pagina, head: () => ({ meta: [{ title: "Contagem de Inventário · Inventário" }, { name: "description", content: "Contagem, recontagem e acuracidade por item do inventário." }, { property: "og:title", content: "Contagem de Inventário · Inventário" }, { property: "og:description", content: "Acompanhe os itens conferidos, acurados e divergentes do inventário." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }) });
@@ -173,7 +174,7 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
   } });
   const [busca, setBusca] = useState(""); const [fGrupo, setFGrupo] = useState(""); const [fFam, setFFam] = useState(""); const [fStatus, setFStatus] = useState(""); const [fManual, setFManual] = useState(false);
   const [val, setVal] = useState<Record<string, string>>({}); const [obs, setObs] = useState<Record<string, string>>({});
-  const [novoLote, setNovoLote] = useState<Record<string, { lote: string; qtd: string } | undefined>>({}); const [add, setAdd] = useState(false); const [correcao, setCorrecao] = useState(false);
+  const [novoLote, setNovoLote] = useState<Record<string, { lote: string; qtd: string } | undefined>>({}); const [add, setAdd] = useState(false); const [correcao, setCorrecao] = useState(false); const [importar, setImportar] = useState(false);
   const recarregar = () => qc.invalidateQueries({ queryKey: ["inv-tarefas", inv.id, fase] });
   const sinaisQ = useQuery({
     queryKey: ["inv-sinalizacao-lotes", inv.id, fase, q.dataUpdatedAt],
@@ -266,6 +267,8 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
         <Button size="sm" variant="outline" className="h-10 w-full sm:h-9 sm:w-auto" onClick={exportar}><Download className="mr-1 size-4" />Baixar Excel</Button>
+        <Button size="sm" variant="outline" className="h-10 w-full sm:h-9 sm:w-auto" title="Lista para contar no papel ou no Excel, sem o saldo do sistema" onClick={() => baixarPlanilhaCega(inv, fase, linhas, (sku) => extras.data?.fam.get(sku))}><FileSpreadsheet className="mr-1 size-4" />Planilha às cegas</Button>
+        {aberta && <Button size="sm" variant="outline" className="h-10 w-full sm:h-9 sm:w-auto" onClick={() => fila.length ? toast.error("Aguarde o envio dos lançamentos feitos sem sinal antes de importar.") : setImportar(true)}><Upload className="mr-1 size-4" />Importar contagem</Button>}
         {fase === "recontagem" && verSistema && <Button size="sm" variant="outline" className="h-10 w-full sm:h-9 sm:w-auto" onClick={() => setCorrecao(true)}><Download className="mr-1 size-4" />Lotes a corrigir</Button>}
         <CorrecaoLotesDialog inv={inv} open={correcao} onOpenChange={setCorrecao} />
         {aberta && <Button size="sm" variant="outline" className="col-span-2 h-10 w-full sm:col-span-1 sm:h-9 sm:w-auto" onClick={() => setAdd(true)}><PackagePlus className="mr-1 size-4" />Produto fora da lista</Button>}
@@ -308,6 +311,7 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
             </tr>); })}</tbody></table></div>
         {!q.isLoading && !k.total && <p className="py-6 text-center text-sm text-muted-foreground">{fase === "terceira" ? "Nenhum SKU na fila da 3ª contagem para você." : fase === "recontagem" ? (inv.fluxo_auditado !== false ? "Nenhum SKU na sua fila de recontagem agora. Os SKUs que divergirem na 1ª contagem de outra dupla aparecem aqui automaticamente." : "Nenhum item para a sua dupla recontar.") : "Nenhum item na lista da sua dupla."}</p>}
       </CardContent></Card>
+      <ImportarContagemDialog inv={inv} fase={fase} itens={linhas} aberto={importar} onFechar={() => setImportar(false)} onOk={() => { recarregar(); qc.invalidateQueries({ queryKey: ["inv-locais", inv.id] }); }} />
       <AdicionarManual inv={inv} fase={fase} aberto={add} onFechar={() => setAdd(false)} onOk={recarregar} />
     </div>
   );
