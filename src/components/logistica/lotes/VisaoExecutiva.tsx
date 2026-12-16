@@ -19,7 +19,7 @@ function Barra({ partes }: { partes: { n: number; cor: string; rot: string }[] }
 }
 const Linha = ({ r, v, forte }: { r: string; v: string; forte?: boolean }) => <div className="flex justify-between gap-2 text-xs"><span className="text-muted-foreground">{r}</span><span className={`tabular-nums ${forte ? "font-semibold" : ""}`}>{v}</span></div>;
 
-export type OperadorResumo = { rotulo: string; total: number; tarifaNelson: number; terceiro: boolean; porRota: Record<string, { total: number; pedagio: number }>; pedagioTotal: number };
+export type OperadorResumo = { rotulo: string; total: number; tarifaNelson: number; terceiro: boolean; porRota: Record<string, { total: number; pedagio: number }>; pedagioTotal: number; fechado?: number | null };
 export function VisaoExecutiva({ itens, cobrar, rotas, operador }: { itens: any[]; cobrar: (i: any) => number | null; rotas: any[]; operador: OperadorResumo }) {
   const v = visaoExecutiva(itens, cobrar);
   const km = rotas.reduce((s, r) => s + Number(r.km_total ?? 0), 0);
@@ -42,7 +42,7 @@ export function VisaoExecutiva({ itens, cobrar, rotas, operador }: { itens: any[
         {x.rotaPropria - x.roteirizadas > 0 && <Linha r="Ainda sem rota" v={nf(x.rotaPropria - x.roteirizadas)} />}
         <Linha r="Km previstos (ida e volta)" v={nf(cg.km, 1)} />
         {cg.pedagio > 0 && <Linha r="Pedágios" v={brl(cg.pedagio)} />}
-        <Linha r={operador.terceiro ? "Custo estimado (combustível, desgaste, motorista e pedágio)" : `Custo estimado Nelson (${brl(operador.tarifaNelson)}/km + pedágio)`} v={brl(cg.custo)} forte />
+        <Linha r={operador.fechado != null ? "Custo da rota própria (frete fechado, rateado pelas rotas)" : operador.terceiro ? "Custo estimado (combustível, desgaste, motorista e pedágio)" : `Custo estimado Nelson (${brl(operador.tarifaNelson)}/km + pedágio)`} v={brl(cg.custo)} forte />
         {x.referencia > 0 && <Linha r="Se fosse por Correios (referência)" v={brl(x.referencia)} />}
         {x.referencia > 0 && cg.rotas > 0 && <Linha r={x.referencia >= cg.custo ? "Economia com a rota própria" : "Correios sairia mais barato em"} v={brl(Math.abs(x.referencia - cg.custo))} forte />}
       </div>; })()}
@@ -68,7 +68,7 @@ export function VisaoExecutiva({ itens, cobrar, rotas, operador }: { itens: any[
   return <div className="space-y-2">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <div className="text-sm font-semibold">Visão executiva</div>
-      <div className="text-xs text-muted-foreground">Transportadoras {brl(totalFrete)} · {quem} estimado {brl(custoNelson)} · <b className="text-foreground">total logística {brl(totalFrete + custoNelson + v.GRANDE_SP.frete)}</b></div>
+      <div className="text-xs text-muted-foreground">Transportadoras {brl(totalFrete)} · {quem} {operador.fechado != null ? "frete fechado" : "estimado"} {brl(custoNelson)} · <b className="text-foreground">total logística {brl(totalFrete + custoNelson + v.GRANDE_SP.frete)}</b></div>
     </div>
     <div className="grid gap-3 md:grid-cols-3"><Card x={v.FORA_SP} /><Card x={v.INTERIOR_SP} /><Card x={v.GRANDE_SP} /></div>
   </div>;
