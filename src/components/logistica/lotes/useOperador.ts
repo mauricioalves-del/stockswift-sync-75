@@ -5,13 +5,19 @@ import { sb } from "@/components/logistica/ui";
 import { PRECOS_PADRAO, precoLitro, custoRota, lerMotorista, type CustoRota, type Motorista, type PrecosCombustivel } from "@/lib/terceiros";
 import { valorPedagios, type Praca, type PracaNaRota } from "@/lib/pedagios";
 import { grupoEntrega, type GrupoExec } from "@/lib/cotacao-lote";
+import { dividirCentavos } from "@/lib/rateio-rota";
+
+/** Frete da rota própria fechado com o(s) motorista(s) (parametros.rota_fechado), ou null quando vale o calculado. */
+export function freteFechado(lote: any): number | null { const n = Number(String(lote?.parametros?.rota_fechado ?? "").replace(",", ".")); return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null; }
 
 // equipe: ids dos motoristas na ordem dos carros (carro 1, carro 2…); "NELSON" = Nelson (R$/km)
 export type Operador = { tipo: "NELSON" | "TERCEIRO"; equipe: string[] };
 export type CustoDaRota = { tipo: "NELSON" | "TERCEIRO"; nome: string; total: number; detalhe: CustoRota | null; motorista: Motorista | null;
   pedagio: number; pracas: (PracaNaRota & { valor: number | null })[]; semValor: number;
   /** Parte da volta à fábrica (última entrega → origem), já incluída no total. */
-  volta: { km: number; combustivel: number; desgaste: number; pedagio: number; total: number } | null };
+  volta: { km: number; combustivel: number; desgaste: number; pedagio: number; total: number } | null;
+  /** Custo calculado da rota (antes do frete fechado) e a parte da diferença para o frete fechado que coube a ela. */
+  estimado: number; ajuste: number };
 
 /** Praças de pedágio (tabela editável) usadas pelas rotas informadas. */
 export function usePedagios(rotas: any[]) {
@@ -78,9 +84,21 @@ export function useCustoOperador(lote: any, rotas: any[]) {
       ? (() => { const comb = r2((m.consumo_km_l > 0 ? kmV / m.consumo_km_l : 0) * precoLitro(p, m.combustivel)); const desg = r2(kmV * m.custo_km_desgaste); return { km: kmV, combustivel: comb, desgaste: desg, pedagio: pedV, total: r2(comb + desg + pedV) }; })()
       : { km: kmV, combustivel: r2(kmV * t), desgaste: 0, pedagio: pedV, total: r2(kmV * t + pedV) };
     const pedx = { pedagio: vp.total, pracas: vp.itens, semValor: vp.semValor, volta };
-    if (m) { const d = custoRota({ km: r.km_total, duracao_min: r.duracao_min, pedagio: vp.total }, m, p); porRota[r.id] = { tipo: "TERCEIRO", nome: m.nome, total: d.total, detalhe: d, motorista: m, ...pedx }; }
-    else { const v = Math.round((Number(r.km_total ?? 0) * t + vp.total) * 100) / 100; porRota[r.id] = { tipo: "NELSON", nome: "Nelson", total: v, detalhe: null, motorista: null, ...pedx }; }
+    if (m) { const d = custoRota({ km: r.km_total, duracao_min: r.duracao_min, pedagio: vp.total }, m, p); porRota[r.id] = { tipo: "TERCEIRO", nome: m.nome, total: d.total, detalhe: d, motorista: m, ...pedx, estimado: d.total, ajuste: 0 }; }
+    else { const v = Math.round((Number(r.km_total ?? 0) * t + vp.total) * 100) / 100; porRota[r.id] = { tipo: "NELSON", nome: "Nelson", total: v, detalhe: null, motorista: null, ...pedx, estimado: v, ajuste: 0 }; }
     total += porRota[r.id].total;
+  }
+  // frete fechado: a diferença para o calculado é distribuída entre as rotas na proporção do custo calculado de cada uma
+  const estimado = Math.round(total * 100) / 100; const fechado = rotas.length ? freteFechado(lote) : null;
+  if (fechado != null && estimado > 0) {
+    const ids = rotas.map((r) => r.id); const dif = Math.round((fechado - estimado) * 100) / 100, sinal = dif < 0 ? -1 : 1;
+    const partes = dividirCentavos(Math.abs(dif), ids.map((id) => porRota[id].estimado)).map((v) => v * sinal);
+    ids.forEach((id, k) => { const c = porRota[id]; c.ajuste = partes[k]; c.total = Math.round((c.estimado + partes[k]) * 100) / 100; });
+    total = fechado;
+  }
+  for (const r of rotas) {
+    const mid = motoristaDaVez(r, op.equipe);
+    const m = mid !== "NELSON" ? ms.find((x) => x.id === mid) ?? null : null;
     const k = m?.id ?? "NELSON";
     const x = (porMot[k] ??= { id: k, nome: m?.nome ?? "Nelson", rotas: 0, dias: 0, entregas: 0, km: 0, horas: 0, pedagio: 0, custo: 0, _dias: new Set() });
     x.rotas++; x.entregas += Number(r.paradas ?? 0); x.km += Number(r.km_total ?? 0); x.horas += Number(r.duracao_min ?? 0) / 60; x.custo += porRota[r.id].total; x.pedagio += porRota[r.id].pedagio; if (r.dia) x._dias.add(r.dia);
@@ -94,7 +112,7 @@ export function useCustoOperador(lote: any, rotas: any[]) {
   const terceiro = rotas.length ? Object.values(porRota).some((c) => c.tipo === "TERCEIRO") : op.tipo === "TERCEIRO";
   const pedagioTotal = Math.round(Object.values(porRota).reduce((a, c) => a + c.pedagio, 0) * 100) / 100;
   const pedSemValor = Object.values(porRota).reduce((a, c) => a + c.semValor, 0);
-  return { op, porRota, porMotorista, pedagioTotal, pedSemValor, pracasTabela: tabPed, total: Math.round(total * 100) / 100, rotulo, terceiro, motoristas: ms, precos: p, tarifaNelson: t, equipe, mPadrao, carregando: mot.isLoading };
+  return { op, porRota, porMotorista, estimado, fechado: fechado != null && estimado > 0 ? fechado : null, pedagioTotal, pedSemValor, pracasTabela: tabPed, total: Math.round(total * 100) / 100, rotulo, terceiro, motoristas: ms, precos: p, tarifaNelson: t, equipe, mPadrao, carregando: mot.isLoading };
 }
 
 /** Custo da rota própria por grupo (Grande SP / interior): cada rota é rateada pelas entregas de cada grupo. */
