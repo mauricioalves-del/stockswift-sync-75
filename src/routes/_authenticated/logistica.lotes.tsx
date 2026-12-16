@@ -289,7 +289,11 @@ function CotacaoLote() {
     toast.success(`HTML baixado com ${linhas.length} entrega(s)${Object.values(f).some(Boolean) ? " e os filtros da tela já aplicados" : ""}.`);
   }
 
-  function exportar() {
+  const [exportando, setExportando] = useState(false);
+  /** Relatório gerencial: custo de cada entrega (frete da transportadora ou rateio da rota própria + isopor + Gelo-X). */
+  async function exportar() {
+    setExportando(true);
+    try {
     const linhas = itens.map((i) => {
       const cs = (i.cotacoes ?? []) as Cotacao[];
       const ok = opcoesDoModo(cs, modo);
@@ -299,21 +303,45 @@ function CotacaoLote() {
         [modo === "GERAL" ? "Melhor Envio (mais barato)" : "Correios (escolha do modo)"]: me ? `${me.transportadora} ${me.servico}` : "", "Melhor Envio R$": me?.preco ?? "", "Melhor Envio prazo (dias)": me?.prazo ?? "",
         "Lalamove (mais barato)": ll?.servico ?? "", "Lalamove R$": ll?.preco ?? "", "Escolhido": i.escolha_fonte ? `${ROT_FONTE[i.escolha_fonte]} · ${i.escolha_servico}` : "", "Frete real R$": propria(i) ? "" : i.escolha_preco ?? "", "Frete a cobrar do cliente R$": propria(i) ? "" : cobrar(i) ?? "", "Cotação de referência R$ (rota própria)": propria(i) ? i.escolha_preco ?? "" : "", "Rota própria (seq · previsto)": i.rota_seq ? `${i.rota_seq} · ${i.rota_eta ?? ""}` : "", Situação: i.status === "COTADO" ? "Cotado" : i.status === "ERRO" ? "Erro" : "Pendente", "Pedido Melhor Envio": i.me_status ?? "", "Protocolo": (i.me_pedidos ?? []).map((p: any) => p.protocolo).filter(Boolean).join(", "), "Rastreio": i.me_rastreio ?? "", Telefone: i.telefone ?? "", "CPF/CNPJ": i.documento ?? "", Observação: i.erro ?? "" };
     });
-    const ws = XLSX.utils.json_to_sheet(linhas); ws["!cols"] = [6, 26, 12, 18, 5, 10, 7, 8, 12, 14, 36, 18, 18, 5, 10, 26, 12, 10, 18, 10, 34, 12, 14, 14, 16, 10, 40].map((wch) => ({ wch }));
-    const resumo = XLSX.utils.aoa_to_sheet([["Lote", lote?.nome ?? ""], ["Cotação", ROT_MODO[modo]], ["Entregas", res.entregas], ["Cotadas", res.cotadas], ["Com erro", res.erros], ["Frete real escolhido (R$)", res.total], ["A cobrar dos clientes (R$)", totalCobrar], ...cat.map((c) => [`Item ${c.nome}`, `${c.valor} R$/item · ${c.peso_kg} kg/vol · ${c.volumes} vol · ${c.altura}×${c.largura}×${c.comprimento} cm${c.isopor ? " · isopor" : ""}${c.gelox ? ` · ${c.gelox} Gelo-X/vol` : ""}`]), ["Custo isopor/Gelo-X", term.repassar ? "somado ao frete cobrado" : "não repassado"], ["Rota própria (entregas / roteirizadas)", `${res.rotaPropria.n} / ${res.rotaPropria.roteirizadas}`], ["Margem (%)", parLote.margem_pct], ["SP (entregas / R$)", `${res.sp.n} / ${res.sp.total}`], ["Fora de SP (entregas / R$)", `${res.fora.n} / ${res.fora.total}`],
-      ...Object.entries(res.porFonte).map(([f, v]) => [`${ROT_FONTE[f] ?? f} (entregas / R$)`, `${v.n} / ${v.total}`]),
-      [], ["Visão executiva"], ["Grupo", "Entregas", "Transportadora", "Rota própria", "Cotadas", "Pendentes", "Com erro", "Frete real R$", "A cobrar R$", "Prazo médio (d)", "Serviços", "Pedidos Melhor Envio"],
-      ...Object.values(visaoExecutiva(itens, cobrar)).map((g) => [ROT_GRUPO[g.grupo], g.entregas, g.transportadora, g.rotaPropria, g.cotadas, g.pendentes, g.erros, g.frete, g.cobrar, g.prazoMedio ?? "",
-        Object.entries(g.servicos).map(([k, n]) => `${k} ${n}`).join(", "), Object.entries(g.pedidos).map(([k, n]) => `${k} ${n}`).join(", ")])]);
-    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Cotações"); XLSX.utils.book_append_sheet(wb, resumo, "Resumo");
+    const [{ montarRelatorioLote }, { ratearRota, ROT_RATEIO }, { ROT_REGIAO, rotuloSetor }] = await Promise.all([import("@/lib/relatorio-lote-excel"), import("@/lib/rateio-rota"), import("@/lib/rota-propria")]);
     const rotas = rotasXls.data ?? [];
-    if (rotas.length) {
-      const porId = Object.fromEntries(rotas.map((r: any) => [r.id, r]));
-      const rl = itens.filter((i) => i.rota_id && porId[i.rota_id]).sort((a, b) => porId[a.rota_id].ordem - porId[b.rota_id].ordem || a.rota_seq - b.rota_seq).map((i) => { const r = porId[i.rota_id];
-        return { Rota: r.ordem, Dia: r.dia ? r.dia.split("-").reverse().join("/") : "fora do período", Carro: r.veiculo, Seq: i.rota_seq, Previsto: i.rota_eta ?? "", Cliente: i.cliente ?? "", Pedido: i.pedido ?? "", Endereço: [i.endereco, i.numero, i.complemento].filter(Boolean).join(", "), Bairro: i.bairro ?? "", Cidade: i.cidade ?? "", CEP: i.cep, Item: itemDe(i).nome, Qtd: i.qtd ?? 1, "Km da rota": r.km_total ?? "", "Saída → volta": `${r.saida} → ${r.retorno}` }; });
-      const wr = XLSX.utils.json_to_sheet(rl); wr["!cols"] = [6, 12, 6, 5, 8, 26, 12, 40, 18, 16, 10, 16, 5, 10, 14].map((wch) => ({ wch })); XLSX.utils.book_append_sheet(wb, wr, "Rotas próprias");
+    const porId: Record<string, any> = Object.fromEntries(rotas.map((r: any) => [r.id, r]));
+    // rota própria: o custo de cada rota (já com o frete fechado, se houver) é rateado pelas entregas dela
+    const o = ((await sb.rpc("log_origem_fabrica")).data ?? null) as any;
+    const origem = o?.lat ? { lat: +o.lat, lng: +o.lng } : null;
+    let metodo: "DISTANCIA" | "IGUAL" = "DISTANCIA"; try { if (localStorage.getItem("rota-rateio") === "IGUAL") metodo = "IGUAL"; } catch { /* sem storage */ }
+    const freteRota = new Map<string, number>();
+    for (const r of rotas) {
+      const ps = itens.filter((i) => i.rota_id === r.id && propria(i)).sort((a, b) => a.rota_seq - b.rota_seq);
+      for (const x of ratearRota(ps, origem, [{ chave: "frete", rotulo: "Frete", valor: opCusto.porRota[r.id]?.total ?? 0 }], metodo)) freteRota.set(x.id, x.total);
     }
-    XLSX.writeFile(wb, `cotacao-lote-${lote?.numero ?? ""}.xlsx`);
+    const ordemG = ["FORA_SP", "INTERIOR_SP", "GRANDE_SP"];
+    const ent = itens.map((i) => {
+      const c = carga(i); const it = c.item; const pr = propria(i); const r = pr && i.rota_id ? porId[i.rota_id] : null;
+      const isoQ = it.isopor ? c.volumes : 0; const gxQ = c.volumes * Math.max(0, it.gelox ?? 0);
+      const esc = ((i.cotacoes ?? []) as Cotacao[]).find((x) => x.fonte === i.escolha_fonte && x.preco != null && Number(x.preco) === Number(i.escolha_preco));
+      return { g: grupoEntrega(i), e: {
+        linha: i.linha, cliente: i.cliente ?? "", pedido: i.pedido ?? "", endereco: [i.endereco, i.numero, i.complemento].filter(Boolean).join(", "), bairro: i.bairro ?? "", cidade: i.cidade ?? "", uf: i.uf ?? "", cep: i.cep ?? "",
+        grupo: ROT_GRUPO[grupoEntrega(i)], modal: pr ? "Rota própria" as const : "Transportadora" as const,
+        servico: pr ? (r ? `Rota ${r.ordem} · ${opCusto.porRota[r.id]?.nome ?? ""}` : "Rota própria (sem rota)") : (i.escolha_servico ? String(i.escolha_servico) : "não cotado"),
+        rota: r?.ordem ?? null, seq: pr ? i.rota_seq ?? null : null, dia: r?.dia ?? null, motorista: r ? opCusto.porRota[r.id]?.nome ?? "" : "",
+        item: it.nome, qtd: c.qtd, volumes: c.volumes, peso: c.peso, prazo: pr ? null : esc?.prazo ?? null,
+        frete: pr ? freteRota.get(i.id) ?? 0 : Number(i.escolha_preco ?? 0),
+        isoporQtd: isoQ, isopor: Math.round(isoQ * term.isopor_custo * 100) / 100, geloxQtd: gxQ, gelox: Math.round(gxQ * term.gelox_custo * 100) / 100,
+        cobrar: pr ? null : cobrar(i), referencia: pr && i.escolha_preco != null ? Number(i.escolha_preco) : null,
+        situacao: pr ? (i.entrega_status === "ENTREGUE" ? "Entregue" : r ? "Roteirizada" : "Sem rota") : i.status === "COTADO" ? "Cotado" : i.status === "ERRO" ? "Erro" : "Pendente" } };
+    }).sort((a, b) => ordemG.indexOf(a.g) - ordemG.indexOf(b.g) || a.e.modal.localeCompare(b.e.modal) || (a.e.rota ?? 0) - (b.e.rota ?? 0) || (a.e.seq ?? 0) - (b.e.seq ?? 0) || a.e.linha - b.e.linha).map((x) => x.e);
+    const rotasRel = rotas.map((r: any) => { const c = opCusto.porRota[r.id]; const ps = itens.filter((i) => i.rota_id === r.id && propria(i)); const ref = ps.filter((i) => i.escolha_preco != null);
+      return { ordem: r.ordem, dia: r.dia ?? null, motorista: c?.nome ?? "", regiao: r.setor && r.setor !== "INTERIOR" ? `Grande SP · ${rotuloSetor(r.setor)}` : ROT_REGIAO[(r.regiao ?? "GRANDE_SP") as "GRANDE_SP"],
+        entregas: ps.length, km: Number(r.km_total ?? 0), horas: Math.round(Number(r.duracao_min ?? 0) / 6) / 10, calculado: c?.estimado ?? 0, ajuste: c?.ajuste ?? 0, custo: c?.total ?? 0,
+        correios: ref.length ? Math.round(ref.reduce((s2, i) => s2 + Number(i.escolha_preco), 0) * 100) / 100 : null }; });
+    const buf = await montarRelatorioLote({ lote: lote?.nome ?? "", numero: lote?.numero ?? "", modo: ROT_MODO[modo], geradoEm: new Date(), isoporCusto: term.isopor_custo, geloxCusto: term.gelox_custo,
+      repassar: !!term.repassar, margemPct: Number(parLote.margem_pct ?? 0), freteFechado: (opCusto as any).fechado ?? null, freteCalculado: (opCusto as any).estimado ?? opCusto.total,
+      metodoRateio: ROT_RATEIO[metodo].toLowerCase(), dados: linhas }, ent, rotasRel);
+    const url = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    const a = document.createElement("a"); a.href = url; a.download = `custo-logistico-lote-${lote?.numero ?? ""}-${new Date().toISOString().slice(0, 10)}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    toast.success(`Relatório gerado: ${ent.length} entregas, custo com frete, isopor e Gelo-X.`);
+    } catch (e: any) { toast.error(e?.message ?? "Não consegui gerar o Excel."); } finally { setExportando(false); }
   }
 
   const pendentes = itens.filter((i) => i.status !== "COTADO" && !propria(i)).map((i) => i.id);
@@ -400,7 +428,7 @@ function CotacaoLote() {
               : <>{pendentes.length > 0 && <Button size="sm" onClick={() => atual && void processar(atual, pendentes)}><Play className="size-4" />Cotar pendentes e erros ({pendentes.length})</Button>}
                 <Button size="sm" variant="outline" onClick={() => atual && void processar(atual, itens.filter((i) => !propria(i)).map((i) => i.id))} disabled={!itens.length}><RefreshCw className="size-4" />Recotar transportadoras</Button>
                 {gspCotar.length > 0 && <Button size="sm" variant="outline" onClick={() => void alterar(gspCotar, { modo: "ROTA_PROPRIA" })}><Car className="size-4" />Estado de SP → rota própria ({gspCotar.length})</Button>}</>}
-            <Button size="sm" variant="outline" onClick={exportar} disabled={!itens.length}><Download className="size-4" />Exportar Excel</Button>
+            <Button size="sm" variant="outline" onClick={() => void exportar()} disabled={!itens.length || exportando}>{exportando ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}Exportar Excel</Button>
             <Button size="sm" variant="outline" onClick={baixarHtml} disabled={!itens.length}><FileCode className="size-4" />Baixar HTML</Button>
             {pedProg ? <Button size="sm" variant="outline" disabled><Loader2 className="size-4 animate-spin" />{pedProg}</Button>
               : prontasOk.length > 0 && <Button size="sm" className="bg-violet-700 hover:bg-violet-800" disabled={!!prog} onClick={() => void gerarPedidos(prontasOk)}><PackageCheck className="size-4" />Gerar pedidos no Melhor Envio ({prontasOk.length})</Button>}
