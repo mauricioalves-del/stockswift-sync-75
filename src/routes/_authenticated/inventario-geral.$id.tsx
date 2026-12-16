@@ -3,7 +3,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, Pencil, Download, FileSpreadsheet, MapPin, PackagePlus, Plus, Search, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, Calculator, Check, Pencil, Download, FileSpreadsheet, MapPin, PackagePlus, Plus, Search, Trash2, Upload } from "lucide-react";
 import { sounds } from "@/lib/audio";
 import { gerarFechamentoOficial } from "@/lib/inventario-geral-fechamento";
 import { AcoesPosInventario } from "@/components/inventario-geral/AcoesPosInventario";
@@ -26,6 +26,7 @@ import { acessoConferencia } from "@/lib/inventario-acesso-conferencia";
 import { useRole } from "@/hooks/useRole";
 import { aplicarPendentes, chaveManual, chaveRegistrar, ehFalhaDeRede, enfileirar, enviarFila, gravarFila, lerFila, type OpOffline } from "@/lib/inventario-offline";
 import { ConciliacaoFaturamento } from "@/components/inventario-geral/ConciliacaoFaturamento";
+import { CalculadoraFlutuante } from "@/components/inventario-geral/Calculadora";
 import { CorrecaoLotesDialog } from "@/components/inventario-geral/CorrecaoLotesDialog";
 import { baixarPlanilhaCega, ImportarContagemDialog } from "@/components/inventario-geral/PlanilhaContagem";
 import { dataHora, nomeUsuario, num, sb, StatusInv, type Usuario } from "@/components/inventario-geral/comum";
@@ -188,6 +189,11 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
   const locaisQ = useQuery({ queryKey: ["inv-locais", inv.id], queryFn: async () => { const r = await sb.rpc("inv_locais", { p_inv: inv.id }); if (r.error) throw r.error; return new Map<string, string>((r.data ?? []).map((x: any) => [x.id, x.local_fisico])); } });
   const enderecosQ = useQuery({ queryKey: ["wms-enderecos-almox", inv.almoxarifado], queryFn: async () => { const r = await sb.from("wms_enderecos").select("codigo, descricao").eq("almoxarifado", inv.almoxarifado).eq("ativo", true).order("codigo"); return (r.data ?? []) as { codigo: string; descricao: string | null }[]; }, staleTime: 300_000 });
   const [loc, setLoc] = useState<Record<string, string>>({});
+  // calculadora flutuante: trabalha sobre o último lote selecionado (foco na quantidade) e devolve o resultado para ele
+  const [calcAberta, setCalcAberta] = useState(false); const [ultimoLote, setUltimoLote] = useState<string | null>(null);
+  const loteCalc = ultimoLote ? linhas.find((l) => l.id === ultimoLote) ?? null : null;
+  const abrirCalc = (ls: Linha[]) => { if (!ls.some((l) => l.id === ultimoLote) && ls[0]) setUltimoLote(ls[0].id); setCalcAberta(true); };
+  const BotaoCalc = ({ ls }: { ls: Linha[] }) => <button type="button" className="grid size-9 place-items-center rounded-lg border bg-background text-muted-foreground shadow-sm hover:bg-muted hover:text-foreground" onClick={() => abrirCalc(ls)} title="Calculadora (usa o lote selecionado)" aria-label="Abrir calculadora"><Calculator className="size-4" /></button>;
   async function salvarLocal(l: Linha) { const v = loc[l.id]; if (v == null || v === (locaisQ.data?.get(l.id) ?? "")) return; const r = await sb.rpc("inv_definir_local", { p_item: l.id, p_local: v }); if (r.error) return toast.error(r.error.message); feedback("salvo"); await qc.invalidateQueries({ queryKey: ["inv-locais", inv.id] }); setLoc((s) => { const n = { ...s }; delete n[l.id]; return n; }); }
   const verSistema = linhas.some((l) => l.sistema != null);
 
@@ -200,8 +206,8 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
   const grupos = [...new Set(porSku.map((x) => x.grupo || "Sem grupo"))].sort(), familias = [...new Set(porSku.map((x) => extras.data?.fam.get(x.sku)).filter(Boolean) as string[])].sort();
   const lista = porSku.filter((x) => (!busca || `${x.sku} ${x.desc} ${x.ls.map((l) => l.lote).join(" ")}`.toLowerCase().includes(busca.toLowerCase())) && (!fGrupo || (x.grupo || "Sem grupo") === fGrupo) && (!fFam || extras.data?.fam.get(x.sku) === fFam) && (!fStatus || x.st === fStatus) && (!fManual || x.ls.some((l) => l.origem_item === "manual")));
 
-  async function salvarLinha(l: Linha, identSku: boolean | null) {
-    const v = val[l.id]; if (v == null) return; const qtd = Number(String(v).replace(",", "."));
+  async function salvarLinha(l: Linha, identSku: boolean | null, valor?: string) {
+    const v = valor ?? val[l.id]; if (v == null) return; const qtd = Number(String(v).replace(",", "."));
     if (v === "" || !(qtd >= 0)) { feedback("erro"); return toast.error("Quantidade inválida."); }
     if (fase === "recontagem" && identSku == null) { feedback("erro"); return toast.error("Marque se o produto foi identificado na 2ª contagem (Sim/Não)."); }
     const args = { p_item: l.id, p_fase: fase, p_qtd: qtd, p_identificado: fase === "recontagem" ? identSku : null, p_obs: null };
@@ -243,7 +249,7 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
       <div key={l.id} data-lote={l.lote} data-sinal={c ?? "PENDENTE"} className={`rounded-lg border border-l-4 p-2.5 ${c ? ROT_CLASSE[c][2] : "bg-background"}`}>
         <div className="flex items-center gap-2"><span className={`min-w-0 flex-1 truncate rounded-md px-2 py-1 font-mono text-[11px] ${c ? ROT_CLASSE[c][1] : "bg-muted"}`}>{l.lote || "sem lote"}</span>{l.origem_item === "manual" && aberta && l.criado_por_mim && <button className="grid size-8 shrink-0 place-items-center" onClick={() => remover(l)} title="Remover lote manual" aria-label={`Remover lote ${l.lote || "sem lote"}`}><Trash2 className="size-4 text-muted-foreground" /></button>}</div>
         <div className="mt-2 grid gap-2 min-[420px]:grid-cols-[120px_minmax(0,1fr)] sm:flex">
-          <label className="min-w-0 text-[10px] font-semibold uppercase text-muted-foreground">Quantidade<Input disabled={!aberta} inputMode="decimal" className="mt-1 h-11 w-full text-base sm:h-9 sm:w-32 sm:text-sm" placeholder="Qtd" value={val[l.id] ?? (l.qtd != null ? String(l.qtd) : "")} onChange={(e) => setVal({ ...val, [l.id]: e.target.value })} onBlur={() => salvarLinha(l, true)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} /></label>
+          <label className="min-w-0 text-[10px] font-semibold uppercase text-muted-foreground">Quantidade<Input disabled={!aberta} inputMode="decimal" className="mt-1 h-11 w-full text-base sm:h-9 sm:w-32 sm:text-sm" placeholder="Qtd" value={val[l.id] ?? (l.qtd != null ? String(l.qtd) : "")} onFocus={() => setUltimoLote(l.id)} onChange={(e) => setVal({ ...val, [l.id]: e.target.value })} onBlur={() => salvarLinha(l, true)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} /></label>
           <label className="min-w-0 flex-1 text-[10px] font-semibold uppercase text-muted-foreground">Local no estoque<Input disabled={visaoAdministrativa} className="mt-1 h-11 w-full text-base sm:h-9 sm:text-sm" list="wms-enderecos" placeholder={enderecosQ.data?.length ? "Endereço WMS (ex.: B2)" : "Ex.: Rua A, prateleira 2"} title="Onde o produto está — use o endereço cadastrado no WMS (rua + nível)" value={loc[l.id] ?? locaisQ.data?.get(l.id) ?? ""} onChange={(e) => setLoc({ ...loc, [l.id]: e.target.value })} onBlur={() => salvarLocal(l)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} /></label><datalist id="wms-enderecos">{(enderecosQ.data ?? []).map((e) => <option key={e.codigo} value={e.codigo}>{e.descricao ?? ""}</option>)}</datalist>
         </div>
         {l.sistema != null && <div className="mt-2 text-[11px] text-muted-foreground">Saldo Sistema: <b>{num(l.sistema)}</b></div>}
@@ -285,7 +291,7 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
           <article key={x.sku} className="overflow-hidden rounded-xl border bg-card shadow-sm">
             <div className="flex items-start justify-between gap-3 border-b bg-muted/40 p-3"><div className="min-w-0"><div className="break-all font-mono text-xs font-semibold">{x.sku}</div><h3 className="mt-1 break-words text-sm font-semibold leading-5">{x.desc}</h3><div className="mt-1 flex flex-wrap gap-1 text-[10px] text-muted-foreground"><UnidadeBadge un={x.un} />{x.grupo && <span className="rounded bg-muted px-1.5 py-0.5">{x.grupo}</span>}{extras.data?.fam.get(x.sku) && <span>{extras.data.fam.get(x.sku)}</span>}</div></div><span className={`shrink-0 rounded px-2 py-1 text-[10px] font-bold ${ST[x.st]}`}>{x.st}</span></div>
             <div className="grid grid-cols-2 gap-2 border-b p-3 text-center sm:grid-cols-3"><div className="rounded-md bg-muted/50 p-2"><div className="text-[10px] uppercase text-muted-foreground">Em trânsito</div><div className="mt-1 font-semibold tabular-nums" title={tr?.detalhes.join("\n")}>{tr ? num(tr.qtd) : "0"}</div></div><div className="rounded-md bg-muted/50 p-2"><div className="text-[10px] uppercase text-muted-foreground">Baixa em aprovação</div><div className="mt-1 font-semibold tabular-nums">{bx ? num(bx) : "—"}</div></div>{verSistema && <div className="col-span-2 rounded-md bg-muted/50 p-2 sm:col-span-1"><div className="text-[10px] uppercase text-muted-foreground">Sistema</div><div className="mt-1 font-semibold tabular-nums">{num(x.sis)}</div></div>}</div>
-            <div className="p-3"><div className="mb-2 text-xs font-semibold">Contagem por lote</div>{renderContagem(x)}</div>
+            <div className="p-3"><div className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold">Contagem por lote<BotaoCalc ls={x.ls} /></div>{renderContagem(x)}</div>
           </article>); })}</div>
         <div className="hidden overflow-x-auto md:block"><table className="w-full min-w-[900px] text-sm"><thead className="border-b text-xs text-muted-foreground"><tr>
           <th className="px-2 py-2 text-left">SKU</th><th className="px-2 py-2 text-left">Produto</th><th className="px-2 py-2 text-left">UM</th><th className="px-2 py-2 text-right">Estoque em trânsito</th><th className="px-2 py-2 text-right">Baixa em aprovação</th>{verSistema && <th className="px-2 py-2 text-right">Sistema</th>}<th className="px-2 py-2 text-left">Contagem por lote</th><th className="px-2 py-2 text-left">Status</th></tr></thead>
@@ -298,12 +304,16 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
               <td className="px-2 py-3 text-right tabular-nums">{bx ? num(bx) : "—"}</td>
               {verSistema && <td className="px-2 py-3 text-right font-semibold tabular-nums">{num(x.sis)}</td>}
               <td className="w-[340px] px-2 py-3">{renderContagem(x)}</td>
-              <td className="px-2 py-3"><span className={`rounded px-2 py-0.5 text-[10px] font-bold ${ST[x.st]}`}>{x.st}</span></td>
+              <td className="relative px-2 py-3"><span className={`rounded px-2 py-0.5 text-[10px] font-bold ${ST[x.st]}`}>{x.st}</span><div className="absolute bottom-3 right-2"><BotaoCalc ls={x.ls} /></div></td>
             </tr>); })}</tbody></table></div>
         {!q.isLoading && !k.total && <p className="py-6 text-center text-sm text-muted-foreground">{fase === "terceira" ? "Nenhum SKU na fila da 3ª contagem para você." : fase === "recontagem" ? (inv.fluxo_auditado !== false ? "Nenhum SKU na sua fila de recontagem agora. Os SKUs que divergirem na 1ª contagem de outra dupla aparecem aqui automaticamente." : "Nenhum item para a sua dupla recontar.") : "Nenhum item na lista da sua dupla."}</p>}
       </CardContent></Card>
       <ImportarContagemDialog inv={inv} fase={fase} itens={linhas} aberto={importar} onFechar={() => setImportar(false)} onOk={() => { recarregar(); qc.invalidateQueries({ queryKey: ["inv-locais", inv.id] }); }} />
       <AdicionarManual inv={inv} fase={fase} aberto={add} onFechar={() => setAdd(false)} onOk={recarregar} />
+      {calcAberta && <CalculadoraFlutuante podeAplicar={aberta}
+        alvo={loteCalc ? { id: loteCalc.id, lote: loteCalc.lote, sku: loteCalc.codigo_produto, desc: loteCalc.descricao, atual: val[loteCalc.id] ?? (loteCalc.qtd != null ? String(loteCalc.qtd).replace(".", ",") : "") } : null}
+        onAplicar={(v) => { if (!loteCalc) return; const t = String(v).replace(".", ","); setVal((s) => ({ ...s, [loteCalc.id]: t })); void salvarLinha(loteCalc, true, t); }}
+        onFechar={() => setCalcAberta(false)} />}
     </div>
   );
 }
