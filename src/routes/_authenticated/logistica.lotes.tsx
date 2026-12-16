@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { brl, CardKpi, Campo, Hero, inputCls, nf, sb } from "@/components/logistica/ui";
 import { cotarItemLote, diagnosticoCotacaoMe, statusCotacaoLote } from "@/lib/cotacao-lote.functions";
-import { ROT_FONTE, ROT_GRUPO, ROT_MODO, grupoEntrega, prazoRot, visaoExecutiva, cargaEntrega, chaveOpcao, escolherCotacao, modoDoLote, opcoesDoModo, type ModoCotacao, catalogoDoLote, lerTermico, cotaLalamove, grandeSP, estadoSP, lerParametros, novoItem, precoCobrar, prepararLote, resumoLote, type Cotacao, type LinhaLote } from "@/lib/cotacao-lote";
+import { ROT_FONTE, ROT_GRUPO, ROT_MODO, grupoEntrega, regiaoDasRotas, prazoRot, visaoExecutiva, cargaEntrega, chaveOpcao, escolherCotacao, modoDoLote, opcoesDoModo, type ModoCotacao, catalogoDoLote, lerTermico, cotaLalamove, grandeSP, estadoSP, lerParametros, novoItem, precoCobrar, prepararLote, resumoLote, type Cotacao, type LinhaLote } from "@/lib/cotacao-lote";
 import { CatalogoItens, EditorTermico, daEdicao, paraEdicao, termicoParaEdicao, type ItemEdit, type TermicoEdit } from "@/components/logistica/lotes/CatalogoItens";
 import { RotaPropria } from "@/components/logistica/lotes/RotaPropria";
 import { VisaoExecutiva } from "@/components/logistica/lotes/VisaoExecutiva";
@@ -255,12 +255,12 @@ function CotacaoLote() {
   /** HTML do lote (arquivo único) com filtros funcionando, já com os filtros ativos na tela. */
   function baixarHtml() {
     if (!lote) return;
-    const rotas = rotasXls.data ?? []; const porId = Object.fromEntries(rotas.map((r: any) => [r.id, r]));
+    const rotas = rotasXls.data ?? []; const porId = Object.fromEntries(rotas.map((r: any) => [r.id, r])); const reg = regiaoDasRotas(rotas);
     const linhas: LinhaRelatorio[] = itens.map((i) => {
       const pr = propria(i); const r = i.rota_id ? porId[i.rota_id] : null;
       return {
         linha: i.linha, cliente: i.cliente ?? "", pedido: i.pedido ?? "", endereco: [i.endereco, i.numero, i.complemento].filter(Boolean).join(", "), bairro: i.bairro ?? "",
-        cidade: i.cidade ?? "", uf: (i.uf ?? "").toUpperCase(), cep: i.cep ?? "", grupo: ROT_GRUPO[grupoEntrega(i)], entrega: pr ? "Rota própria" : "Transportadora",
+        cidade: i.cidade ?? "", uf: (i.uf ?? "").toUpperCase(), cep: i.cep ?? "", grupo: ROT_GRUPO[grupoEntrega(i, reg)], entrega: pr ? "Rota própria" : "Transportadora",
         item: itemDe(i).nome, qtd: Number(i.qtd ?? 1), peso: carga(i).peso,
         servico: pr ? "" : String(i.escolha_servico ?? "").replace(/^Correios · /, ""), frete: pr ? null : i.escolha_preco ?? null, cobrar: pr ? null : cobrar(i),
         prazo: !pr && i.escolha_prazo ? `${i.escolha_prazo} d` : "",
@@ -279,7 +279,7 @@ function CotacaoLote() {
       subtitulo: `${lote.arquivo ?? ""} · cotação ${ROT_MODO[modo]} · ${cat.map((c) => `${c.nome} ${c.peso_kg} kg ${c.altura}×${c.largura}×${c.comprimento} cm`).join(" · ")}`,
       geradoEm: new Date().toLocaleString("pt-BR"), linhas, filtros: f,
       nelson: { km, custo: opCusto.total, rotas: rotas.length, tarifa: opCusto.tarifaNelson, nome: opCusto.rotulo, correios: refGsp || null, pedagio: opCusto.pedagioTotal,
-        grupos: Object.fromEntries((["GRANDE_SP", "INTERIOR_SP"] as const).map((g) => { const c = custoPorGrupo(rotas, opCusto.porRota, itens)[g]; const ref = Math.round(itens.filter((i) => i.modo === "ROTA_PROPRIA" && grupoEntrega(i) === g && i.escolha_preco != null).reduce((s2, i) => s2 + Number(i.escolha_preco), 0) * 100) / 100; return [ROT_GRUPO[g], { ...c, correios: ref || null }]; })) },
+        grupos: Object.fromEntries((["GRANDE_SP", "INTERIOR_SP"] as const).map((g) => { const c = custoPorGrupo(rotas, opCusto.porRota, itens)[g]; const ref = Math.round(itens.filter((i) => i.modo === "ROTA_PROPRIA" && grupoEntrega(i, reg) === g && i.escolha_preco != null).reduce((s2, i) => s2 + Number(i.escolha_preco), 0) * 100) / 100; return [ROT_GRUPO[g], { ...c, correios: ref || null }]; })) },
       notas: ["Preços reais do Melhor Envio (conta da Mágio) no momento da cotação; frete real = valor da etiqueta, a cobrar = com margem/arredondamento do lote.",
         `Estado de SP (Grande SP e interior) vai por rota própria (${opCusto.rotulo}); fora do estado, Correios. Pedágios das praças no traçado de cada rota entram no custo. ${opCusto.terceiro ? `Custo do terceiro = combustível (km ÷ consumo × preço do litro) + desgaste por km + motorista (horas × R$/h, com mínimo por rota) + extras.` : `Custo do Nelson = km das rotas planejadas × ${opCusto.tarifaNelson.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}/km.`}`],
     });
@@ -315,14 +315,14 @@ function CotacaoLote() {
       const ps = itens.filter((i) => i.rota_id === r.id && propria(i)).sort((a, b) => a.rota_seq - b.rota_seq);
       for (const x of ratearRota(ps, origem, [{ chave: "frete", rotulo: "Frete", valor: opCusto.porRota[r.id]?.total ?? 0 }], metodo)) freteRota.set(x.id, x.total);
     }
-    const ordemG = ["FORA_SP", "INTERIOR_SP", "GRANDE_SP"];
+    const ordemG = ["FORA_SP", "INTERIOR_SP", "GRANDE_SP"]; const reg = regiaoDasRotas(rotas);
     const ent = itens.map((i) => {
       const c = carga(i); const it = c.item; const pr = propria(i); const r = pr && i.rota_id ? porId[i.rota_id] : null;
       const isoQ = it.isopor ? c.volumes : 0; const gxQ = c.volumes * Math.max(0, it.gelox ?? 0);
       const esc = ((i.cotacoes ?? []) as Cotacao[]).find((x) => x.fonte === i.escolha_fonte && x.preco != null && Number(x.preco) === Number(i.escolha_preco));
-      return { g: grupoEntrega(i), e: {
+      return { g: grupoEntrega(i, reg), e: {
         linha: i.linha, cliente: i.cliente ?? "", pedido: i.pedido ?? "", endereco: [i.endereco, i.numero, i.complemento].filter(Boolean).join(", "), bairro: i.bairro ?? "", cidade: i.cidade ?? "", uf: i.uf ?? "", cep: i.cep ?? "",
-        grupo: ROT_GRUPO[grupoEntrega(i)], modal: pr ? "Rota própria" as const : "Transportadora" as const,
+        grupo: ROT_GRUPO[grupoEntrega(i, reg)], modal: pr ? "Rota própria" as const : "Transportadora" as const,
         servico: pr ? (r ? `Rota ${r.ordem} · ${opCusto.porRota[r.id]?.nome ?? ""}` : "Rota própria (sem rota)") : (i.escolha_servico ? String(i.escolha_servico) : "não cotado"),
         rota: r?.ordem ?? null, seq: pr ? i.rota_seq ?? null : null, dia: r?.dia ?? null, motorista: r ? opCusto.porRota[r.id]?.nome ?? "" : "",
         item: it.nome, qtd: c.qtd, volumes: c.volumes, peso: c.peso, prazo: pr ? null : esc?.prazo ?? null,
