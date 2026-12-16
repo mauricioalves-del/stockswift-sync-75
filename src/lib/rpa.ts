@@ -1,6 +1,7 @@
 // Calculadora de RPA (Recibo de Pagamento a Autônomo) para o frete da rota própria.
 // Parte do valor líquido combinado com o(s) motorista(s) e acha o rendimento bruto (o que a Mágio paga),
 // com as mesmas regras do ERP: ISS arredondado ao centavo, INSS (11%, até o teto) truncado no centavo, IRRF informado.
+// O bruto calculado é gravado como frete fechado do lote (parametros.rota_fechado) e rateado entre as rotas.
 // Ex.: líquido R$ 2.300,00 · ISS 5% · INSS 11% → bruto R$ 2.738,08 (ISS R$ 136,90 · INSS R$ 301,18).
 
 /** Teto do INSS em 2026 (R$ 8.475,55): o INSS do autônomo (11%) para no teto. */
