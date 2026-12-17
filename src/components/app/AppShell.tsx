@@ -10,7 +10,7 @@ import {
   PackageCheck, Hourglass, Gem, SearchCheck, Store, FileSpreadsheet,
  TrendingDown,
  ReceiptText,
- SlidersHorizontal, UserPlus, Orbit, Scale, ListChecks, Gauge, Upload, ClipboardCheck, MapPin, PartyPopper } from "lucide-react";
+ SlidersHorizontal, UserPlus, Orbit, Scale, ListChecks, Gauge, Upload, ClipboardCheck, MapPin, PartyPopper, Wrench } from "lucide-react";
 import oncaIcono from "@/assets/onca-icono.png";
 import { supabase } from "@/integrations/supabase/client";
 import { useRole } from "@/hooks/useRole";
@@ -62,6 +62,7 @@ const NAV: (NavItem | NavGroup)[] = [
       { to: "/producao/confirmacao-recebimento", label: "Confirmação de Recebimento", icon: PackageCheck, role: "any" },
       { to: "/suprimentos/farol-recebimento", label: "Farol de Recebimento Pendente", icon: Truck, role: "any" },
       { to: "/suprimentos/notas-pendentes", label: "Notas Pendentes (recebimento e faturamento)", icon: ClipboardList, role: "any" },
+      { to: "/suprimentos/imobilizados", label: "Imobilizados (máquinas e equipamentos)", icon: Wrench, role: "any" },
       { to: "/wms", label: "Endereçamento WMS", icon: MapPin, role: "any" },
     ],
   },
