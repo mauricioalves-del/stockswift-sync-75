@@ -114,6 +114,7 @@ import { Route as AuthenticatedShelfLifeRiscoRouteImport } from './routes/_authe
 import { Route as AuthenticatedSuprimentosDashboardRouteImport } from './routes/_authenticated/suprimentos.dashboard'
 import { Route as AuthenticatedSuprimentosEstoqueRouteImport } from './routes/_authenticated/suprimentos.estoque'
 import { Route as AuthenticatedSuprimentosFarolRecebimentoRouteImport } from './routes/_authenticated/suprimentos.farol-recebimento'
+import { Route as AuthenticatedSuprimentosImobilizadosRouteImport } from './routes/_authenticated/suprimentos.imobilizados'
 import { Route as AuthenticatedSuprimentosNotasPendentesRouteImport } from './routes/_authenticated/suprimentos.notas-pendentes'
 import { Route as AuthenticatedSuprimentosRiscoObsoletosRouteImport } from './routes/_authenticated/suprimentos.risco-obsoletos'
 import { Route as ApiPublicAtlasExportarBaixasRouteImport } from './routes/api/public/atlas-exportar-baixas'
@@ -746,6 +747,12 @@ const AuthenticatedSuprimentosFarolRecebimentoRoute =
     path: '/suprimentos/farol-recebimento',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedSuprimentosImobilizadosRoute =
+  AuthenticatedSuprimentosImobilizadosRouteImport.update({
+    id: '/suprimentos/imobilizados',
+    path: '/suprimentos/imobilizados',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedSuprimentosNotasPendentesRoute =
   AuthenticatedSuprimentosNotasPendentesRouteImport.update({
     id: '/suprimentos/notas-pendentes',
@@ -990,6 +997,7 @@ export interface FileRoutesByFullPath {
   '/suprimentos/dashboard': typeof AuthenticatedSuprimentosDashboardRoute
   '/suprimentos/estoque': typeof AuthenticatedSuprimentosEstoqueRoute
   '/suprimentos/farol-recebimento': typeof AuthenticatedSuprimentosFarolRecebimentoRoute
+  '/suprimentos/imobilizados': typeof AuthenticatedSuprimentosImobilizadosRoute
   '/suprimentos/notas-pendentes': typeof AuthenticatedSuprimentosNotasPendentesRoute
   '/suprimentos/risco-obsoletos': typeof AuthenticatedSuprimentosRiscoObsoletosRoute
   '/api/public/atlas-exportar-baixas': typeof ApiPublicAtlasExportarBaixasRoute
@@ -1120,6 +1128,7 @@ export interface FileRoutesByTo {
   '/suprimentos/dashboard': typeof AuthenticatedSuprimentosDashboardRoute
   '/suprimentos/estoque': typeof AuthenticatedSuprimentosEstoqueRoute
   '/suprimentos/farol-recebimento': typeof AuthenticatedSuprimentosFarolRecebimentoRoute
+  '/suprimentos/imobilizados': typeof AuthenticatedSuprimentosImobilizadosRoute
   '/suprimentos/notas-pendentes': typeof AuthenticatedSuprimentosNotasPendentesRoute
   '/suprimentos/risco-obsoletos': typeof AuthenticatedSuprimentosRiscoObsoletosRoute
   '/api/public/atlas-exportar-baixas': typeof ApiPublicAtlasExportarBaixasRoute
@@ -1252,6 +1261,7 @@ export interface FileRoutesById {
   '/_authenticated/suprimentos/dashboard': typeof AuthenticatedSuprimentosDashboardRoute
   '/_authenticated/suprimentos/estoque': typeof AuthenticatedSuprimentosEstoqueRoute
   '/_authenticated/suprimentos/farol-recebimento': typeof AuthenticatedSuprimentosFarolRecebimentoRoute
+  '/_authenticated/suprimentos/imobilizados': typeof AuthenticatedSuprimentosImobilizadosRoute
   '/_authenticated/suprimentos/notas-pendentes': typeof AuthenticatedSuprimentosNotasPendentesRoute
   '/_authenticated/suprimentos/risco-obsoletos': typeof AuthenticatedSuprimentosRiscoObsoletosRoute
   '/api/public/atlas-exportar-baixas': typeof ApiPublicAtlasExportarBaixasRoute
@@ -1384,6 +1394,7 @@ export interface FileRouteTypes {
     | '/suprimentos/dashboard'
     | '/suprimentos/estoque'
     | '/suprimentos/farol-recebimento'
+    | '/suprimentos/imobilizados'
     | '/suprimentos/notas-pendentes'
     | '/suprimentos/risco-obsoletos'
     | '/api/public/atlas-exportar-baixas'
@@ -1514,6 +1525,7 @@ export interface FileRouteTypes {
     | '/suprimentos/dashboard'
     | '/suprimentos/estoque'
     | '/suprimentos/farol-recebimento'
+    | '/suprimentos/imobilizados'
     | '/suprimentos/notas-pendentes'
     | '/suprimentos/risco-obsoletos'
     | '/api/public/atlas-exportar-baixas'
@@ -1645,6 +1657,7 @@ export interface FileRouteTypes {
     | '/_authenticated/suprimentos/dashboard'
     | '/_authenticated/suprimentos/estoque'
     | '/_authenticated/suprimentos/farol-recebimento'
+    | '/_authenticated/suprimentos/imobilizados'
     | '/_authenticated/suprimentos/notas-pendentes'
     | '/_authenticated/suprimentos/risco-obsoletos'
     | '/api/public/atlas-exportar-baixas'
@@ -2433,6 +2446,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSuprimentosFarolRecebimentoRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/suprimentos/imobilizados': {
+      id: '/_authenticated/suprimentos/imobilizados'
+      path: '/suprimentos/imobilizados'
+      fullPath: '/suprimentos/imobilizados'
+      preLoaderRoute: typeof AuthenticatedSuprimentosImobilizadosRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/suprimentos/notas-pendentes': {
       id: '/_authenticated/suprimentos/notas-pendentes'
       path: '/suprimentos/notas-pendentes'
@@ -2714,6 +2734,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSuprimentosDashboardRoute: typeof AuthenticatedSuprimentosDashboardRoute
   AuthenticatedSuprimentosEstoqueRoute: typeof AuthenticatedSuprimentosEstoqueRoute
   AuthenticatedSuprimentosFarolRecebimentoRoute: typeof AuthenticatedSuprimentosFarolRecebimentoRoute
+  AuthenticatedSuprimentosImobilizadosRoute: typeof AuthenticatedSuprimentosImobilizadosRoute
   AuthenticatedSuprimentosNotasPendentesRoute: typeof AuthenticatedSuprimentosNotasPendentesRoute
   AuthenticatedSuprimentosRiscoObsoletosRoute: typeof AuthenticatedSuprimentosRiscoObsoletosRoute
   AuthenticatedAtivacaoIndexRoute: typeof AuthenticatedAtivacaoIndexRoute
@@ -2860,6 +2881,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSuprimentosEstoqueRoute: AuthenticatedSuprimentosEstoqueRoute,
   AuthenticatedSuprimentosFarolRecebimentoRoute:
     AuthenticatedSuprimentosFarolRecebimentoRoute,
+  AuthenticatedSuprimentosImobilizadosRoute:
+    AuthenticatedSuprimentosImobilizadosRoute,
   AuthenticatedSuprimentosNotasPendentesRoute:
     AuthenticatedSuprimentosNotasPendentesRoute,
   AuthenticatedSuprimentosRiscoObsoletosRoute:
