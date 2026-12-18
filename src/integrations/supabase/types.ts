@@ -5475,6 +5475,204 @@ export type Database = {
         }
         Relationships: []
       }
+      imob_inventario_itens: {
+        Row: {
+          contado_em: string | null
+          contado_por: string | null
+          inventario_id: string
+          item_id: string
+          local_contado: string | null
+          observacao: string | null
+          qtd_contada: number | null
+          qtd_sistema: number
+        }
+        ComputedFields: never
+        Insert: {
+          contado_em?: string | null
+          contado_por?: string | null
+          inventario_id: string
+          item_id: string
+          local_contado?: string | null
+          observacao?: string | null
+          qtd_contada?: number | null
+          qtd_sistema: number
+        }
+        Update: {
+          contado_em?: string | null
+          contado_por?: string | null
+          inventario_id?: string
+          item_id?: string
+          local_contado?: string | null
+          observacao?: string | null
+          qtd_contada?: number | null
+          qtd_sistema?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "imob_inventario_itens_inventario_id_fkey"
+            columns: ["inventario_id"]
+            isOneToOne: false
+            referencedRelation: "imob_inventarios"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "imob_inventario_itens_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "imob_itens"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      imob_inventarios: {
+        Row: {
+          criado_em: string
+          criado_por: string | null
+          finalizado_em: string | null
+          finalizado_por: string | null
+          id: string
+          nome: string
+          observacao: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          criado_em?: string
+          criado_por?: string | null
+          finalizado_em?: string | null
+          finalizado_por?: string | null
+          id?: string
+          nome: string
+          observacao?: string | null
+          status?: string
+        }
+        Update: {
+          criado_em?: string
+          criado_por?: string | null
+          finalizado_em?: string | null
+          finalizado_por?: string | null
+          id?: string
+          nome?: string
+          observacao?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
+      imob_itens: {
+        Row: {
+          ativo: boolean
+          atualizado_em: string
+          categoria: string | null
+          codigo: string
+          criado_em: string
+          criado_por: string | null
+          data_entrada: string | null
+          descricao: string
+          estoque_min: number
+          fabricante: string | null
+          foto_path: string | null
+          id: string
+          local: string | null
+          numero_serie: string | null
+          observacao: string | null
+          qtd: number
+          responsavel: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          ativo?: boolean
+          atualizado_em?: string
+          categoria?: string | null
+          codigo: string
+          criado_em?: string
+          criado_por?: string | null
+          data_entrada?: string | null
+          descricao: string
+          estoque_min?: number
+          fabricante?: string | null
+          foto_path?: string | null
+          id?: string
+          local?: string | null
+          numero_serie?: string | null
+          observacao?: string | null
+          qtd?: number
+          responsavel?: string | null
+        }
+        Update: {
+          ativo?: boolean
+          atualizado_em?: string
+          categoria?: string | null
+          codigo?: string
+          criado_em?: string
+          criado_por?: string | null
+          data_entrada?: string | null
+          descricao?: string
+          estoque_min?: number
+          fabricante?: string | null
+          foto_path?: string | null
+          id?: string
+          local?: string | null
+          numero_serie?: string | null
+          observacao?: string | null
+          qtd?: number
+          responsavel?: string | null
+        }
+        Relationships: []
+      }
+      imob_movimentos: {
+        Row: {
+          criado_em: string
+          documento: string | null
+          id: number
+          inventario_id: string | null
+          item_id: string
+          motivo: string | null
+          qtd: number
+          saldo_antes: number
+          saldo_depois: number
+          tipo: string
+          usuario: string | null
+          usuario_nome: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          criado_em?: string
+          documento?: string | null
+          id?: number
+          inventario_id?: string | null
+          item_id: string
+          motivo?: string | null
+          qtd: number
+          saldo_antes: number
+          saldo_depois: number
+          tipo: string
+          usuario?: string | null
+          usuario_nome?: string | null
+        }
+        Update: {
+          criado_em?: string
+          documento?: string | null
+          id?: number
+          inventario_id?: string | null
+          item_id?: string
+          motivo?: string | null
+          qtd?: number
+          saldo_antes?: number
+          saldo_depois?: number
+          tipo?: string
+          usuario?: string | null
+          usuario_nome?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "imob_movimentos_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "imob_itens"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       importacoes_estoque: {
         Row: {
           arquivo: string
@@ -11414,6 +11612,34 @@ export type Database = {
         }
         Returns: boolean
       }
+      imob_cadastrar_qtd: {
+        Args: { p_item: string; p_qtd: number }
+        Returns: undefined
+      }
+      imob_inventario_abrir: { Args: { p_nome: string }; Returns: string }
+      imob_inventario_cancelar: { Args: { p_inv: string }; Returns: undefined }
+      imob_inventario_contar: {
+        Args: {
+          p_inv: string
+          p_item: string
+          p_local?: string
+          p_obs?: string
+          p_qtd: number
+        }
+        Returns: undefined
+      }
+      imob_inventario_finalizar: { Args: { p_inv: string }; Returns: number }
+      imob_movimentar: {
+        Args: {
+          p_documento?: string
+          p_item: string
+          p_motivo?: string
+          p_qtd: number
+          p_tipo: string
+        }
+        Returns: number
+      }
+      imob_nome_usuario: { Args: Record<PropertyKey, never>; Returns: string }
       inv_adicionar_manual: {
         Args: {
           p_codigo: string
