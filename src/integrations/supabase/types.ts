@@ -5475,6 +5475,185 @@ export type Database = {
         }
         Relationships: []
       }
+      ia_controle_execucoes: {
+        Row: {
+          created_at: string
+          data: string
+          falhas: Json | null
+          id: string
+          pontos: number
+          resumo: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          data: string
+          falhas?: Json | null
+          id?: string
+          pontos?: number
+          resumo?: string | null
+        }
+        Update: {
+          created_at?: string
+          data?: string
+          falhas?: Json | null
+          id?: string
+          pontos?: number
+          resumo?: string | null
+        }
+        Relationships: []
+      }
+      ia_controle_feedback: {
+        Row: {
+          alvo_id: string | null
+          alvo_tipo: string
+          chave: string
+          comentario: string | null
+          created_at: string
+          id: string
+          nota: number
+          usuario: string
+        }
+        ComputedFields: never
+        Insert: {
+          alvo_id?: string | null
+          alvo_tipo: string
+          chave?: string
+          comentario?: string | null
+          created_at?: string
+          id?: string
+          nota: number
+          usuario?: string
+        }
+        Update: {
+          alvo_id?: string | null
+          alvo_tipo?: string
+          chave?: string
+          comentario?: string | null
+          created_at?: string
+          id?: string
+          nota?: number
+          usuario?: string
+        }
+        Relationships: []
+      }
+      ia_controle_memoria: {
+        Row: {
+          ativo: boolean
+          created_at: string
+          criado_por: string | null
+          id: string
+          origem: string
+          texto: string
+        }
+        ComputedFields: never
+        Insert: {
+          ativo?: boolean
+          created_at?: string
+          criado_por?: string | null
+          id?: string
+          origem?: string
+          texto: string
+        }
+        Update: {
+          ativo?: boolean
+          created_at?: string
+          criado_por?: string | null
+          id?: string
+          origem?: string
+          texto?: string
+        }
+        Relationships: []
+      }
+      ia_controle_mensagens: {
+        Row: {
+          consultas: Json | null
+          conteudo: string
+          conversa_id: string
+          created_at: string
+          id: string
+          papel: string
+          usuario: string
+        }
+        ComputedFields: never
+        Insert: {
+          consultas?: Json | null
+          conteudo: string
+          conversa_id: string
+          created_at?: string
+          id?: string
+          papel: string
+          usuario?: string
+        }
+        Update: {
+          consultas?: Json | null
+          conteudo?: string
+          conversa_id?: string
+          created_at?: string
+          id?: string
+          papel?: string
+          usuario?: string
+        }
+        Relationships: []
+      }
+      ia_controle_radar: {
+        Row: {
+          chave: string
+          created_at: string
+          data: string
+          descricao: string
+          id: string
+          link: string | null
+          metrica: NonNullable<Json>
+          origem: string
+          peso: number
+          pilar: string
+          prioridade: number
+          severidade: number
+          status: string
+          status_em: string | null
+          status_por: string | null
+          titulo: string
+        }
+        ComputedFields: never
+        Insert: {
+          chave: string
+          created_at?: string
+          data: string
+          descricao: string
+          id?: string
+          link?: string | null
+          metrica?: NonNullable<Json>
+          origem: string
+          peso?: number
+          pilar: string
+          prioridade?: number
+          severidade: number
+          status?: string
+          status_em?: string | null
+          status_por?: string | null
+          titulo: string
+        }
+        Update: {
+          chave?: string
+          created_at?: string
+          data?: string
+          descricao?: string
+          id?: string
+          link?: string | null
+          metrica?: NonNullable<Json>
+          origem?: string
+          peso?: number
+          pilar?: string
+          prioridade?: number
+          severidade?: number
+          status?: string
+          status_em?: string | null
+          status_por?: string | null
+          titulo?: string
+        }
+        Relationships: []
+      }
       imob_inventario_itens: {
         Row: {
           contado_em: string | null
