@@ -62,3 +62,6 @@ verify_jwt = false
 
 [functions.trend-panettone-diario]
 verify_jwt = false
+
+[functions.ia-controle-radar]
+verify_jwt = false

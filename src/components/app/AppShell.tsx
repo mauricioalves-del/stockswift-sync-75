@@ -10,7 +10,7 @@ import {
   PackageCheck, Hourglass, Gem, SearchCheck, Store, FileSpreadsheet,
  TrendingDown,
  ReceiptText,
- SlidersHorizontal, UserPlus, Orbit, Scale, ListChecks, Gauge, Upload, ClipboardCheck, MapPin, PartyPopper, Wrench } from "lucide-react";
+ SlidersHorizontal, UserPlus, Orbit, Scale, ListChecks, Gauge, Upload, ClipboardCheck, MapPin, PartyPopper, Wrench, BrainCircuit } from "lucide-react";
 import oncaIcono from "@/assets/onca-icono.png";
 import { supabase } from "@/integrations/supabase/client";
 import { useRole } from "@/hooks/useRole";
@@ -147,6 +147,7 @@ const NAV: (NavItem | NavGroup)[] = [
     id: "gestao", label: "Gestão", icon: TrendingUp, role: "any",
     items: [
       { to: "/gestao/minhas-tarefas", label: "Minhas Tarefas", icon: ClipboardList, role: "any" },
+      { to: "/ia-controle", label: "IA de Controle", icon: BrainCircuit, role: "somenteAdmin" },
       { to: "/gestao/planejamento", label: "Planejamento", icon: Target, role: "write" },
       { to: "/gestao/modelos-checklist", label: "Modelos de Checklist", icon: FolderTree, role: "write" },
       { to: "/gestao/plano-integracao", label: "Plano de Integração", icon: UserPlus, role: "any" },

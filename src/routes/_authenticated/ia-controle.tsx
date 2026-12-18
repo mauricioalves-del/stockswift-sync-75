@@ -1,0 +1,326 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { BrainCircuit, Loader2, Radar, RefreshCw, Send, ThumbsDown, ThumbsUp, Lock, BookOpen, Plus, ExternalLink, MessageSquarePlus } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { useRole } from "@/hooks/useRole";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Textarea } from "@/components/ui/textarea";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { MarkdownSimples } from "@/components/ia-controle/MarkdownSimples";
+import { perguntarIaControle, registrarFeedbackIa, rodarRadarAgora } from "@/lib/ia-controle.functions";
+
+export const Route = createFileRoute("/_authenticated/ia-controle")({
+  component: IaControlePage,
+  head: () => ({ meta: [{ title: "IA de Controle | Stock Savvy" }, { name: "description", content: "Especialista em controle: radar de atenção, análises e aprendizado." }] }),
+});
+
+type PontoRadar = {
+  id: string; data: string; chave: string; pilar: string; titulo: string; descricao: string; severidade: 1 | 2 | 3;
+  origem: "regra" | "anomalia" | "previsao"; link: string | null; prioridade: number; peso: number; status: string;
+};
+type Msg = { id?: string; papel: "user" | "assistant"; conteudo: string; consultas?: number };
+
+const SEV: Record<number, { rot: string; cls: string }> = {
+  3: { rot: "Crítico", cls: "bg-red-600 text-white" },
+  2: { rot: "Atenção", cls: "bg-amber-500 text-white" },
+  1: { rot: "Acompanhar", cls: "bg-sky-600 text-white" },
+};
+const ORIGEM: Record<string, string> = { regra: "Regra", anomalia: "Anomalia", previsao: "Previsão" };
+const SUGESTOES = [
+  "Quais são os 5 maiores riscos de perda financeira hoje e o que fazer em cada um?",
+  "Monte um plano de ação para reduzir o valor de lotes que vencem nos próximos 30 dias.",
+  "A ruptura das lojas está melhorando ou piorando? Projete os próximos 7 dias.",
+  "O que precisa estar resolvido antes da auditoria de inventário de 26/01?",
+];
+
+function IaControlePage() {
+  const { isAdmin, loading } = useRole();
+  if (loading) return <div className="p-8 flex items-center gap-2 text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Carregando…</div>;
+  if (!isAdmin) return (
+    <div className="p-10 max-w-lg mx-auto text-center space-y-2">
+      <Lock className="size-8 mx-auto text-muted-foreground" />
+      <h1 className="text-lg font-semibold">Acesso restrito</h1>
+      <p className="text-sm text-muted-foreground">A IA de Controle é exclusiva de administradores.</p>
+    </div>
+  );
+  return <Conteudo />;
+}
+
+function Conteudo() {
+  return (
+    <div className="space-y-4 p-1">
+      <div className="flex items-center gap-3">
+        <div className="rounded-xl bg-primary/10 p-2"><BrainCircuit className="size-6 text-primary" /></div>
+        <div>
+          <h1 className="text-2xl font-bold leading-tight">IA de Controle</h1>
+          <p className="text-xs text-muted-foreground">Especialista em controle: vigia os processos, explica os números e propõe soluções. Aprende com o seu feedback.</p>
+        </div>
+      </div>
+      <Tabs defaultValue="radar">
+        <TabsList>
+          <TabsTrigger value="radar"><Radar className="size-4 mr-1" /> Radar de atenção</TabsTrigger>
+          <TabsTrigger value="chat"><MessageSquarePlus className="size-4 mr-1" /> Analista</TabsTrigger>
+          <TabsTrigger value="memoria"><BookOpen className="size-4 mr-1" /> O que a IA aprendeu</TabsTrigger>
+        </TabsList>
+        <TabsContent value="radar"><RadarAba /></TabsContent>
+        <TabsContent value="chat"><ChatAba /></TabsContent>
+        <TabsContent value="memoria"><MemoriaAba /></TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+// ---------------- Radar ----------------
+function RadarAba() {
+  const qc = useQueryClient();
+  const rodarFn = useServerFn(rodarRadarAgora);
+  const [rodando, setRodando] = useState(false);
+  const q = useQuery({
+    queryKey: ["ia-controle-radar"],
+    queryFn: async () => {
+      const sb = supabase as any;
+      const { data: exec } = await sb.from("ia_controle_execucoes").select("data, resumo, pontos, falhas, created_at").order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (!exec) return { exec: null, pontos: [] as PontoRadar[] };
+      const { data } = await sb.from("ia_controle_radar").select("*").eq("data", exec.data).order("prioridade", { ascending: false });
+      return { exec, pontos: (data ?? []) as PontoRadar[] };
+    },
+  });
+  async function rodar() {
+    setRodando(true);
+    try {
+      const r = await rodarFn();
+      if (!r.ok) throw new Error(r.error);
+      toast.success(`Radar atualizado: ${r.pontos} ponto(s), ${r.criticos} crítico(s)`);
+      if (r.falhas?.length) toast.warning(`Alguns detectores falharam: ${r.falhas.join(" · ").slice(0, 200)}`);
+      qc.invalidateQueries({ queryKey: ["ia-controle-radar"] });
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao rodar o radar"); } finally { setRodando(false); }
+  }
+  async function mudarStatus(p: PontoRadar, status: string) {
+    const { data: u } = await supabase.auth.getUser();
+    const { error } = await (supabase as any).from("ia_controle_radar").update({ status, status_por: u.user?.id, status_em: new Date().toISOString() }).eq("id", p.id);
+    if (error) toast.error(error.message); else qc.invalidateQueries({ queryKey: ["ia-controle-radar"] });
+  }
+  const exec = q.data?.exec;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          {exec ? `Última varredura: ${new Date(exec.created_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })} · roda sozinha todo dia às 7h` : "O radar ainda não rodou."}
+        </p>
+        <Button size="sm" onClick={rodar} disabled={rodando}>{rodando ? <Loader2 className="size-4 animate-spin mr-1" /> : <RefreshCw className="size-4 mr-1" />} Rodar radar agora</Button>
+      </div>
+      {exec?.resumo && (
+        <div className="rounded-xl border bg-card p-4">
+          <p className="text-xs font-semibold uppercase text-muted-foreground mb-1">Resumo executivo</p>
+          <MarkdownSimples texto={exec.resumo} />
+        </div>
+      )}
+      {q.isLoading ? <p className="text-sm text-muted-foreground">Carregando…</p> : (q.data?.pontos ?? []).length === 0 && exec ? (
+        <p className="text-sm text-muted-foreground">Nenhum ponto de atenção na última varredura.</p>
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2">
+          {(q.data?.pontos ?? []).map((p) => <CardPonto key={p.id} p={p} onStatus={mudarStatus} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CardPonto({ p, onStatus }: { p: PontoRadar; onStatus: (p: PontoRadar, s: string) => void }) {
+  const [comentando, setComentando] = useState<null | 1 | -1>(null);
+  const [comentario, setComentario] = useState("");
+  const [dado, setDado] = useState<null | 1 | -1>(null);
+  const fbFn = useServerFn(registrarFeedbackIa);
+  async function enviar(nota: 1 | -1, texto?: string) {
+    try {
+      const r = await fbFn({ data: { alvo_tipo: "radar", alvo_id: p.id, chave: p.chave, nota, comentario: texto || undefined } });
+      setDado(nota); setComentando(null); setComentario("");
+      toast.success(r.licao ? "Obrigado! A IA guardou essa orientação." : "Feedback registrado: o peso deste alerta vai se ajustar.");
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao registrar"); }
+  }
+  const sev = SEV[p.severidade];
+  return (
+    <div className={`rounded-xl border bg-card p-4 space-y-2 ${p.status === "resolvido" || p.status === "descartado" ? "opacity-60" : ""}`}>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${sev.cls}`}>{sev.rot}</span>
+        <Badge variant="outline">{p.pilar}</Badge>
+        <Badge variant="secondary">{ORIGEM[p.origem]}</Badge>
+        {p.peso !== 1 && <span className="text-[11px] text-muted-foreground" title="Peso ajustado pelo feedback dos administradores">peso {Number(p.peso).toFixed(2)}</span>}
+      </div>
+      <p className="font-semibold leading-snug">{p.titulo}</p>
+      <p className="text-sm text-muted-foreground">{p.descricao}</p>
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        {p.link && <a href={p.link} className="inline-flex items-center gap-1 text-xs text-primary underline"><ExternalLink className="size-3" /> Abrir no sistema</a>}
+        <select value={p.status} onChange={(e) => onStatus(p, e.target.value)} className="ml-auto rounded-md border bg-background px-2 py-1 text-xs">
+          <option value="novo">Novo</option><option value="em_analise">Em análise</option><option value="resolvido">Resolvido</option><option value="descartado">Descartado</option>
+        </select>
+        <Button size="icon" variant={dado === 1 ? "default" : "outline"} className="size-7" title="Útil" onClick={() => enviar(1)}><ThumbsUp className="size-3.5" /></Button>
+        <Button size="icon" variant={dado === -1 ? "default" : "outline"} className="size-7" title="Não útil / corrigir" onClick={() => setComentando(-1)}><ThumbsDown className="size-3.5" /></Button>
+      </div>
+      {comentando && (
+        <div className="space-y-1.5">
+          <Textarea rows={2} value={comentario} onChange={(e) => setComentario(e.target.value)} placeholder="Opcional: o que está errado ou como a IA deve tratar este alerta? (vira orientação permanente)" />
+          <div className="flex gap-2 justify-end">
+            <Button size="sm" variant="ghost" onClick={() => setComentando(null)}>Cancelar</Button>
+            <Button size="sm" onClick={() => enviar(-1, comentario.trim())}>Enviar</Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------- Chat analista ----------------
+function ChatAba() {
+  const [conversaId, setConversaId] = useState(() => crypto.randomUUID());
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [texto, setTexto] = useState("");
+  const [pensando, setPensando] = useState(false);
+  const fimRef = useRef<HTMLDivElement>(null);
+  const perguntarFn = useServerFn(perguntarIaControle);
+  useEffect(() => { fimRef.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs, pensando]);
+
+  async function perguntar(p?: string) {
+    const pergunta = (p ?? texto).trim();
+    if (!pergunta || pensando) return;
+    setTexto(""); setMsgs((m) => [...m, { papel: "user", conteudo: pergunta }]); setPensando(true);
+    try {
+      const r = await perguntarFn({ data: { conversaId, pergunta } });
+      setMsgs((m) => [...m, { id: r.id, papel: "assistant", conteudo: r.resposta, consultas: r.consultas }]);
+    } catch (e) {
+      setMsgs((m) => [...m, { papel: "assistant", conteudo: `⚠️ ${e instanceof Error ? e.message : "Falha na análise."}` }]);
+    } finally { setPensando(false); }
+  }
+
+  return (
+    <div className="rounded-xl border bg-card flex flex-col h-[70vh]">
+      <div className="flex items-center justify-between border-b px-4 py-2">
+        <p className="text-xs text-muted-foreground">A IA consulta os dados do sistema com o seu acesso; todo número vem de uma consulta.</p>
+        <Button size="sm" variant="ghost" onClick={() => { setConversaId(crypto.randomUUID()); setMsgs([]); }}><Plus className="size-4 mr-1" /> Nova conversa</Button>
+      </div>
+      <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        {msgs.length === 0 && (
+          <div className="grid gap-2 sm:grid-cols-2">
+            {SUGESTOES.map((s) => <button key={s} onClick={() => perguntar(s)} className="rounded-lg border p-3 text-left text-sm hover:bg-muted">{s}</button>)}
+          </div>
+        )}
+        {msgs.map((m, i) => m.papel === "user" ? (
+          <div key={i} className="ml-auto max-w-[80%] rounded-xl bg-primary px-3 py-2 text-sm text-primary-foreground whitespace-pre-wrap">{m.conteudo}</div>
+        ) : (
+          <RespostaIA key={i} m={m} />
+        ))}
+        {pensando && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Analisando os dados…</div>}
+        <div ref={fimRef} />
+      </div>
+      <form className="border-t p-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); perguntar(); }}>
+        <Textarea rows={2} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Pergunte sobre estoque, perdas, inventário, baixas, ruptura…"
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); perguntar(); } }} className="resize-none" />
+        <Button type="submit" disabled={pensando || !texto.trim()} className="self-end"><Send className="size-4" /></Button>
+      </form>
+    </div>
+  );
+}
+
+function RespostaIA({ m }: { m: Msg }) {
+  const [dado, setDado] = useState<null | 1 | -1>(null);
+  const [corrigindo, setCorrigindo] = useState(false);
+  const [correcao, setCorrecao] = useState("");
+  const fbFn = useServerFn(registrarFeedbackIa);
+  async function enviar(nota: 1 | -1, texto?: string) {
+    if (!m.id) return;
+    try {
+      const r = await fbFn({ data: { alvo_tipo: "resposta", alvo_id: m.id, chave: "chat", nota, comentario: texto || undefined } });
+      setDado(nota); setCorrigindo(false); setCorrecao("");
+      toast.success(r.licao ? "A IA guardou essa correção para as próximas análises." : "Obrigado pelo feedback.");
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao registrar"); }
+  }
+  return (
+    <div className="max-w-[90%] rounded-xl border bg-background px-3 py-2">
+      <MarkdownSimples texto={m.conteudo} />
+      {m.id && (
+        <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
+          {m.consultas ? <span>{m.consultas} consulta(s) aos dados</span> : null}
+          <Button size="icon" variant={dado === 1 ? "default" : "ghost"} className="size-6 ml-auto" onClick={() => enviar(1)} title="Boa resposta"><ThumbsUp className="size-3" /></Button>
+          <Button size="icon" variant={dado === -1 ? "default" : "ghost"} className="size-6" onClick={() => setCorrigindo(true)} title="Corrigir"><ThumbsDown className="size-3" /></Button>
+        </div>
+      )}
+      {corrigindo && (
+        <div className="mt-2 space-y-1.5">
+          <Textarea rows={2} value={correcao} onChange={(e) => setCorrecao(e.target.value)} placeholder="O que estava errado? Ex.: 'Valor de baixa de degustação não é perda; trate separado.' (vira orientação permanente)" />
+          <div className="flex gap-2 justify-end">
+            <Button size="sm" variant="ghost" onClick={() => setCorrigindo(false)}>Cancelar</Button>
+            <Button size="sm" onClick={() => enviar(-1, correcao.trim())}>Enviar</Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------- Memória (lições) ----------------
+function MemoriaAba() {
+  const qc = useQueryClient();
+  const [nova, setNova] = useState("");
+  const q = useQuery({
+    queryKey: ["ia-controle-memoria"],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).from("ia_controle_memoria").select("id, texto, origem, ativo, created_at").order("created_at", { ascending: false });
+      if (error) throw error;
+      return data as { id: string; texto: string; origem: string; ativo: boolean; created_at: string }[];
+    },
+  });
+  const fb = useQuery({
+    queryKey: ["ia-controle-pesos"],
+    queryFn: async () => {
+      const { data } = await (supabase as any).from("ia_controle_feedback").select("chave, nota").eq("alvo_tipo", "radar");
+      const m = new Map<string, { pos: number; neg: number }>();
+      for (const f of (data ?? []) as { chave: string; nota: number }[]) { const a = m.get(f.chave) ?? { pos: 0, neg: 0 }; if (f.nota > 0) a.pos++; else a.neg++; m.set(f.chave, a); }
+      return [...m.entries()].map(([chave, v]) => ({ chave, ...v })).sort((a, b) => b.pos + b.neg - (a.pos + a.neg));
+    },
+  });
+  async function adicionar() {
+    const t = nova.trim();
+    if (t.length < 3) return;
+    const { error } = await (supabase as any).from("ia_controle_memoria").insert({ texto: t, origem: "manual" });
+    if (error) toast.error(error.message); else { setNova(""); qc.invalidateQueries({ queryKey: ["ia-controle-memoria"] }); }
+  }
+  async function alternar(id: string, ativo: boolean) {
+    const { error } = await (supabase as any).from("ia_controle_memoria").update({ ativo }).eq("id", id);
+    if (error) toast.error(error.message); else qc.invalidateQueries({ queryKey: ["ia-controle-memoria"] });
+  }
+  return (
+    <div className="grid gap-4 md:grid-cols-3">
+      <div className="md:col-span-2 rounded-xl border bg-card p-4 space-y-3">
+        <div>
+          <p className="font-semibold">Orientações aprendidas</p>
+          <p className="text-xs text-muted-foreground">Toda correção que você faz vira uma orientação aplicada nas próximas análises e no resumo do radar. Você também pode ensinar diretamente.</p>
+        </div>
+        <div className="flex gap-2">
+          <Textarea rows={2} value={nova} onChange={(e) => setNova(e.target.value)} placeholder="Ex.: Almoxarifado Pará usa custo contábil do Pará. Priorize perdas acima de R$ 1.000." />
+          <Button onClick={adicionar} className="self-end">Ensinar</Button>
+        </div>
+        <ul className="divide-y">
+          {(q.data ?? []).map((l) => (
+            <li key={l.id} className={`flex items-start gap-3 py-2 ${l.ativo ? "" : "opacity-50"}`}>
+              <div className="flex-1 text-sm">{l.texto}<div className="text-[11px] text-muted-foreground">{l.origem === "correcao" ? "Aprendido de uma correção" : "Ensinado manualmente"} · {new Date(l.created_at).toLocaleDateString("pt-BR")}</div></div>
+              <Button size="sm" variant="outline" onClick={() => alternar(l.id, !l.ativo)}>{l.ativo ? "Desativar" : "Reativar"}</Button>
+            </li>
+          ))}
+          {q.data?.length === 0 && <li className="py-2 text-sm text-muted-foreground">Nenhuma orientação ainda.</li>}
+        </ul>
+      </div>
+      <div className="rounded-xl border bg-card p-4 space-y-2">
+        <p className="font-semibold">Relevância dos alertas</p>
+        <p className="text-xs text-muted-foreground">👍 aumenta e 👎 diminui o peso de cada tipo de alerta na priorização do radar.</p>
+        <ul className="text-sm space-y-1">
+          {(fb.data ?? []).map((f) => <li key={f.chave} className="flex justify-between gap-2"><span className="font-mono text-xs">{f.chave}</span><span>👍 {f.pos} · 👎 {f.neg}</span></li>)}
+          {fb.data?.length === 0 && <li className="text-muted-foreground text-xs">Sem avaliações ainda.</li>}
+        </ul>
+      </div>
+    </div>
+  );
+}

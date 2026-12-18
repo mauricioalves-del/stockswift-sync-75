@@ -22,6 +22,7 @@ import { Route as AuthenticatedDashboardRouteImport } from './routes/_authentica
 import { Route as AuthenticatedEmailsRouteImport } from './routes/_authenticated/emails'
 import { Route as AuthenticatedFechamentoMensalRouteImport } from './routes/_authenticated/fechamento-mensal'
 import { Route as AuthenticatedGruposRouteImport } from './routes/_authenticated/grupos'
+import { Route as AuthenticatedIaControleRouteImport } from './routes/_authenticated/ia-controle'
 import { Route as AuthenticatedImportarRouteImport } from './routes/_authenticated/importar'
 import { Route as AuthenticatedImportarFamiliasRouteImport } from './routes/_authenticated/importar-familias'
 import { Route as AuthenticatedInventarioRouteImport } from './routes/_authenticated/inventario'
@@ -205,6 +206,11 @@ const AuthenticatedFechamentoMensalRoute =
 const AuthenticatedGruposRoute = AuthenticatedGruposRouteImport.update({
   id: '/grupos',
   path: '/grupos',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedIaControleRoute = AuthenticatedIaControleRouteImport.update({
+  id: '/ia-controle',
+  path: '/ia-controle',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedImportarRoute = AuthenticatedImportarRouteImport.update({
@@ -911,6 +917,7 @@ export interface FileRoutesByFullPath {
   '/emails': typeof AuthenticatedEmailsRoute
   '/fechamento-mensal': typeof AuthenticatedFechamentoMensalRoute
   '/grupos': typeof AuthenticatedGruposRoute
+  '/ia-controle': typeof AuthenticatedIaControleRoute
   '/importar': typeof AuthenticatedImportarRoute
   '/importar-familias': typeof AuthenticatedImportarFamiliasRoute
   '/inventario': typeof AuthenticatedInventarioRoute
@@ -1042,6 +1049,7 @@ export interface FileRoutesByTo {
   '/emails': typeof AuthenticatedEmailsRoute
   '/fechamento-mensal': typeof AuthenticatedFechamentoMensalRoute
   '/grupos': typeof AuthenticatedGruposRoute
+  '/ia-controle': typeof AuthenticatedIaControleRoute
   '/importar': typeof AuthenticatedImportarRoute
   '/importar-familias': typeof AuthenticatedImportarFamiliasRoute
   '/inventario': typeof AuthenticatedInventarioRoute
@@ -1175,6 +1183,7 @@ export interface FileRoutesById {
   '/_authenticated/emails': typeof AuthenticatedEmailsRoute
   '/_authenticated/fechamento-mensal': typeof AuthenticatedFechamentoMensalRoute
   '/_authenticated/grupos': typeof AuthenticatedGruposRoute
+  '/_authenticated/ia-controle': typeof AuthenticatedIaControleRoute
   '/_authenticated/importar': typeof AuthenticatedImportarRoute
   '/_authenticated/importar-familias': typeof AuthenticatedImportarFamiliasRoute
   '/_authenticated/inventario': typeof AuthenticatedInventarioRoute
@@ -1308,6 +1317,7 @@ export interface FileRouteTypes {
     | '/emails'
     | '/fechamento-mensal'
     | '/grupos'
+    | '/ia-controle'
     | '/importar'
     | '/importar-familias'
     | '/inventario'
@@ -1439,6 +1449,7 @@ export interface FileRouteTypes {
     | '/emails'
     | '/fechamento-mensal'
     | '/grupos'
+    | '/ia-controle'
     | '/importar'
     | '/importar-familias'
     | '/inventario'
@@ -1571,6 +1582,7 @@ export interface FileRouteTypes {
     | '/_authenticated/emails'
     | '/_authenticated/fechamento-mensal'
     | '/_authenticated/grupos'
+    | '/_authenticated/ia-controle'
     | '/_authenticated/importar'
     | '/_authenticated/importar-familias'
     | '/_authenticated/inventario'
@@ -1800,6 +1812,13 @@ declare module '@tanstack/react-router' {
       path: '/grupos'
       fullPath: '/grupos'
       preLoaderRoute: typeof AuthenticatedGruposRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/ia-controle': {
+      id: '/_authenticated/ia-controle'
+      path: '/ia-controle'
+      fullPath: '/ia-controle'
+      preLoaderRoute: typeof AuthenticatedIaControleRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/importar': {
@@ -2649,6 +2668,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedEmailsRoute: typeof AuthenticatedEmailsRoute
   AuthenticatedFechamentoMensalRoute: typeof AuthenticatedFechamentoMensalRoute
   AuthenticatedGruposRoute: typeof AuthenticatedGruposRoute
+  AuthenticatedIaControleRoute: typeof AuthenticatedIaControleRoute
   AuthenticatedImportarRoute: typeof AuthenticatedImportarRoute
   AuthenticatedImportarFamiliasRoute: typeof AuthenticatedImportarFamiliasRoute
   AuthenticatedInventarioRoute: typeof AuthenticatedInventarioRoute
@@ -2765,6 +2785,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedEmailsRoute: AuthenticatedEmailsRoute,
   AuthenticatedFechamentoMensalRoute: AuthenticatedFechamentoMensalRoute,
   AuthenticatedGruposRoute: AuthenticatedGruposRoute,
+  AuthenticatedIaControleRoute: AuthenticatedIaControleRoute,
   AuthenticatedImportarRoute: AuthenticatedImportarRoute,
   AuthenticatedImportarFamiliasRoute: AuthenticatedImportarFamiliasRoute,
   AuthenticatedInventarioRoute: AuthenticatedInventarioRoute,
