@@ -115,9 +115,11 @@ export function tabelaSku(s: SkuPainel): string {
 export const TITULO_PADRAO = "[Shelf Premium - Panettone Chocolate :gift:]";
 
 /** Mensagem principal (a Trend). */
-export function textoTrend(titulo: string, numero: number | null, hoje: string): string {
+export function textoTrend(titulo: string, numero: number | null, hoje: string, modo: "diaria" | "continua" = "diaria"): string {
   const n = numero ? ` #${numero}` : "";
-  return `*${titulo.trim() || TITULO_PADRAO}*${n}\nAcompanhamento diário de Shelf dos panettones · aberta em ${dataBR(hoje)}. As atualizações saem nesta conversa.`;
+  const t = titulo.trim() || TITULO_PADRAO;
+  if (modo === "diaria") return `*${t}* - ${dataBR(hoje)}${n}\nShelf dos panettones do dia: tabela, link do sistema e responsáveis na conversa :point_down:`;
+  return `*${t}*${n}\nAcompanhamento diário de Shelf dos panettones · aberta em ${dataBR(hoje)}. As atualizações saem nesta conversa.`;
 }
 
 /** Respostas do dia: cabeçalho com link e responsáveis + uma tabela por produto (cada parte cabe numa mensagem). */

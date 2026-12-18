@@ -62,7 +62,9 @@ describe("Trend diária de Shelf dos Panettones", () => {
     expect(tudo).toContain("Panettone Chocolate, Cupuaçu e Castanha");
     expect(tudo).toContain("🟡 74%");
     expect(msgs.every((m) => m.length <= 3500)).toBe(true);
-    console.log("\n--- Trend ---\n" + textoTrend("[Shelf Premium - Panettone Chocolate :gift:]", 1, HOJE));
+    const trend = textoTrend("[Shelf Premium - Panettone Chocolate :gift:]", 12, HOJE);
+    expect(trend).toContain("- 15/12/2026 #12");
+    console.log("\n--- Trend ---\n" + trend);
     console.log("\n--- Resposta ---\n" + tudo);
   });
 

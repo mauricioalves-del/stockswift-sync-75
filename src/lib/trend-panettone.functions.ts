@@ -6,7 +6,7 @@ const schema = z.object({ nova_trend: z.boolean().optional() }).optional();
 
 /**
  * Publica agora a atualização de Shelf dos Panettones no Slack (mesmo envio do agendamento diário).
- * Apenas gestores. Publica mesmo que a atualização do dia já tenha saído; com nova_trend, abre outra Trend.
+ * Apenas gestores. Se a Trend de hoje já existe, publica a atualização nela; sem Trend hoje, abre a do dia.
  */
 export const publicarTrendPanettoneAgora = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

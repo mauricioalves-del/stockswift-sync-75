@@ -1,5 +1,5 @@
 -- Trend diária de Shelf dos Panettones no Slack (Edge Function trend-panettone-diario).
--- Uma Trend (mensagem principal no canal) recebe, todos os dias, uma resposta com o link do sistema,
+-- Todos os dias às 9h, uma Trend nova (mensagem principal no canal) recebe como resposta o link do sistema,
 -- os responsáveis em cópia e a tabela de Shelf de cada panettone.
 
 CREATE TABLE IF NOT EXISTS public.trend_panettone (
@@ -38,7 +38,7 @@ CREATE POLICY trend_panettone_envios_select ON public.trend_panettone_envios FOR
 INSERT INTO public.app_config (chave, valor) VALUES
   ('trend_panettone_cron_secret', to_jsonb(replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''))),
   ('trend_panettone_canal', to_jsonb('#comercial-pdv'::text)),
-  ('trend_panettone_modo', to_jsonb('continua'::text)),
+  ('trend_panettone_modo', to_jsonb('diaria'::text)),
   ('trend_panettone_titulo', to_jsonb('[Shelf Premium - Panettone Chocolate :gift:]'::text)),
   ('trend_panettone_link', to_jsonb('https://stockswift-sync-75.lovable.app/shelf-life/premium'::text)),
   ('trend_panettone_termos', '["panettone", "panetone"]'::jsonb),

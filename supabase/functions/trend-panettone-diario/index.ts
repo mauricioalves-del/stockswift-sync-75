@@ -1,9 +1,9 @@
 // Edge Function: Trend diária de Shelf dos Panettones no Slack.
-// Disparada por pg_cron todos os dias às 9h de Brasília. Lê os SKUs premium ativos cuja descrição
+// Disparada por pg_cron todos os dias às 9h de Brasília (uma Trend nova por dia). Lê os SKUs premium ativos cuja descrição
 // tem "panettone"/"panetone" (premium_prioridades), o estoque por almoxarifado e validade
 // (estoque_sistemico) e publica no canal configurado:
-//   1) a Trend (mensagem principal) — reaproveitada enquanto estiver aberta (modo "continua")
-//      ou uma nova por dia (modo "diaria");
+//   1) a Trend do dia (mensagem principal) — nova todos os dias (modo "diaria", padrão);
+//      com trend_panettone_modo = "continua", reaproveita a Trend aberta;
 //   2) como resposta na conversa: link do sistema filtrado nos panettones, responsáveis em cópia
 //      e a tabela de Shelf de cada panettone.
 // Cada envio fica registrado em trend_panettone_envios (com o link da Trend), e a tela
@@ -130,7 +130,7 @@ Deno.serve(async (req) => {
 
     const hoje = hojeSaoPaulo();
     const canal = (await cfgTexto(admin, "trend_panettone_canal")) ?? CANAL_PADRAO;
-    const modo = (await cfgTexto(admin, "trend_panettone_modo")) === "diaria" ? "diaria" : "continua";
+    const modo = (await cfgTexto(admin, "trend_panettone_modo")) === "continua" ? "continua" : "diaria";
     const titulo = (await cfgTexto(admin, "trend_panettone_titulo")) ?? TITULO_PADRAO;
     const appUrl = (await cfgTexto(admin, "trend_panettone_link")) ?? APP_URL_PADRAO;
     const termos = await cfgLista(admin, "trend_panettone_termos", TERMOS_PADRAO);
@@ -169,7 +169,7 @@ Deno.serve(async (req) => {
 
     if (dryRun) {
       const msgs = respostasDoDia(skus, hoje, link, responsaveis.map((r) => `@${r}`), lim);
-      return json({ ok: true, dry_run: true, data: hoje, canal, modo, trend: textoTrend(titulo, null, hoje), respostas: msgs, resumo });
+      return json({ ok: true, dry_run: true, data: hoje, canal, modo, trend: textoTrend(titulo, null, hoje, modo), respostas: msgs, resumo });
     }
 
     if (!Deno.env.get("LOVABLE_API_KEY") || !Deno.env.get("SLACK_API_KEY")) {
@@ -183,6 +183,16 @@ Deno.serve(async (req) => {
         .select("id, numero, canal, thread_ts, link").eq("aberta", true).not("thread_ts", "is", null)
         .order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (t) trend = t as any;
+    } else if (modo === "diaria" && !novaTrend) {
+      // Publicação manual no mesmo dia: responde na Trend de hoje em vez de abrir outra.
+      const { data: e } = await admin.from("trend_panettone_envios")
+        .select("trend_id").eq("data", hoje).not("trend_id", "is", null).not("resposta_ts", "is", null).is("erro", null)
+        .order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (e?.trend_id) {
+        const { data: t } = await admin.from("trend_panettone")
+          .select("id, numero, canal, thread_ts, link").eq("id", e.trend_id).not("thread_ts", "is", null).maybeSingle();
+        if (t) trend = t as any;
+      }
     }
 
     const { data: envio } = await admin.from("trend_panettone_envios")
@@ -194,7 +204,7 @@ Deno.serve(async (req) => {
         const { data: nova, error: nerr } = await admin.from("trend_panettone")
           .insert({ canal, aberta: true }).select("id, numero").single();
         if (nerr) throw nerr;
-        const raiz = await slack("chat.postMessage", { channel: canal, text: textoTrend(titulo, nova.numero, hoje), unfurl_links: false });
+        const raiz = await slack("chat.postMessage", { channel: canal, text: textoTrend(titulo, nova.numero, hoje, modo), unfurl_links: false });
         let permalink: string | null = null;
         try {
           const p = await slack(`chat.getPermalink?channel=${encodeURIComponent(raiz.channel)}&message_ts=${encodeURIComponent(raiz.ts)}`, {});
