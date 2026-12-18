@@ -5596,6 +5596,88 @@ export type Database = {
         }
         Relationships: []
       }
+      ia_controle_propostas: {
+        Row: {
+          area: string | null
+          chave: string
+          created_at: string
+          criado_por: string | null
+          decidido_em: string | null
+          decidido_por: string | null
+          descricao: string
+          diagnostico: string | null
+          id: string
+          indicador: string | null
+          link: string | null
+          motivo_rejeicao: string | null
+          plano_id: string
+          prazo: string | null
+          prioridade: string
+          radar_id: string | null
+          status: string
+          tarefa_id: string | null
+          titulo: string
+        }
+        ComputedFields: never
+        Insert: {
+          area?: string | null
+          chave?: string
+          created_at?: string
+          criado_por?: string | null
+          decidido_em?: string | null
+          decidido_por?: string | null
+          descricao: string
+          diagnostico?: string | null
+          id?: string
+          indicador?: string | null
+          link?: string | null
+          motivo_rejeicao?: string | null
+          plano_id: string
+          prazo?: string | null
+          prioridade?: string
+          radar_id?: string | null
+          status?: string
+          tarefa_id?: string | null
+          titulo: string
+        }
+        Update: {
+          area?: string | null
+          chave?: string
+          created_at?: string
+          criado_por?: string | null
+          decidido_em?: string | null
+          decidido_por?: string | null
+          descricao?: string
+          diagnostico?: string | null
+          id?: string
+          indicador?: string | null
+          link?: string | null
+          motivo_rejeicao?: string | null
+          plano_id?: string
+          prazo?: string | null
+          prioridade?: string
+          radar_id?: string | null
+          status?: string
+          tarefa_id?: string | null
+          titulo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ia_controle_propostas_radar_id_fkey"
+            columns: ["radar_id"]
+            isOneToOne: false
+            referencedRelation: "ia_controle_radar"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ia_controle_propostas_tarefa_id_fkey"
+            columns: ["tarefa_id"]
+            isOneToOne: false
+            referencedRelation: "tarefas_operacionais"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ia_controle_radar: {
         Row: {
           chave: string
