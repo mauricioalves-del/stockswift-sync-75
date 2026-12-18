@@ -32,6 +32,31 @@ test("Apenas perfis explicitamente aprovados podem consultar os três módulos",
   }
 });
 
+for (const table of ["trend_panettone", "trend_panettone_envios"]) {
+  test(`${table}: gestor aprovado mantém leitura e acesso anônimo é bloqueado`, async () => {
+    const session = testSession();
+    const base = process.env.VITE_SUPABASE_URL;
+    const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+    if (!base || !key) throw new Error("Configuração de teste indisponível");
+    const headers = { apikey: key, Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" };
+    const rpc = async (name: string, args: Record<string, unknown>) => {
+      const response = await fetch(`${base}/rest/v1/rpc/${name}`, { method: "POST", headers, body: JSON.stringify(args) });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    expect(await rpc("equipe_aprovada_para_leitura", { _uid: session.user.id })).toBe(true);
+    expect(await rpc("is_gestor", { _user_id: session.user.id })).toBe(true);
+    expect(await rpc("equipe_aprovada_para_leitura", { _uid: null })).toBe(false);
+    expect(await rpc("equipe_aprovada_para_leitura", { _uid: "00000000-0000-0000-0000-000000000000" })).toBe(false);
+    const allowed = await fetch(`${base}/rest/v1/${table}?select=id&limit=1`, { headers });
+    expect(allowed.status).toBe(200);
+    expect(Array.isArray(await allowed.json())).toBe(true);
+    const anonymous = await fetch(`${base}/rest/v1/${table}?select=id&limit=1`, { headers: { apikey: key } });
+    if (anonymous.ok) expect(await anonymous.json()).toEqual([]);
+    else expect([401, 403]).toContain(anonymous.status);
+  });
+}
+
 for (const table of ["dispersao_causa_raiz", "fechamentos_mensais", "missoes", "parametros_abastecimento", "parametros_desconto_colaborador", "notas_transferencia_recebimento"]) {
   test(`${table}: leitura preservada para equipe aprovada e ausente para acesso anônimo`, async () => {
     const session = testSession();
