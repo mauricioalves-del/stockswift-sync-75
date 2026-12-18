@@ -20,6 +20,7 @@ export const diasEntre = (de: string, ate: string) => Math.round((ms(ate) - ms(d
 export const addDias = (iso: string, n: number) => new Date(ms(iso) + n * MS_DIA).toISOString().slice(0, 10);
 const brl = (v: number) => "R$ " + v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const n0 = (v: unknown) => Number(v) || 0;
+const pct = (v: number, casas = 1) => (v * 100).toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas }) + "%";
 
 // ---------------- estatística ----------------
 export function mediana(xs: number[]): number {
@@ -200,7 +201,7 @@ export function detectarRuptura(linhas: Disponibilidade[], hoje: string, meta = 
     const porLoja = topGrupos(linhas.filter((l) => String(l.data).slice(0, 10) === ult && l.elegivel && l.em_ruptura), (l) => l.loja, () => 1, 3);
     out.push({
       chave: "abastecimento.ruptura_acima_meta", pilar: "Abastecimento", origem: "regra", severidade: taxa > meta * 2 ? 3 : 2,
-      titulo: `Ruptura de ${(taxa * 100).toFixed(1)}% em ${ult.split("-").reverse().join("/")} (meta ≤ ${(meta * 100).toFixed(0)}%)`,
+      titulo: `Ruptura de ${pct(taxa)} em ${ult.split("-").reverse().join("/")} (meta ≤ ${pct(meta, 0)})`,
       descricao: `${g.rup} de ${g.eleg} SKUs elegíveis em ruptura, venda perdida estimada de ${brl(g.perdida)}. Lojas mais afetadas: ${porLoja.map((x) => `${x.chave} (${x.qtd})`).join(", ")}.`,
       metrica: { dia: ult, taxa: round4(taxa), em_ruptura: g.rup, elegiveis: g.eleg, venda_perdida: round2(g.perdida), lojas: porLoja }, link: "/abastecimento/dashboard",
     });
@@ -214,8 +215,8 @@ export function detectarRuptura(linhas: Disponibilidade[], hoje: string, meta = 
     if (proj > meta && reg.b > 0) {
       out.push({
         chave: "abastecimento.previsao_ruptura", pilar: "Abastecimento", origem: "previsao", severidade: 1,
-        titulo: `Tendência de ruptura subindo: projeção de ${(proj * 100).toFixed(1)}% em 5 dias`,
-        descricao: `Hoje está em ${(taxa * 100).toFixed(1)}%, dentro da meta, mas a tendência dos últimos ${recentes.length} dias aponta estouro da meta de ${(meta * 100).toFixed(0)}%. Antecipe o próximo abastecimento.`,
+        titulo: `Tendência de ruptura subindo: projeção de ${pct(proj)} em 5 dias`,
+        descricao: `Hoje está em ${pct(taxa)}, dentro da meta, mas a tendência dos últimos ${recentes.length} dias aponta estouro da meta de ${pct(meta, 0)}. Antecipe o próximo abastecimento.`,
         metrica: { taxa_atual: round4(taxa), projecao_5d: round4(proj), inclinacao_dia: round4(reg.b), dias_base: recentes.length }, link: "/abastecimento/dashboard",
       });
     }

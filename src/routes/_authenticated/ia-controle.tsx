@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { BrainCircuit, Loader2, Radar, RefreshCw, Send, ThumbsDown, ThumbsUp, Lock, BookOpen, Plus, ExternalLink, MessageSquarePlus } from "lucide-react";
+import { BrainCircuit, Loader2, Radar, RefreshCw, Send, ThumbsDown, ThumbsUp, Lock, BookOpen, Plus, ExternalLink, MessageSquarePlus, ListChecks, Check, X, Sparkles, Presentation } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useRole } from "@/hooks/useRole";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,8 @@ import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MarkdownSimples } from "@/components/ia-controle/MarkdownSimples";
-import { perguntarIaControle, registrarFeedbackIa, rodarRadarAgora } from "@/lib/ia-controle.functions";
+import { decidirProposta, gerarPlanoAcao, perguntarIaControle, registrarFeedbackIa, rodarRadarAgora } from "@/lib/ia-controle.functions";
+import { gerarApresentacaoIa } from "@/lib/ia-controle-pptx";
 
 export const Route = createFileRoute("/_authenticated/ia-controle")({
   component: IaControlePage,
@@ -51,6 +52,7 @@ function IaControlePage() {
 }
 
 function Conteudo() {
+  const [aba, setAba] = useState("radar");
   return (
     <div className="space-y-4 p-1">
       <div className="flex items-center gap-3">
@@ -60,13 +62,15 @@ function Conteudo() {
           <p className="text-xs text-muted-foreground">Especialista em controle: vigia os processos, explica os números e propõe soluções. Aprende com o seu feedback.</p>
         </div>
       </div>
-      <Tabs defaultValue="radar">
+      <Tabs value={aba} onValueChange={setAba}>
         <TabsList>
           <TabsTrigger value="radar"><Radar className="size-4 mr-1" /> Radar de atenção</TabsTrigger>
+          <TabsTrigger value="planos"><ListChecks className="size-4 mr-1" /> Planos de ação</TabsTrigger>
           <TabsTrigger value="chat"><MessageSquarePlus className="size-4 mr-1" /> Analista</TabsTrigger>
           <TabsTrigger value="memoria"><BookOpen className="size-4 mr-1" /> O que a IA aprendeu</TabsTrigger>
         </TabsList>
-        <TabsContent value="radar"><RadarAba /></TabsContent>
+        <TabsContent value="radar"><RadarAba irParaPlanos={() => setAba("planos")} /></TabsContent>
+        <TabsContent value="planos"><PlanosAba /></TabsContent>
         <TabsContent value="chat"><ChatAba /></TabsContent>
         <TabsContent value="memoria"><MemoriaAba /></TabsContent>
       </Tabs>
@@ -75,10 +79,11 @@ function Conteudo() {
 }
 
 // ---------------- Radar ----------------
-function RadarAba() {
+function RadarAba({ irParaPlanos }: { irParaPlanos: () => void }) {
   const qc = useQueryClient();
   const rodarFn = useServerFn(rodarRadarAgora);
   const [rodando, setRodando] = useState(false);
+  const [gerandoPpt, setGerandoPpt] = useState(false);
   const q = useQuery({
     queryKey: ["ia-controle-radar"],
     queryFn: async () => {
@@ -111,7 +116,13 @@ function RadarAba() {
         <p className="text-xs text-muted-foreground">
           {exec ? `Última varredura: ${new Date(exec.created_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })} · roda sozinha todo dia às 7h` : "O radar ainda não rodou."}
         </p>
+        <div className="flex gap-2">
+        <Button size="sm" variant="outline" disabled={!exec || gerandoPpt} onClick={async () => {
+          setGerandoPpt(true);
+          try { await gerarApresentacaoIa(); toast.success("Apresentação gerada"); } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao gerar"); } finally { setGerandoPpt(false); }
+        }}>{gerandoPpt ? <Loader2 className="size-4 animate-spin mr-1" /> : <Presentation className="size-4 mr-1" />} Gerar apresentação</Button>
         <Button size="sm" onClick={rodar} disabled={rodando}>{rodando ? <Loader2 className="size-4 animate-spin mr-1" /> : <RefreshCw className="size-4 mr-1" />} Rodar radar agora</Button>
+        </div>
       </div>
       {exec?.resumo && (
         <div className="rounded-xl border bg-card p-4">
@@ -123,14 +134,26 @@ function RadarAba() {
         <p className="text-sm text-muted-foreground">Nenhum ponto de atenção na última varredura.</p>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
-          {(q.data?.pontos ?? []).map((p) => <CardPonto key={p.id} p={p} onStatus={mudarStatus} />)}
+          {(q.data?.pontos ?? []).map((p) => <CardPonto key={p.id} p={p} onStatus={mudarStatus} onPlano={irParaPlanos} />)}
         </div>
       )}
     </div>
   );
 }
 
-function CardPonto({ p, onStatus }: { p: PontoRadar; onStatus: (p: PontoRadar, s: string) => void }) {
+function CardPonto({ p, onStatus, onPlano }: { p: PontoRadar; onStatus: (p: PontoRadar, s: string) => void; onPlano: () => void }) {
+  const qc = useQueryClient();
+  const planoFn = useServerFn(gerarPlanoAcao);
+  const [planejando, setPlanejando] = useState(false);
+  async function plano() {
+    setPlanejando(true);
+    try {
+      const r = await planoFn({ data: { radarId: p.id } });
+      toast.success(`Plano com ${r.acoes} ação(ões) proposto. Revise e aprove.`);
+      qc.invalidateQueries({ queryKey: ["ia-controle-propostas"] }); qc.invalidateQueries({ queryKey: ["ia-controle-radar"] });
+      onPlano();
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao gerar o plano"); } finally { setPlanejando(false); }
+  }
   const [comentando, setComentando] = useState<null | 1 | -1>(null);
   const [comentario, setComentario] = useState("");
   const [dado, setDado] = useState<null | 1 | -1>(null);
@@ -155,6 +178,9 @@ function CardPonto({ p, onStatus }: { p: PontoRadar; onStatus: (p: PontoRadar, s
       <p className="text-sm text-muted-foreground">{p.descricao}</p>
       <div className="flex flex-wrap items-center gap-2 pt-1">
         {p.link && <a href={p.link} className="inline-flex items-center gap-1 text-xs text-primary underline"><ExternalLink className="size-3" /> Abrir no sistema</a>}
+        <Button size="sm" variant="secondary" className="h-7 text-xs" onClick={plano} disabled={planejando}>
+          {planejando ? <Loader2 className="size-3.5 animate-spin mr-1" /> : <Sparkles className="size-3.5 mr-1" />} {planejando ? "Investigando…" : "Gerar plano de ação"}
+        </Button>
         <select value={p.status} onChange={(e) => onStatus(p, e.target.value)} className="ml-auto rounded-md border bg-background px-2 py-1 text-xs">
           <option value="novo">Novo</option><option value="em_analise">Em análise</option><option value="resolvido">Resolvido</option><option value="descartado">Descartado</option>
         </select>
@@ -321,6 +347,130 @@ function MemoriaAba() {
           {fb.data?.length === 0 && <li className="text-muted-foreground text-xs">Sem avaliações ainda.</li>}
         </ul>
       </div>
+    </div>
+  );
+}
+
+
+// ---------------- Planos de ação ----------------
+type Proposta = {
+  id: string; plano_id: string; radar_id: string | null; diagnostico: string | null; titulo: string; descricao: string; area: string | null;
+  prioridade: "Alta" | "Media" | "Baixa"; prazo: string | null; indicador: string | null; status: "proposta" | "aprovada" | "rejeitada";
+  motivo_rejeicao: string | null; tarefa_id: string | null; created_at: string;
+  tarefa?: { status: string; data_prevista: string | null; responsavel_label: string | null; concluido_em: string | null } | null;
+};
+const hojeISO = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+
+function PlanosAba() {
+  const qc = useQueryClient();
+  const planoFn = useServerFn(gerarPlanoAcao);
+  const [tema, setTema] = useState("");
+  const [gerando, setGerando] = useState(false);
+  const q = useQuery({
+    queryKey: ["ia-controle-propostas"],
+    queryFn: async () => {
+      const sb = supabase as any;
+      const { data, error } = await sb.from("ia_controle_propostas").select("*").order("created_at", { ascending: false }).limit(300);
+      if (error) throw error;
+      const ids = (data ?? []).map((p: Proposta) => p.tarefa_id).filter(Boolean);
+      const { data: ts } = ids.length ? await sb.from("tarefas_operacionais").select("id, status, data_prevista, responsavel_label, concluido_em").in("id", ids) : { data: [] };
+      const mt = new Map((ts ?? []).map((t: any) => [t.id, t]));
+      return (data ?? []).map((p: Proposta) => ({ ...p, tarefa: p.tarefa_id ? (mt.get(p.tarefa_id) as Proposta["tarefa"]) ?? null : null })) as Proposta[];
+    },
+  });
+  const pessoas = useQuery({
+    queryKey: ["ia-controle-pessoas"],
+    queryFn: async () => ((await (supabase as any).from("profiles").select("id, nome").eq("aprovado", true).order("nome")).data ?? []) as { id: string; nome: string }[],
+    staleTime: 5 * 60_000,
+  });
+  async function gerarTema() {
+    setGerando(true);
+    try {
+      const r = await planoFn({ data: { tema } });
+      toast.success(`Plano com ${r.acoes} ação(ões) proposto.`); setTema("");
+      qc.invalidateQueries({ queryKey: ["ia-controle-propostas"] });
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao gerar"); } finally { setGerando(false); }
+  }
+  const planos = new Map<string, Proposta[]>();
+  for (const p of q.data ?? []) planos.set(p.plano_id, [...(planos.get(p.plano_id) ?? []), p]);
+  const aprovadas = (q.data ?? []).filter((p) => p.status === "aprovada");
+  const concluidas = aprovadas.filter((p) => p.tarefa?.concluido_em || /conclu/i.test(p.tarefa?.status ?? ""));
+  const atrasadas = aprovadas.filter((p) => !concluidas.includes(p) && p.tarefa?.data_prevista && p.tarefa.data_prevista < hojeISO());
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-4">
+        {[["Aguardando decisão", (q.data ?? []).filter((p) => p.status === "proposta").length], ["Em execução", aprovadas.length - concluidas.length], ["Atrasadas", atrasadas.length], ["Concluídas", concluidas.length]].map(([r, v]) => (
+          <div key={r as string} className="rounded-xl border bg-card p-3"><p className="text-[11px] uppercase text-muted-foreground">{r}</p><p className={`text-2xl font-bold ${r === "Atrasadas" && Number(v) > 0 ? "text-red-600" : ""}`}>{v}</p></div>
+        ))}
+      </div>
+      <div className="rounded-xl border bg-card p-3 flex gap-2">
+        <Textarea rows={2} value={tema} onChange={(e) => setTema(e.target.value)} placeholder="Peça um plano sobre qualquer tema. Ex.: Preparar o inventário auditado de 26/01 sem pendências." />
+        <Button className="self-end" onClick={gerarTema} disabled={gerando || tema.trim().length < 5}>{gerando ? <Loader2 className="size-4 animate-spin mr-1" /> : <Sparkles className="size-4 mr-1" />} Gerar plano</Button>
+      </div>
+      {q.isLoading && <p className="text-sm text-muted-foreground">Carregando…</p>}
+      {planos.size === 0 && !q.isLoading && <p className="text-sm text-muted-foreground">Nenhum plano ainda. Use "Gerar plano de ação" em um ponto do radar ou peça acima.</p>}
+      {[...planos.values()].map((acoes) => (
+        <div key={acoes[0].plano_id} className="rounded-xl border bg-card p-4 space-y-3">
+          <div>
+            <p className="text-xs text-muted-foreground">Plano de {new Date(acoes[0].created_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</p>
+            {acoes[0].diagnostico && <p className="text-sm mt-1"><strong>Diagnóstico:</strong> {acoes[0].diagnostico}</p>}
+          </div>
+          <div className="space-y-2">{acoes.map((a) => <LinhaProposta key={a.id} a={a} pessoas={pessoas.data ?? []} />)}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LinhaProposta({ a, pessoas }: { a: Proposta; pessoas: { id: string; nome: string }[] }) {
+  const qc = useQueryClient();
+  const decidirFn = useServerFn(decidirProposta);
+  const [resp, setResp] = useState("");
+  const [prazo, setPrazo] = useState(a.prazo ?? "");
+  const [rejeitando, setRejeitando] = useState(false);
+  const [motivo, setMotivo] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  async function decidir(aprovar: boolean) {
+    setSalvando(true);
+    try {
+      await decidirFn({ data: { id: a.id, aprovar, responsavel_id: resp || undefined, prazo: prazo || undefined, motivo: motivo.trim() || undefined } });
+      toast.success(aprovar ? "Aprovada: tarefa criada em Planejamento" : "Rejeitada. A IA vai considerar isso nos próximos planos.");
+      qc.invalidateQueries({ queryKey: ["ia-controle-propostas"] });
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha"); } finally { setSalvando(false); }
+  }
+  const atrasada = a.status === "aprovada" && !a.tarefa?.concluido_em && a.tarefa?.data_prevista && a.tarefa.data_prevista < hojeISO();
+  const cor = a.prioridade === "Alta" ? "bg-red-600" : a.prioridade === "Media" ? "bg-amber-500" : "bg-sky-600";
+  return (
+    <div className={`rounded-lg border p-3 ${a.status === "rejeitada" ? "opacity-50" : ""}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold text-white ${cor}`}>{a.prioridade === "Media" ? "Média" : a.prioridade}</span>
+        {a.area && <Badge variant="outline">{a.area}</Badge>}
+        <p className="font-semibold text-sm">{a.titulo}</p>
+        <span className="ml-auto text-xs text-muted-foreground">
+          {a.status === "proposta" ? "Aguardando decisão" : a.status === "rejeitada" ? `Rejeitada${a.motivo_rejeicao ? `: ${a.motivo_rejeicao}` : ""}`
+            : a.tarefa ? `${a.tarefa.concluido_em ? "Concluída" : a.tarefa.status}${a.tarefa.responsavel_label ? ` · ${a.tarefa.responsavel_label}` : ""}${a.tarefa.data_prevista ? ` · prazo ${a.tarefa.data_prevista.split("-").reverse().join("/")}` : ""}` : "Aprovada"}
+          {atrasada && <span className="ml-1 font-semibold text-red-600">· ATRASADA</span>}
+        </span>
+      </div>
+      <p className="text-sm text-muted-foreground mt-1">{a.descricao}</p>
+      {a.indicador && <p className="text-xs mt-1"><strong>Indicador:</strong> {a.indicador}</p>}
+      {a.status === "proposta" && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <select value={resp} onChange={(e) => setResp(e.target.value)} className="rounded-md border bg-background px-2 py-1 text-xs">
+            <option value="">Responsável (opcional)</option>
+            {pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+          </select>
+          <input type="date" value={prazo} onChange={(e) => setPrazo(e.target.value)} className="rounded-md border bg-background px-2 py-1 text-xs" />
+          <Button size="sm" className="h-7 text-xs" disabled={salvando} onClick={() => decidir(true)}><Check className="size-3.5 mr-1" /> Aprovar e criar tarefa</Button>
+          <Button size="sm" variant="outline" className="h-7 text-xs" disabled={salvando} onClick={() => setRejeitando(true)}><X className="size-3.5 mr-1" /> Rejeitar</Button>
+        </div>
+      )}
+      {rejeitando && (
+        <div className="mt-2 flex gap-2">
+          <Textarea rows={1} value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Por quê? (a IA aprende com isso)" />
+          <Button size="sm" variant="destructive" className="self-end" disabled={salvando} onClick={() => decidir(false)}>Confirmar</Button>
+        </div>
+      )}
     </div>
   );
 }
