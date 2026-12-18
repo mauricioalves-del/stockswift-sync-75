@@ -2,16 +2,20 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Bar, BarChart, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Gem, Download, Mail, Loader2 } from "lucide-react";
+import { Gem, Download, Mail, Loader2, MessageSquare, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 import { enviarFarolPremiumAgora } from "@/lib/farol-premium.functions";
+import { publicarTrendPanettoneAgora } from "@/lib/trend-panettone.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { MultiSelect } from "@/components/ui/multi-select";
 import { montarDadosHtml, gerarHtmlInterativo } from "@/lib/premium-html";
 
 export const Route = createFileRoute("/_authenticated/shelf-life/premium")({
   component: DashboardPremiumPage,
+  // ?produtos=SKU1,SKU2 abre o painel já filtrado (link enviado na Trend diária dos Panettones no Slack).
+  validateSearch: (s: Record<string, unknown>): { produtos?: string } =>
+    typeof s.produtos === "string" && s.produtos.trim() ? { produtos: s.produtos.trim() } : {},
   head: () => ({
     meta: [
       { title: "Dashboard Premium | Shelf Life" },
@@ -122,7 +126,40 @@ const VIDRO = "rounded-xl border border-white/15 bg-white/10 backdrop-blur-sm";
 
 function DashboardPremiumPage() {
   const [faixa, setFaixa] = useState<FiltroFaixa>("Todas");
-  const [produtos, setProdutos] = useState<string[]>([]);
+  const busca = Route.useSearch();
+  const [produtos, setProdutos] = useState<string[]>(() =>
+    (busca.produtos ?? "").split(",").map((x) => x.trim()).filter(Boolean));
+
+  // Trend diária dos Panettones no Slack: última conversa aberta e último envio.
+  const trendQ = useQuery({
+    queryKey: ["premium-trend-panettone"],
+    queryFn: async () => {
+      const [t, e] = await Promise.all([
+        (supabase as any).from("trend_panettone").select("numero, link, created_at")
+          .not("thread_ts", "is", null).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+        (supabase as any).from("trend_panettone_envios").select("data, erro, resposta_ts, created_at")
+          .order("created_at", { ascending: false }).limit(1).maybeSingle(),
+      ]);
+      return {
+        trend: (t.data ?? null) as { numero: number; link: string | null; created_at: string } | null,
+        envio: (e.data ?? null) as { data: string; erro: string | null; resposta_ts: string | null } | null,
+      };
+    },
+  });
+  const [publicando, setPublicando] = useState(false);
+  const publicarFn = useServerFn(publicarTrendPanettoneAgora);
+  async function publicarTrend() {
+    if (!confirm("Publicar agora a atualização de Shelf dos Panettones na Trend do Slack, com os responsáveis em cópia?")) return;
+    setPublicando(true);
+    try {
+      const r = await publicarFn({ data: {} });
+      if (!r.ok) throw new Error(r.error ?? "Falha na publicação");
+      toast.success(`Trend #${r.trend ?? ""} atualizada no Slack`);
+      trendQ.refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao publicar no Slack");
+    } finally { setPublicando(false); }
+  }
 
   const priosQ = useQuery({
     queryKey: ["premium-dash-prios"],
@@ -204,7 +241,22 @@ function DashboardPremiumPage() {
             <p className="text-xs text-white/60">SKUs top de linha: estoque, custo, validade e Shelf por almoxarifado.</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {trendQ.data?.trend?.link && (
+            <a
+              href={trendQ.data.trend.link} target="_blank" rel="noopener noreferrer"
+              title={trendQ.data.envio ? `Última atualização: ${trendQ.data.envio.data.split("-").reverse().join("/")}${trendQ.data.envio.erro ? " (com erro)" : ""}` : undefined}
+              className="inline-flex items-center gap-2 rounded-full border border-white/25 px-4 py-2 text-sm text-white/85 transition hover:bg-white/10"
+            >
+              <ExternalLink className="size-4" /> Trend Panettone #{trendQ.data.trend.numero} no Slack
+            </a>
+          )}
+          <button
+            type="button" onClick={publicarTrend} disabled={publicando}
+            className="inline-flex items-center gap-2 rounded-full border border-amber-300 px-4 py-2 text-sm font-semibold text-amber-300 transition hover:bg-amber-300/10 disabled:opacity-50"
+          >
+            {publicando ? <Loader2 className="size-4 animate-spin" /> : <MessageSquare className="size-4" />} Atualizar Trend Panettone
+          </button>
           <button
             type="button" onClick={enviarEmailAgora} disabled={enviando}
             className="inline-flex items-center gap-2 rounded-full border border-amber-300 px-4 py-2 text-sm font-semibold text-amber-300 transition hover:bg-amber-300/10 disabled:opacity-50"
