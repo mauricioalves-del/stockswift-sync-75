@@ -18,16 +18,45 @@ export function normalizar(s: string): string {
   return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
-/** Verifica a palavra de ativação ("controle", "ei controle", "ok controle"…) e devolve o resto da frase. */
-export function separarAtivacao(frase: string, nome: string): { ativou: boolean; resto: string } {
-  const n = normalizar(frase), alvo = normalizar(nome);
-  if (!alvo) return { ativou: true, resto: frase.trim() };
-  const m = new RegExp(`^(?:(?:ei|hey|oi|ok|ola|fala)\\s+)?${alvo.replace(/\s+/g, "\\s+")}\\b[\\s,]*`).exec(n);
-  if (!m) return { ativou: false, resto: "" };
-  // corta o mesmo número de palavras do original para preservar acentos e pontuação na pergunta
-  const palavras = m[0].trim().split(" ").length;
-  return { ativou: true, resto: frase.trim().split(/\s+/).slice(palavras).join(" ").replace(/^[,.\s]+/, "") };
+/** Distância de edição (Levenshtein) — tolera erros do reconhecimento ("ultra" ≈ "ultron", "controli" ≈ "controle"). */
+export function distancia(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
 }
+const SAUDACOES = new Set(["ei", "hey", "oi", "ok", "ola", "fala"]);
+
+/**
+ * Verifica a palavra de ativação no começo da frase ("Controle, …", "Ei Controle …", "ok controle …") e devolve o resto.
+ * Tolerante: aceita o nome junto ou separado ("o tron" ≈ "ultron") e pequenos erros de transcrição.
+ */
+export function separarAtivacao(frase: string, nome: string): { ativou: boolean; resto: string } {
+  const alvo = normalizar(nome).replace(/\s+/g, "");
+  const original = frase.trim().split(/\s+/);
+  if (!alvo) return { ativou: true, resto: frase.trim() };
+  const tokens = original.map((t) => normalizar(t));
+  let i = 0;
+  while (i < tokens.length && i < 2 && SAUDACOES.has(tokens[i])) i++;
+  const tol = alvo.length <= 4 ? 1 : 2;
+  for (const inicio of [i, 0]) {
+    for (let n = 1; n <= 2 && inicio + n <= tokens.length; n++) {
+      const candidato = tokens.slice(inicio, inicio + n).join("");
+      if (candidato && distancia(candidato, alvo) <= tol) {
+        return { ativou: true, resto: original.slice(inicio + n).join(" ").replace(/^[,.!?\s]+/, "") };
+      }
+    }
+  }
+  return { ativou: false, resto: "" };
+}
+
+export type EstiloVoz = "natural" | "robotica";
+/** Ajustes de tom e ritmo de cada estilo (a voz em si vem do sistema; "robótica" = grave e pausada). */
+export const ESTILOS_VOZ: Record<EstiloVoz, { rotulo: string; pitch: number; rate: number; preferirMasculina: boolean }> = {
+  natural: { rotulo: "Natural", pitch: 1, rate: 1.05, preferirMasculina: false },
+  robotica: { rotulo: "IA grave (robótica)", pitch: 0.35, rate: 0.9, preferirMasculina: true },
+};
 
 const tem = (n: string, ...ps: string[]) => ps.some((p) => new RegExp(`\\b${p}\\b`).test(n));
 

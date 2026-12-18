@@ -5,7 +5,10 @@ describe("Voz da IA de Controle", () => {
   test("palavra de ativação com variações e preservando a pergunta", () => {
     expect(separarAtivacao("Ei Controle, quais são os críticos?", "Controle")).toEqual({ ativou: true, resto: "quais são os críticos?" });
     expect(separarAtivacao("ok controle rodar o radar", "Controle")).toEqual({ ativou: true, resto: "rodar o radar" });
-    expect(separarAtivacao("o controle de estoque está ruim", "Controle").ativou).toBe(false);
+    expect(separarAtivacao("o estoque de controle está ruim", "Controle").ativou).toBe(false);
+    expect(separarAtivacao("ok o tron quais são os críticos", "Ultron")).toEqual({ ativou: true, resto: "quais são os críticos" });
+    expect(separarAtivacao("ultra, rodar o radar", "Ultron")).toEqual({ ativou: true, resto: "rodar o radar" });
+    expect(separarAtivacao("controli rodar o radar", "Controle").ativou).toBe(true);
     expect(separarAtivacao("Mágica, resumo", "Mágica")).toEqual({ ativou: true, resto: "resumo" });
   });
   test("roteador de intenções: comandos locais e perguntas", () => {

@@ -1,14 +1,16 @@
 // Voz do assistente (navegador): reconhecimento pt-BR (Web Speech API) com palavra de ativação ou toque para falar,
 // e fala pt-BR em trechos curtos. Enquanto fala, o microfone fica pausado (para não ouvir a própria voz).
 import { useCallback, useEffect, useRef, useState } from "react";
-import { dividirFala, separarAtivacao } from "@/lib/ia-controle-voz";
+import { dividirFala, separarAtivacao, ESTILOS_VOZ, type EstiloVoz } from "@/lib/ia-controle-voz";
 
 export type EstadoVoz = "parado" | "aguardando_ativacao" | "ouvindo" | "pensando" | "falando";
 
-export function useVozAssistente(opts: { nome: string; aoFalarComigo: (texto: string) => void }) {
+export function useVozAssistente(opts: { nome: string; estilo?: EstiloVoz; aoFalarComigo: (texto: string) => void }) {
   const Rec: any = typeof window !== "undefined" ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : null;
   const suportado = !!Rec && typeof window !== "undefined" && !!window.speechSynthesis;
-  const [estado, setEstado] = useState<EstadoVoz>("parado");
+  const [estado, setEstadoBruto] = useState<EstadoVoz>("parado");
+  const estadoRef = useRef<EstadoVoz>("parado");
+  const setEstado = (e: EstadoVoz | ((a: EstadoVoz) => EstadoVoz)) => setEstadoBruto((ant) => { const n = typeof e === "function" ? e(ant) : e; estadoRef.current = n; return n; });
   const [maosLivres, setMaosLivres] = useState(false);
   const [transcricao, setTranscricao] = useState("");
   const [erro, setErro] = useState<string | null>(null);
@@ -20,6 +22,10 @@ export function useVozAssistente(opts: { nome: string; aoFalarComigo: (texto: st
   aoFalarRef.current = opts.aoFalarComigo;
   const nomeRef = useRef(opts.nome);
   nomeRef.current = opts.nome;
+  const estiloRef = useRef<EstiloVoz>(opts.estilo ?? "natural");
+  estiloRef.current = opts.estilo ?? "natural";
+  const falasRef = useRef<SpeechSynthesisUtterance[]>([]); // mantém referência (o Chrome corta falas coletadas pelo GC)
+  const [ouvido, setOuvido] = useState(""); // última frase final ouvida, com ou sem ativação (diagnóstico na tela)
 
   const criar = useCallback((continuo: boolean) => {
     const r = new Rec();
@@ -29,9 +35,10 @@ export function useVozAssistente(opts: { nome: string; aoFalarComigo: (texto: st
       const frase = String(res[0]?.transcript ?? "");
       setTranscricao(frase);
       if (!res.isFinal) return;
+      setOuvido(frase);
       if (continuo) {
         const { ativou, resto } = separarAtivacao(frase, nomeRef.current);
-        if (!ativou) return;
+        if (!ativou) { setTranscricao(`Ouvi "${frase}", mas sem o nome "${nomeRef.current}" no começo.`); return; }
         if (!resto) { setTranscricao(`${nomeRef.current}: estou ouvindo…`); return; }
         aoFalarRef.current(resto);
       } else {
@@ -64,21 +71,32 @@ export function useVozAssistente(opts: { nome: string; aoFalarComigo: (texto: st
   }, []);
 
   const falar = useCallback((texto: string) => {
-    if (!window.speechSynthesis || !texto.trim()) { retomarMicrofone(); return; }
+    const synth = window.speechSynthesis;
+    if (!synth || !texto.trim()) { retomarMicrofone(); return; }
     ultimaFalaRef.current = texto;
-    window.speechSynthesis.cancel();
     pausarMicrofone();
     setEstado("falando");
-    const vozes = window.speechSynthesis.getVoices();
-    const voz = vozes.find((v) => v.lang?.toLowerCase() === "pt-br" && /google|natural|online/i.test(v.name))
-      ?? vozes.find((v) => v.lang?.toLowerCase().startsWith("pt-br")) ?? vozes.find((v) => v.lang?.toLowerCase().startsWith("pt"));
-    const partes = dividirFala(texto);
-    partes.forEach((p, i) => {
-      const u = new SpeechSynthesisUtterance(p);
-      u.lang = "pt-BR"; u.rate = 1.05; if (voz) u.voice = voz;
-      if (i === partes.length - 1) { u.onend = () => retomarMicrofone(); u.onerror = () => retomarMicrofone(); }
-      window.speechSynthesis.speak(u);
-    });
+    const estilo = ESTILOS_VOZ[estiloRef.current];
+    const vozes = synth.getVoices().filter((v) => v.lang?.toLowerCase().replace("_", "-").startsWith("pt"));
+    const masc = (v: SpeechSynthesisVoice) => /daniel|antonio|ricardo|male|masculin/i.test(v.name);
+    // Vozes do próprio sistema (offline) primeiro: são as mais estáveis no Chrome/Edge.
+    const ordem = [...vozes].sort((a, b) =>
+      Number(b.lang.toLowerCase().includes("br")) - Number(a.lang.toLowerCase().includes("br"))
+      || (estilo.preferirMasculina ? Number(masc(b)) - Number(masc(a)) : 0)
+      || Number(b.localService) - Number(a.localService));
+    const voz = ordem[0];
+    const iniciar = () => {
+      const partes = dividirFala(texto);
+      falasRef.current = partes.map((p, i) => {
+        const u = new SpeechSynthesisUtterance(p);
+        u.lang = voz?.lang ?? "pt-BR"; u.rate = estilo.rate; u.pitch = estilo.pitch; if (voz) u.voice = voz;
+        if (i === partes.length - 1) { u.onend = () => retomarMicrofone(); u.onerror = () => retomarMicrofone(); }
+        return u;
+      });
+      falasRef.current.forEach((u) => synth.speak(u));
+    };
+    // Só cancela se houver algo tocando; e espera um instante — o Chrome pode descartar uma fala enviada logo após cancel().
+    if (synth.speaking || synth.pending) { synth.cancel(); setTimeout(iniciar, 150); } else iniciar();
   }, []);
 
   const repetir = useCallback(() => { if (ultimaFalaRef.current) falar(ultimaFalaRef.current); }, [falar]);
@@ -103,7 +121,8 @@ export function useVozAssistente(opts: { nome: string; aoFalarComigo: (texto: st
   }, [suportado, criar]);
 
   const marcarPensando = useCallback((sim: boolean) => {
-    if (sim) { pausarMicrofone(); setEstado("pensando"); } else if (!window.speechSynthesis?.speaking) retomarMicrofone();
+    if (sim) { pausarMicrofone(); setEstado("pensando"); }
+    else if (!window.speechSynthesis?.speaking && !window.speechSynthesis?.pending && estadoRef.current !== "falando") retomarMicrofone();
   }, []);
 
   useEffect(() => {
@@ -112,5 +131,5 @@ export function useVozAssistente(opts: { nome: string; aoFalarComigo: (texto: st
     return () => { continuoRef.current = false; try { recRef.current?.abort(); } catch { /* nada */ } window.speechSynthesis?.cancel(); };
   }, []);
 
-  return { suportado, estado, maosLivres, transcricao, erro, ouvirUmaVez, alternarMaosLivres, falar, pararFala, repetir, marcarPensando };
+  return { suportado, estado, maosLivres, transcricao, ouvido, erro, ouvirUmaVez, alternarMaosLivres, falar, pararFala, repetir, marcarPensando };
 }

@@ -13,7 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MarkdownSimples } from "@/components/ia-controle/MarkdownSimples";
 import { decidirProposta, gerarPlanoAcao, perguntarIaControle, registrarFeedbackIa, rodarRadarAgora } from "@/lib/ia-controle.functions";
 import { gerarApresentacaoIa } from "@/lib/ia-controle-pptx";
-import { interpretar, paraFala, trechoFalado } from "@/lib/ia-controle-voz";
+import { interpretar, paraFala, trechoFalado, ESTILOS_VOZ, type EstiloVoz } from "@/lib/ia-controle-voz";
 import { useVozAssistente } from "@/hooks/useVozAssistente";
 
 export const Route = createFileRoute("/_authenticated/ia-controle")({
@@ -64,6 +64,8 @@ function Conteudo() {
   const rodarFn = useServerFn(rodarRadarAgora);
   const [nome, setNome] = useState(() => { try { return localStorage.getItem("ia-controle-nome") || "Controle"; } catch { return "Controle"; } });
   function salvarNome(n: string) { setNome(n); try { localStorage.setItem("ia-controle-nome", n); } catch { /* sem storage */ } }
+  const [estilo, setEstilo] = useState<EstiloVoz>(() => { try { return (localStorage.getItem("ia-controle-estilo") as EstiloVoz) || "natural"; } catch { return "natural"; } });
+  function salvarEstilo(e: EstiloVoz) { setEstilo(e); try { localStorage.setItem("ia-controle-estilo", e); } catch { /* sem storage */ } }
 
   async function perguntar(pergunta: string, porVoz = false) {
     const q = pergunta.trim();
@@ -93,6 +95,7 @@ function Conteudo() {
   // ---- voz: palavra de ativação → roteador de intenções → ação local ou pergunta à analista ----
   const voz = useVozAssistente({
     nome,
+    estilo,
     aoFalarComigo: async (texto) => {
       const it = interpretar(texto);
       switch (it.tipo) {
@@ -142,7 +145,7 @@ function Conteudo() {
           <p className="text-xs text-muted-foreground">Especialista em controle: vigia os processos, explica os números e propõe soluções. Aprende com o seu feedback.</p>
         </div>
       </div>
-      <BarraVoz voz={voz} nome={nome} onNome={salvarNome} />
+      <BarraVoz voz={voz} nome={nome} onNome={salvarNome} estilo={estilo} onEstilo={salvarEstilo} />
       <Tabs value={aba} onValueChange={setAba}>
         <TabsList>
           <TabsTrigger value="radar"><Radar className="size-4 mr-1" /> Radar de atenção</TabsTrigger>
@@ -554,7 +557,7 @@ const ROTULO_VOZ: Record<string, string> = {
   pensando: "Analisando…",
   falando: "Falando…",
 };
-function BarraVoz({ voz, nome, onNome }: { voz: ReturnType<typeof useVozAssistente>; nome: string; onNome: (n: string) => void }) {
+function BarraVoz({ voz, nome, onNome, estilo, onEstilo }: { voz: ReturnType<typeof useVozAssistente>; nome: string; onNome: (n: string) => void; estilo: EstiloVoz; onEstilo: (e: EstiloVoz) => void }) {
   const [editando, setEditando] = useState(false);
   if (!voz.suportado) return <p className="text-xs text-muted-foreground">Voz indisponível neste navegador (use Chrome ou Edge).</p>;
   return (
@@ -571,6 +574,10 @@ function BarraVoz({ voz, nome, onNome }: { voz: ReturnType<typeof useVozAssisten
           {voz.erro ? <span className="text-red-600">{voz.erro}</span> : voz.transcricao ? `“${voz.transcricao}”` : `Ex.: "${nome}, quais são os pontos críticos?" · "${nome}, rodar o radar" · "parar"`}
         </p>
       </div>
+      <select value={estilo} onChange={(e) => onEstilo(e.target.value as EstiloVoz)} className="rounded-md border bg-background px-2 py-1 text-xs" title="Estilo da voz">
+        {(Object.keys(ESTILOS_VOZ) as EstiloVoz[]).map((k) => <option key={k} value={k}>{ESTILOS_VOZ[k].rotulo}</option>)}
+      </select>
+      <Button size="sm" variant="ghost" onClick={() => voz.falar(`Olá. Eu sou ${nome}, sua especialista em controle. Estou pronta.`)} title="Ouvir a voz">Testar voz</Button>
       <Button size="sm" variant={voz.maosLivres ? "default" : "outline"} onClick={voz.alternarMaosLivres}>
         {voz.maosLivres ? <MicOff className="size-4 mr-1" /> : <Mic className="size-4 mr-1" />} {voz.maosLivres ? "Desligar mãos livres" : "Mãos livres"}
       </Button>
