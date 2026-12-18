@@ -10645,6 +10645,76 @@ export type Database = {
         }
         Relationships: []
       }
+      trend_panettone: {
+        Row: {
+          aberta: boolean
+          canal: string
+          created_at: string
+          id: string
+          link: string | null
+          numero: number
+          thread_ts: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          aberta?: boolean
+          canal: string
+          created_at?: string
+          id?: string
+          link?: string | null
+          numero?: number
+          thread_ts?: string | null
+        }
+        Update: {
+          aberta?: boolean
+          canal?: string
+          created_at?: string
+          id?: string
+          link?: string | null
+          numero?: number
+          thread_ts?: string | null
+        }
+        Relationships: []
+      }
+      trend_panettone_envios: {
+        Row: {
+          created_at: string
+          data: string
+          erro: string | null
+          id: string
+          resposta_ts: string | null
+          resumo: Json | null
+          trend_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          data: string
+          erro?: string | null
+          id?: string
+          resposta_ts?: string | null
+          resumo?: Json | null
+          trend_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          data?: string
+          erro?: string | null
+          id?: string
+          resposta_ts?: string | null
+          resumo?: Json | null
+          trend_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "trend_panettone_envios_trend_id_fkey"
+            columns: ["trend_id"]
+            isOneToOne: false
+            referencedRelation: "trend_panettone"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_roles: {
         Row: {
           created_at: string
