@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { BrainCircuit, Loader2, Radar, RefreshCw, Send, ThumbsDown, ThumbsUp, Lock, BookOpen, Plus, ExternalLink, MessageSquarePlus, ListChecks, Check, X, Sparkles, Presentation } from "lucide-react";
+import { BrainCircuit, Loader2, Radar, RefreshCw, Send, ThumbsDown, ThumbsUp, Lock, BookOpen, Plus, ExternalLink, MessageSquarePlus, ListChecks, Check, X, Sparkles, Presentation, Mic, MicOff, Square, AudioLines } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useRole } from "@/hooks/useRole";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MarkdownSimples } from "@/components/ia-controle/MarkdownSimples";
 import { decidirProposta, gerarPlanoAcao, perguntarIaControle, registrarFeedbackIa, rodarRadarAgora } from "@/lib/ia-controle.functions";
 import { gerarApresentacaoIa } from "@/lib/ia-controle-pptx";
+import { interpretar, paraFala, trechoFalado } from "@/lib/ia-controle-voz";
+import { useVozAssistente } from "@/hooks/useVozAssistente";
 
 export const Route = createFileRoute("/_authenticated/ia-controle")({
   component: IaControlePage,
@@ -53,6 +55,84 @@ function IaControlePage() {
 
 function Conteudo() {
   const [aba, setAba] = useState("radar");
+  const qc = useQueryClient();
+  // ---- chat (estado aqui para a voz poder perguntar) ----
+  const [conversaId, setConversaId] = useState(() => crypto.randomUUID());
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [pensando, setPensando] = useState(false);
+  const perguntarFn = useServerFn(perguntarIaControle);
+  const rodarFn = useServerFn(rodarRadarAgora);
+  const [nome, setNome] = useState(() => { try { return localStorage.getItem("ia-controle-nome") || "Controle"; } catch { return "Controle"; } });
+  function salvarNome(n: string) { setNome(n); try { localStorage.setItem("ia-controle-nome", n); } catch { /* sem storage */ } }
+
+  async function perguntar(pergunta: string, porVoz = false) {
+    const q = pergunta.trim();
+    if (!q || pensando) return;
+    setMsgs((m) => [...m, { papel: "user", conteudo: q }]); setPensando(true);
+    if (porVoz) voz.marcarPensando(true);
+    try {
+      const r = await perguntarFn({ data: { conversaId, pergunta: q, voz: porVoz } });
+      setMsgs((m) => [...m, { id: r.id, papel: "assistant", conteudo: r.resposta, consultas: r.consultas }]);
+      if (porVoz) voz.falar(trechoFalado(r.resposta));
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Falha na análise.";
+      setMsgs((m) => [...m, { papel: "assistant", conteudo: `⚠️ ${msg}` }]);
+      if (porVoz) voz.falar(`Não consegui concluir. ${msg}`);
+    } finally { setPensando(false); if (porVoz) voz.marcarPensando(false); }
+  }
+  function novaConversa() { setConversaId(crypto.randomUUID()); setMsgs([]); }
+
+  async function ultimoRadar() {
+    const sb = supabase as any;
+    const { data: exec } = await sb.from("ia_controle_execucoes").select("data, resumo").order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (!exec) return { exec: null, pontos: [] as PontoRadar[] };
+    const { data } = await sb.from("ia_controle_radar").select("titulo, severidade, status").eq("data", exec.data).order("prioridade", { ascending: false });
+    return { exec, pontos: (data ?? []) as PontoRadar[] };
+  }
+
+  // ---- voz: palavra de ativação → roteador de intenções → ação local ou pergunta à analista ----
+  const voz = useVozAssistente({
+    nome,
+    aoFalarComigo: async (texto) => {
+      const it = interpretar(texto);
+      switch (it.tipo) {
+        case "vazio": return;
+        case "parar": voz.pararFala(); return;
+        case "repetir": voz.repetir(); return;
+        case "abrir_aba": setAba(it.aba); voz.falar({ radar: "Abrindo o radar.", planos: "Abrindo os planos de ação.", chat: "Pode perguntar.", memoria: "Abrindo o que eu aprendi." }[it.aba]); return;
+        case "nova_conversa": novaConversa(); setAba("chat"); voz.falar("Nova conversa iniciada."); return;
+        case "ler_resumo": {
+          const { exec } = await ultimoRadar();
+          voz.falar(exec?.resumo ? paraFala(exec.resumo) : "O radar ainda não rodou hoje. Diga: rodar o radar.");
+          return;
+        }
+        case "criticos": {
+          const { pontos } = await ultimoRadar();
+          const crit = pontos.filter((p) => p.severidade === 3 && p.status !== "resolvido" && p.status !== "descartado");
+          voz.falar(crit.length ? `São ${crit.length} pontos críticos. ${crit.slice(0, 4).map((p, i) => `${i + 1}: ${paraFala(p.titulo)}.`).join(" ")}` : "Nenhum ponto crítico em aberto no último radar.");
+          setAba("radar");
+          return;
+        }
+        case "rodar_radar": {
+          setAba("radar"); voz.marcarPensando(true);
+          try {
+            const r = await rodarFn();
+            qc.invalidateQueries({ queryKey: ["ia-controle-radar"] });
+            voz.falar(r.ok ? `Radar atualizado: ${r.pontos} pontos de atenção, ${r.criticos} críticos. Quer que eu leia o resumo?` : `Não consegui rodar o radar. ${r.error ?? ""}`);
+          } catch (e) { voz.falar(`Falha ao rodar o radar. ${e instanceof Error ? e.message : ""}`); }
+          return;
+        }
+        case "apresentacao": {
+          voz.marcarPensando(true);
+          try { await gerarApresentacaoIa(); voz.falar("Apresentação gerada. O arquivo foi baixado."); }
+          catch (e) { voz.falar(e instanceof Error ? e.message : "Não consegui gerar a apresentação."); }
+          return;
+        }
+        case "pergunta": setAba("chat"); await perguntar(it.texto, true); return;
+      }
+    },
+  });
+
   return (
     <div className="space-y-4 p-1">
       <div className="flex items-center gap-3">
@@ -62,6 +142,7 @@ function Conteudo() {
           <p className="text-xs text-muted-foreground">Especialista em controle: vigia os processos, explica os números e propõe soluções. Aprende com o seu feedback.</p>
         </div>
       </div>
+      <BarraVoz voz={voz} nome={nome} onNome={salvarNome} />
       <Tabs value={aba} onValueChange={setAba}>
         <TabsList>
           <TabsTrigger value="radar"><Radar className="size-4 mr-1" /> Radar de atenção</TabsTrigger>
@@ -71,7 +152,7 @@ function Conteudo() {
         </TabsList>
         <TabsContent value="radar"><RadarAba irParaPlanos={() => setAba("planos")} /></TabsContent>
         <TabsContent value="planos"><PlanosAba /></TabsContent>
-        <TabsContent value="chat"><ChatAba /></TabsContent>
+        <TabsContent value="chat"><ChatAba msgs={msgs} pensando={pensando} perguntar={(q) => perguntar(q)} novaConversa={novaConversa} /></TabsContent>
         <TabsContent value="memoria"><MemoriaAba /></TabsContent>
       </Tabs>
     </div>
@@ -201,32 +282,21 @@ function CardPonto({ p, onStatus, onPlano }: { p: PontoRadar; onStatus: (p: Pont
 }
 
 // ---------------- Chat analista ----------------
-function ChatAba() {
-  const [conversaId, setConversaId] = useState(() => crypto.randomUUID());
-  const [msgs, setMsgs] = useState<Msg[]>([]);
+function ChatAba({ msgs, pensando, perguntar: enviar, novaConversa }: { msgs: Msg[]; pensando: boolean; perguntar: (q: string) => void; novaConversa: () => void }) {
   const [texto, setTexto] = useState("");
-  const [pensando, setPensando] = useState(false);
   const fimRef = useRef<HTMLDivElement>(null);
-  const perguntarFn = useServerFn(perguntarIaControle);
   useEffect(() => { fimRef.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs, pensando]);
-
-  async function perguntar(p?: string) {
-    const pergunta = (p ?? texto).trim();
-    if (!pergunta || pensando) return;
-    setTexto(""); setMsgs((m) => [...m, { papel: "user", conteudo: pergunta }]); setPensando(true);
-    try {
-      const r = await perguntarFn({ data: { conversaId, pergunta } });
-      setMsgs((m) => [...m, { id: r.id, papel: "assistant", conteudo: r.resposta, consultas: r.consultas }]);
-    } catch (e) {
-      setMsgs((m) => [...m, { papel: "assistant", conteudo: `⚠️ ${e instanceof Error ? e.message : "Falha na análise."}` }]);
-    } finally { setPensando(false); }
+  function perguntar(p?: string) {
+    const q = (p ?? texto).trim();
+    if (!q || pensando) return;
+    setTexto(""); enviar(q);
   }
 
   return (
     <div className="rounded-xl border bg-card flex flex-col h-[70vh]">
       <div className="flex items-center justify-between border-b px-4 py-2">
         <p className="text-xs text-muted-foreground">A IA consulta os dados do sistema com o seu acesso; todo número vem de uma consulta.</p>
-        <Button size="sm" variant="ghost" onClick={() => { setConversaId(crypto.randomUUID()); setMsgs([]); }}><Plus className="size-4 mr-1" /> Nova conversa</Button>
+        <Button size="sm" variant="ghost" onClick={novaConversa}><Plus className="size-4 mr-1" /> Nova conversa</Button>
       </div>
       <div className="flex-1 overflow-y-auto p-4 space-y-3">
         {msgs.length === 0 && (
@@ -470,6 +540,45 @@ function LinhaProposta({ a, pessoas }: { a: Proposta; pessoas: { id: string; nom
           <Textarea rows={1} value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Por quê? (a IA aprende com isso)" />
           <Button size="sm" variant="destructive" className="self-end" disabled={salvando} onClick={() => decidir(false)}>Confirmar</Button>
         </div>
+      )}
+    </div>
+  );
+}
+
+
+// ---------------- Barra de voz ----------------
+const ROTULO_VOZ: Record<string, string> = {
+  parado: "Toque no microfone para falar",
+  aguardando_ativacao: "Mãos livres: diga o nome para chamar",
+  ouvindo: "Ouvindo…",
+  pensando: "Analisando…",
+  falando: "Falando…",
+};
+function BarraVoz({ voz, nome, onNome }: { voz: ReturnType<typeof useVozAssistente>; nome: string; onNome: (n: string) => void }) {
+  const [editando, setEditando] = useState(false);
+  if (!voz.suportado) return <p className="text-xs text-muted-foreground">Voz indisponível neste navegador (use Chrome ou Edge).</p>;
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-3 py-2">
+      <button type="button" onClick={voz.estado === "falando" ? voz.pararFala : voz.ouvirUmaVez}
+        title={voz.estado === "falando" ? "Parar de falar" : "Falar com a IA"}
+        className={`relative grid size-11 place-items-center rounded-full text-white transition ${voz.estado === "ouvindo" ? "bg-red-600" : voz.estado === "falando" ? "bg-emerald-600" : voz.estado === "pensando" ? "bg-amber-500" : "bg-primary"}`}>
+        {(voz.estado === "ouvindo" || voz.estado === "falando") && <span className="absolute inset-0 animate-ping rounded-full bg-current opacity-20" />}
+        {voz.estado === "falando" ? <Square className="size-4" /> : voz.estado === "pensando" ? <Loader2 className="size-5 animate-spin" /> : voz.estado === "ouvindo" ? <AudioLines className="size-5" /> : <Mic className="size-5" />}
+      </button>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">{ROTULO_VOZ[voz.estado]}</p>
+        <p className="truncate text-xs text-muted-foreground">
+          {voz.erro ? <span className="text-red-600">{voz.erro}</span> : voz.transcricao ? `“${voz.transcricao}”` : `Ex.: "${nome}, quais são os pontos críticos?" · "${nome}, rodar o radar" · "parar"`}
+        </p>
+      </div>
+      <Button size="sm" variant={voz.maosLivres ? "default" : "outline"} onClick={voz.alternarMaosLivres}>
+        {voz.maosLivres ? <MicOff className="size-4 mr-1" /> : <Mic className="size-4 mr-1" />} {voz.maosLivres ? "Desligar mãos livres" : "Mãos livres"}
+      </Button>
+      {editando ? (
+        <input autoFocus defaultValue={nome} maxLength={20} onBlur={(e) => { onNome(e.target.value.trim() || "Controle"); setEditando(false); }}
+          onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} className="w-28 rounded-md border bg-background px-2 py-1 text-xs" />
+      ) : (
+        <button type="button" onClick={() => setEditando(true)} className="text-xs text-muted-foreground underline" title="Nome usado para chamar a IA no modo mãos livres">Chamar de: {nome}</button>
       )}
     </div>
   );

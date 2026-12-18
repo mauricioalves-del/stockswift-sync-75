@@ -8,6 +8,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { createLovableAiGatewayRunIdFetch } from "./ai/run-id.server";
 import { MODELO_IA } from "./cotacao-ia.server";
 import { erroIA } from "./cotacao-ia";
+import { INSTRUCAO_VOZ } from "./ia-controle-voz";
 import { OPS, TABELAS_IA, agregar, aplicarFiltros, instrucoesIA, serieComTendencia, validarColuna, validarTabela, type Filtro, type Medida } from "./ia-controle";
 
 const GATEWAY = "https://ai.gateway.lovable.dev/v1";
@@ -105,7 +106,7 @@ function ferramentas(sb: any, registro: { ferramenta: string; entrada: unknown }
 
 export const perguntarIaControle = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ conversaId: z.string().uuid(), pergunta: z.string().trim().min(2).max(2000) }).parse(d))
+  .inputValidator((d) => z.object({ conversaId: z.string().uuid(), pergunta: z.string().trim().min(2).max(2000), voz: z.boolean().optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as any;
     await exigirAdmin(sb);
@@ -125,7 +126,7 @@ export const perguntarIaControle = createServerFn({ method: "POST" })
     try {
       const r = await generateText({
         model: provider.responses(MODELO_IA),
-        instructions: instrucoesIA(hojeSP(), (lic ?? []).map((l: { texto: string }) => l.texto), exec?.resumo ?? null),
+        instructions: instrucoesIA(hojeSP(), (lic ?? []).map((l: { texto: string }) => l.texto), exec?.resumo ?? null) + (data.voz ? INSTRUCAO_VOZ : ""),
         messages: [
           ...((hist ?? []).slice(-12) as { papel: "user" | "assistant"; conteudo: string }[]).map((m) => ({ role: m.papel, content: m.conteudo })),
           { role: "user" as const, content: data.pergunta },
