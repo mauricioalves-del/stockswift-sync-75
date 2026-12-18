@@ -9,6 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import oncaIcono from "@/assets/onca-icono.png";
+import { comNovaTentativa, mensagemAuth } from "@/lib/auth-erros";
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
@@ -33,9 +34,9 @@ function AuthPage() {
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
-    const { error } = await supabase.auth.signInWithPassword({ email, password: pwd });
+    const { error } = await comNovaTentativa(() => supabase.auth.signInWithPassword({ email: email.trim(), password: pwd }));
     setLoading(false);
-    if (error) return toast.error(error.message);
+    if (error) return toast.error(mensagemAuth(error));
     toast.success("Bem-vindo!");
     let destino: string | null = null;
     try { destino = sessionStorage.getItem("pos-login"); sessionStorage.removeItem("pos-login"); } catch { /* sem storage */ }
@@ -47,27 +48,30 @@ function AuthPage() {
   async function handleSignup(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
-    const { error } = await supabase.auth.signUp({
-      email: sEmail,
-      password: sPwd,
-      options: {
-        emailRedirectTo: window.location.origin,
-        data: { nome: sNome },
-      },
-    });
+    let error: { message?: string; name?: string; status?: number } | null = null;
+    try {
+      ({ error } = await supabase.auth.signUp({
+        email: sEmail,
+        password: sPwd,
+        options: {
+          emailRedirectTo: window.location.origin,
+          data: { nome: sNome },
+        },
+      }));
+    } catch (e) { error = e instanceof Error ? e : { message: String(e) }; }
     setLoading(false);
-    if (error) return toast.error(error.message);
+    if (error) return toast.error(mensagemAuth(error));
     toast.success("Cadastro realizado. Verifique seu e-mail (se confirmação estiver ativa) ou faça login.");
   }
 
   async function handleReset(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(rEmail, {
+    const { error } = await comNovaTentativa(() => supabase.auth.resetPasswordForEmail(rEmail.trim(), {
       redirectTo: `${window.location.origin}/reset-password`,
-    });
+    }));
     setLoading(false);
-    if (error) return toast.error(error.message);
+    if (error) return toast.error(mensagemAuth(error));
     toast.success("E-mail de recuperação enviado.");
   }
 
