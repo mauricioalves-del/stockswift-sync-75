@@ -117,6 +117,9 @@ function ObservacaoCiclica({ inv, podeEditar, onSalvo }: { inv: any; podeEditar:
 
 type Linha = { id: string; codigo_produto: string; descricao: string; lote: string; grupo: string | null; unidade: string | null; origem_item: string; qtd: number | null; identificado: boolean | null; registrado_em: string | null; sistema: number | null; observacao: string | null; criado_por_mim: boolean };
 const TOL_PADRAO = 5;
+const LIMITE_TENTATIVAS = 5;
+const validadeOk = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(new Date(`${d}T12:00:00`).getTime()) && Number(d.slice(0, 4)) >= 2000 && Number(d.slice(0, 4)) <= 2100;
+const dataValidade = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("pt-BR");
 function classe(cont: number, sis: number, tol: number) { if (!sis) return cont === 0 ? "OK" : "POS"; const d = ((cont - sis) / sis) * 100; return Math.abs(d) <= tol ? "OK" : d > 0 ? "POS" : "NEG"; }
 const ROT_CLASSE = {
   OK: ["QUANTIDADE CORRETA", "bg-success text-success-foreground", "border-success bg-success/10"],
@@ -175,7 +178,7 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
   } });
   const [busca, setBusca] = useState(""); const [fGrupo, setFGrupo] = useState(""); const [fFam, setFFam] = useState(""); const [fStatus, setFStatus] = useState(""); const [fManual, setFManual] = useState(false);
   const [val, setVal] = useState<Record<string, string>>({}); const [obs, setObs] = useState<Record<string, string>>({});
-  const [novoLote, setNovoLote] = useState<Record<string, { lote: string; qtd: string } | undefined>>({}); const [add, setAdd] = useState(false); const [correcao, setCorrecao] = useState(false); const [importar, setImportar] = useState(false);
+  const [novoLote, setNovoLote] = useState<Record<string, { lote: string; qtd: string; validade: string } | undefined>>({}); const [add, setAdd] = useState(false); const [correcao, setCorrecao] = useState(false); const [importar, setImportar] = useState(false);
   const recarregar = () => qc.invalidateQueries({ queryKey: ["inv-tarefas", inv.id, fase] });
   const sinaisQ = useQuery({
     queryKey: ["inv-sinalizacao-lotes", inv.id, fase, q.dataUpdatedAt],
@@ -189,6 +192,12 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
   const locaisQ = useQuery({ queryKey: ["inv-locais", inv.id], queryFn: async () => { const r = await sb.rpc("inv_locais", { p_inv: inv.id }); if (r.error) throw r.error; return new Map<string, string>((r.data ?? []).map((x: any) => [x.id, x.local_fisico])); } });
   const enderecosQ = useQuery({ queryKey: ["wms-enderecos-almox", inv.almoxarifado], queryFn: async () => { const r = await sb.from("wms_enderecos").select("codigo, descricao").eq("almoxarifado", inv.almoxarifado).eq("ativo", true).order("codigo"); return (r.data ?? []) as { codigo: string; descricao: string | null }[]; }, staleTime: 300_000 });
   const [loc, setLoc] = useState<Record<string, string>>({});
+  /** Lançamentos de quantidade já feitos em cada lote nesta etapa (máx. LIMITE_TENTATIVAS) e validade dos lotes manuais. */
+  const infoQ = useQuery({ queryKey: ["inv-info-lotes", inv.id, fase, q.dataUpdatedAt], enabled: !!q.data && online, queryFn: async () => {
+    const r = await sb.rpc("inv_info_lotes", { p_inv: inv.id, p_fase: fase }); if (r.error) throw r.error;
+    return new Map<string, { tentativas: number; validade: string | null }>((r.data ?? []).map((x: any) => [x.id, { tentativas: Number(x.tentativas ?? 0), validade: x.validade ?? null }])); } });
+  const tentativas = (l: Linha) => infoQ.data?.get(l.id)?.tentativas ?? 0;
+  const bloqueado = (l: Linha) => tentativas(l) >= LIMITE_TENTATIVAS;
   // calculadora flutuante: trabalha sobre o último lote selecionado (foco na quantidade) e devolve o resultado para ele
   const [calcAberta, setCalcAberta] = useState(false); const [ultimoLote, setUltimoLote] = useState<string | null>(null); const [calcSku, setCalcSku] = useState<string | null>(null);
   const loteCalc = ultimoLote ? linhas.find((l) => l.id === ultimoLote) ?? null : null;
@@ -214,18 +223,23 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
   async function salvarLinha(l: Linha, identSku: boolean | null, valor?: string) {
     const v = valor ?? val[l.id]; if (v == null) return; const qtd = Number(String(v).replace(",", "."));
     if (v === "" || !(qtd >= 0)) { feedback("erro"); return toast.error("Quantidade inválida."); }
+    if (fase !== "recontagem" && l.qtd != null && Number(l.qtd) === qtd) { setVal((s) => { const n = { ...s }; delete n[l.id]; return n; }); return; }
+    if (bloqueado(l)) { feedback("erro"); setVal((s) => { const n = { ...s }; delete n[l.id]; return n; }); return toast.error(`Limite de ${LIMITE_TENTATIVAS} lançamentos atingido neste lote: o campo está bloqueado.`); }
     if (fase === "recontagem" && identSku == null) { feedback("erro"); return toast.error("Marque se o produto foi identificado na 2ª contagem (Sim/Não)."); }
     const args = { p_item: l.id, p_fase: fase, p_qtd: qtd, p_identificado: fase === "recontagem" ? identSku : null, p_obs: null };
     const offline = () => { guardar({ tipo: "registrar", chave: chaveRegistrar(l.id, fase, "qtd"), inv: inv.id, item: l.id, fase, qtd, identificado: args.p_identificado, obs: null, em: new Date().toISOString() }); setVal((s) => { const n = { ...s }; delete n[l.id]; return n; }); };
     if (!navigator.onLine) return offline();
     let r: any; try { r = await sb.rpc("inv_registrar", args); } catch (e) { r = { error: e }; }
     if (r.error && ehFalhaDeRede(r.error)) return offline();
-    if (r.error) { feedback("erro"); return toast.error(r.error.message); }
+    if (r.error) { feedback("erro"); if (/Limite de \d+ lançamentos/.test(r.error.message)) { setVal((s) => { const n = { ...s }; delete n[l.id]; return n; }); recarregar(); } return toast.error(r.error.message); }
     if (r.data === "OK") { feedback("ok"); toast.success("Dentro da tolerância"); }
     else if (r.data === "DIVERGENTE") { feedback("divergente"); toast.warning(fase === "recontagem" ? "Ainda divergente — confira antes de seguir" : inv.fluxo_auditado !== false ? "Divergência — SKU enviado para a recontagem de outra pessoa. Se digitou errado, corrija agora (antes da recontagem começar)." : "Divergência — reconfira a contagem deste SKU"); }
     else if (r.data === "RECONTADO") { feedback("ok"); toast.success("SKU recontado e registrado."); }
     else if (r.data === "RESOLVIDO_TERCEIRA") { feedback("ok"); toast.success("3ª contagem do SKU registrada."); }
     else feedback("salvo");
+    const resta = LIMITE_TENTATIVAS - (tentativas(l) + 1);
+    if (resta === 1) toast.warning("Atenção: resta 1 lançamento para este lote. Depois disso o campo será bloqueado.");
+    else if (resta <= 0) toast.warning(`Limite de ${LIMITE_TENTATIVAS} lançamentos atingido: o campo deste lote foi bloqueado.`);
     setVal((s) => { const n = { ...s }; delete n[l.id]; return n; }); recarregar();
   }
   async function salvarObs(x: typeof porSku[number]) { const o = obs[x.sku]; if (o == null) return; const item = x.ls[0].id;
@@ -235,13 +249,16 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
     if (r.error && ehFalhaDeRede(r.error)) return offline(); if (r.error) return toast.error(r.error.message); recarregar(); }
   async function salvarNovoLote(x: typeof porSku[number]) {
     const n = novoLote[x.sku]; if (!n) return; const qtd = Number(n.qtd.replace(",", ".")); if (!n.lote.trim() || n.qtd === "" || !(qtd >= 0)) { feedback("erro"); return toast.error("Informe lote e quantidade."); }
+    const validade = n.validade || null; if (validade && !validadeOk(validade)) { feedback("erro"); return toast.error("Data de validade inválida."); }
     const idt = true;
     const pIdt = fase === "recontagem" ? idt ?? null : null;
-    const offline = () => { guardar({ tipo: "manual", chave: chaveManual(inv.id, x.sku, n.lote, fase), inv: inv.id, codigo: x.sku, lote: n.lote.trim(), qtd, fase, identificado: pIdt, em: new Date().toISOString() }); setNovoLote({ ...novoLote, [x.sku]: undefined }); };
+    const offline = () => { guardar({ tipo: "manual", chave: chaveManual(inv.id, x.sku, n.lote, fase), inv: inv.id, codigo: x.sku, lote: n.lote.trim(), qtd, fase, identificado: pIdt, validade, em: new Date().toISOString() }); setNovoLote({ ...novoLote, [x.sku]: undefined }); };
     if (!navigator.onLine) return offline();
     let r: any; try { r = await sb.rpc("inv_adicionar_manual", { p_inv: inv.id, p_codigo: x.sku, p_lote: n.lote.trim(), p_qtd: qtd, p_fase: fase, p_identificado: pIdt }); } catch (e) { r = { error: e }; }
     if (r.error && ehFalhaDeRede(r.error)) return offline();
-    if (r.error) { feedback("erro"); return toast.error(r.error.message); } feedback("salvo"); setNovoLote({ ...novoLote, [x.sku]: undefined }); recarregar();
+    if (r.error) { feedback("erro"); return toast.error(r.error.message); }
+    if (validade && r.data) { const rv = await sb.rpc("inv_definir_validade", { p_item: r.data, p_validade: validade }); if (rv.error) toast.error(`Lote incluído, mas a validade não foi gravada: ${rv.error.message}`); }
+    feedback("salvo"); setNovoLote({ ...novoLote, [x.sku]: undefined }); recarregar();
   }
   async function remover(l: Linha) { if (!confirm(`Remover o lote ${l.lote || "(sem lote)"} incluído manualmente?`)) return; const r = await sb.rpc("inv_remover_manual", { p_item: l.id }); if (r.error) return toast.error(r.error.message); recarregar(); }
   async function concluir() { if (fila.length) return toast.error("Aguarde o envio dos lançamentos feitos sem sinal antes de concluir."); if (k.pend > 0 && !confirm(`Faltam ${k.pend} SKU(s). Concluir mesmo assim?`)) return; const r = await sb.rpc("inv_concluir", { p_inv: inv.id, p_fase: fase }); if (r.error) return toast.error(r.error.message); toast.success("Etapa da sua dupla concluída."); if (fase === "recontagem") setCorrecao(true); }
@@ -254,14 +271,16 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
       <div key={l.id} data-lote={l.lote} data-sinal={c ?? "PENDENTE"} className={`rounded-lg border border-l-4 p-2.5 ${c ? ROT_CLASSE[c][2] : "bg-background"}`}>
         <div className="flex items-center gap-2"><button type="button" onClick={() => selecionarLote(l)} title={calcAberta && calcSku === l.codigo_produto ? "Usar este lote na calculadora" : calcAberta ? "A calculadora está em outro produto: use o ícone da calculadora desta linha" : "Selecionar este lote (a calculadora usa o lote selecionado)"} className={`min-w-0 flex-1 truncate rounded-md px-2 py-1 text-left font-mono text-[11px] ${c ? ROT_CLASSE[c][1] : "bg-muted"} ${ultimoLote === l.id && calcAberta ? "ring-2 ring-primary" : ""}`}>{l.lote || "sem lote"}</button>{l.origem_item === "manual" && aberta && l.criado_por_mim && <button className="grid size-8 shrink-0 place-items-center" onClick={() => remover(l)} title="Remover lote manual" aria-label={`Remover lote ${l.lote || "sem lote"}`}><Trash2 className="size-4 text-muted-foreground" /></button>}</div>
         <div className="mt-2 grid gap-2 min-[420px]:grid-cols-[120px_minmax(0,1fr)] sm:flex">
-          <label className="min-w-0 text-[10px] font-semibold uppercase text-muted-foreground">Quantidade<Input disabled={!aberta} inputMode="decimal" className="mt-1 h-11 w-full text-base sm:h-9 sm:w-32 sm:text-sm" placeholder="Qtd" value={val[l.id] ?? (l.qtd != null ? String(l.qtd) : "")} onFocus={() => selecionarLote(l)} onChange={(e) => setVal({ ...val, [l.id]: e.target.value })} onBlur={() => salvarLinha(l, true)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} /></label>
+          <label className="min-w-0 text-[10px] font-semibold uppercase text-muted-foreground">Quantidade<Input disabled={!aberta || bloqueado(l)} title={bloqueado(l) ? `Bloqueado: ${LIMITE_TENTATIVAS} lançamentos já feitos neste lote` : undefined} inputMode="decimal" className="mt-1 h-11 w-full text-base sm:h-9 sm:w-32 sm:text-sm" placeholder="Qtd" value={val[l.id] ?? (l.qtd != null ? String(l.qtd) : "")} onFocus={() => selecionarLote(l)} onChange={(e) => setVal({ ...val, [l.id]: e.target.value })} onBlur={() => salvarLinha(l, true)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} /></label>
           <label className="min-w-0 flex-1 text-[10px] font-semibold uppercase text-muted-foreground">Local no estoque<Input disabled={visaoAdministrativa} className="mt-1 h-11 w-full text-base sm:h-9 sm:text-sm" list="wms-enderecos" placeholder={enderecosQ.data?.length ? "Endereço WMS (ex.: B2)" : "Ex.: Rua A, prateleira 2"} title="Onde o produto está — use o endereço cadastrado no WMS (rua + nível)" value={loc[l.id] ?? locaisQ.data?.get(l.id) ?? ""} onChange={(e) => setLoc({ ...loc, [l.id]: e.target.value })} onBlur={() => salvarLocal(l)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} /></label><datalist id="wms-enderecos">{(enderecosQ.data ?? []).map((e) => <option key={e.codigo} value={e.codigo}>{e.descricao ?? ""}</option>)}</datalist>
         </div>
         {l.sistema != null && <div className="mt-2 text-[11px] text-muted-foreground">Saldo Sistema: <b>{num(l.sistema)}</b></div>}
+        {tentativas(l) > 0 && <div className={`mt-1 text-[11px] ${bloqueado(l) ? "font-semibold text-red-600" : tentativas(l) >= LIMITE_TENTATIVAS - 1 ? "font-semibold text-amber-600" : "text-muted-foreground"}`}>{bloqueado(l) ? `Campo bloqueado: ${LIMITE_TENTATIVAS} de ${LIMITE_TENTATIVAS} lançamentos feitos` : `Lançamentos: ${tentativas(l)} de ${LIMITE_TENTATIVAS}`}</div>}
+        {infoQ.data?.get(l.id)?.validade && <div className="mt-1 text-[11px] text-muted-foreground">Validade: <b>{dataValidade(infoQ.data.get(l.id)!.validade!)}</b></div>}
         <div className="mt-1 flex flex-wrap items-center gap-1">{c && <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${ROT_CLASSE[c][1]}`}>{ROT_CLASSE[c][0]}</span>}{l.origem_item === "manual" && <span className="rounded bg-amber-100 px-1 text-[10px] text-amber-800">lote manual</span>}</div>
       </div>); })}
-    {aberta && (novoLote[x.sku] ? <div className="grid grid-cols-[minmax(0,1fr)_80px_auto] items-end gap-2"><label className="min-w-0 text-[10px] font-semibold uppercase text-muted-foreground">Novo lote<Input className="mt-1 h-10" placeholder="Lote" value={novoLote[x.sku]!.lote} onChange={(e) => setNovoLote({ ...novoLote, [x.sku]: { ...novoLote[x.sku]!, lote: e.target.value } })} /></label><label className="text-[10px] font-semibold uppercase text-muted-foreground">Qtd.<Input inputMode="decimal" className="mt-1 h-10" placeholder="0" value={novoLote[x.sku]!.qtd} onChange={(e) => setNovoLote({ ...novoLote, [x.sku]: { ...novoLote[x.sku]!, qtd: e.target.value } })} /></label><Button className="h-10" size="sm" onClick={() => salvarNovoLote(x)}>OK</Button></div>
-      : <Button size="sm" variant="secondary" className="h-10 w-full" onClick={() => setNovoLote({ ...novoLote, [x.sku]: { lote: "", qtd: "" } })}><Plus className="mr-1 size-4" />Adicionar lote manual</Button>)}
+    {aberta && (novoLote[x.sku] ? <div className="grid grid-cols-[minmax(0,1fr)_80px] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_80px_140px_auto]"><label className="min-w-0 text-[10px] font-semibold uppercase text-muted-foreground">Novo lote<Input className="mt-1 h-10" placeholder="Lote" value={novoLote[x.sku]!.lote} onChange={(e) => setNovoLote({ ...novoLote, [x.sku]: { ...novoLote[x.sku]!, lote: e.target.value } })} /></label><label className="text-[10px] font-semibold uppercase text-muted-foreground">Qtd.<Input inputMode="decimal" className="mt-1 h-10" placeholder="0" value={novoLote[x.sku]!.qtd} onChange={(e) => setNovoLote({ ...novoLote, [x.sku]: { ...novoLote[x.sku]!, qtd: e.target.value } })} /></label><label className="min-w-0 text-[10px] font-semibold uppercase text-muted-foreground">Validade<Input type="date" className="mt-1 h-10" value={novoLote[x.sku]!.validade} onChange={(e) => setNovoLote({ ...novoLote, [x.sku]: { ...novoLote[x.sku]!, validade: e.target.value } })} /></label><Button className="h-10" size="sm" onClick={() => salvarNovoLote(x)}>OK</Button></div>
+      : <Button size="sm" variant="secondary" className="h-10 w-full" onClick={() => setNovoLote({ ...novoLote, [x.sku]: { lote: "", qtd: "", validade: "" } })}><Plus className="mr-1 size-4" />Adicionar lote manual</Button>)}
     <div className="text-[11px] text-muted-foreground">Total contado: <b>{num(x.total)}</b>{verSistema && <> · Total Sistema: <b>{num(x.sis)}</b></>}</div>
     <Input disabled={!aberta} className="h-10 text-sm sm:h-8 sm:text-xs" placeholder="Observação desta linha" value={obs[x.sku] ?? x.obs} onChange={(e) => setObs({ ...obs, [x.sku]: e.target.value })} onBlur={() => salvarObs(x)} />
   </div>;
@@ -324,7 +343,7 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
 }
 
 function AdicionarManual({ inv, fase, aberto, onFechar, onOk }: { inv: any; fase: string; aberto: boolean; onFechar: () => void; onOk: () => void }) {
-  const [termo, setTermo] = useState(""); const [res, setRes] = useState<any[]>([]); const [sel, setSel] = useState<any>(null); const [lote, setLote] = useState(""); const [qtd, setQtd] = useState(""); const [ident, setIdent] = useState(true);
+  const [termo, setTermo] = useState(""); const [res, setRes] = useState<any[]>([]); const [sel, setSel] = useState<any>(null); const [lote, setLote] = useState(""); const [qtd, setQtd] = useState(""); const [validade, setValidade] = useState(""); const [ident, setIdent] = useState(true);
   async function buscar() {
     if (termo.trim().length < 2) return;
     const t = termo.trim().replace(/[%,]/g, "");
@@ -334,15 +353,18 @@ function AdicionarManual({ inv, fase, aberto, onFechar, onOk }: { inv: any; fase
   }
   async function incluir() {
     const n = Number(qtd.replace(",", ".")); if (!sel || !(n >= 0) || qtd === "") return toast.error("Escolha o produto e informe a quantidade.");
+    if (validade && !validadeOk(validade)) return toast.error("Data de validade inválida.");
     const r = await sb.rpc("inv_adicionar_manual", { p_inv: inv.id, p_codigo: sel.codigo, p_lote: lote.trim(), p_qtd: n, p_fase: fase, p_identificado: fase === "recontagem" ? true : null });
-    if (r.error) return toast.error(r.error.message); toast.success("Produto incluído na lista da sua dupla."); setSel(null); setTermo(""); setRes([]); setLote(""); setQtd(""); onOk(); onFechar();
+    if (r.error) return toast.error(r.error.message);
+    if (validade && r.data) { const rv = await sb.rpc("inv_definir_validade", { p_item: r.data, p_validade: validade }); if (rv.error) toast.error(`Produto incluído, mas a validade não foi gravada: ${rv.error.message}`); }
+    toast.success("Produto incluído na lista da sua dupla."); setSel(null); setTermo(""); setRes([]); setLote(""); setQtd(""); setValidade(""); onOk(); onFechar();
   }
   return (
     <Dialog open={aberto} onOpenChange={(v) => !v && onFechar()}><DialogContent className="max-w-lg"><DialogHeader><DialogTitle>Incluir produto fora da lista</DialogTitle></DialogHeader>
       <p className="text-xs text-muted-foreground">Busca em todo o cadastro, inclusive produtos zerados ou sem estoque neste almoxarifado.</p>
       <div className="flex gap-2"><Input placeholder="Código ou descrição" value={termo} onChange={(e) => setTermo(e.target.value)} onKeyDown={(e) => e.key === "Enter" && buscar()} /><Button variant="outline" onClick={buscar}><Search className="size-4" /></Button></div>
       <div className="max-h-56 divide-y overflow-y-auto rounded border">{res.map((p) => <button key={p.codigo} onClick={() => setSel(p)} className={`block w-full px-2 py-1.5 text-left text-sm hover:bg-muted ${sel?.codigo === p.codigo ? "bg-muted font-semibold" : ""}`}>{p.codigo} · {p.descricao}</button>)}</div>
-      {sel && <div className="grid grid-cols-2 gap-2"><Input placeholder="Lote (opcional)" value={lote} onChange={(e) => setLote(e.target.value)} /><Input placeholder="Quantidade contada" inputMode="decimal" value={qtd} onChange={(e) => setQtd(e.target.value)} />
+      {sel && <div className="grid grid-cols-2 gap-2"><Input placeholder="Lote (opcional)" value={lote} onChange={(e) => setLote(e.target.value)} /><Input placeholder="Quantidade contada" inputMode="decimal" value={qtd} onChange={(e) => setQtd(e.target.value)} /><label className="col-span-2 text-[11px] font-semibold text-muted-foreground">Data de validade (opcional)<Input type="date" className="mt-1" value={validade} onChange={(e) => setValidade(e.target.value)} /></label>
         </div>}
       <div className="flex justify-end"><Button onClick={incluir} disabled={!sel}>Incluir</Button></div>
     </DialogContent></Dialog>
