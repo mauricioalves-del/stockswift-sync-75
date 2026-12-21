@@ -1,7 +1,7 @@
 // Fila offline da Contagem de Inventário: lançamentos feitos sem sinal ficam no aparelho
 // e sobem na ordem em que foram feitos quando a conexão volta.
 export type OpRegistrar = { tipo: "registrar"; chave: string; inv: string; item: string; fase: string; qtd: number | null; identificado: boolean | null; obs: string | null; em: string };
-export type OpManual = { tipo: "manual"; chave: string; inv: string; codigo: string; lote: string; qtd: number; fase: string; identificado: boolean | null; em: string };
+export type OpManual = { tipo: "manual"; chave: string; inv: string; codigo: string; lote: string; qtd: number; fase: string; identificado: boolean | null; validade?: string | null; em: string };
 export type OpOffline = OpRegistrar | OpManual;
 
 const KEY = "inv-offline-fila-v1";
@@ -54,6 +54,10 @@ export async function enviarFila(sb: any, onErroRegra: (msg: string) => void): P
           : await sb.rpc("inv_adicionar_manual", { p_inv: op.inv, p_codigo: op.codigo, p_lote: op.lote, p_qtd: op.qtd, p_fase: op.fase, p_identificado: op.identificado });
       } catch (e) { if (ehFalhaDeRede(e)) break; r = { error: e }; }
       if (r?.error && ehFalhaDeRede(r.error)) break;
+      if (!r?.error && op.tipo === "manual" && op.validade && r?.data) {
+        const rv = await sb.rpc("inv_definir_validade", { p_item: r.data, p_validade: op.validade }).catch((e: unknown) => ({ error: e }));
+        if (rv?.error) onErroRegra(`validade do lote ${op.lote} não gravada: ${String((rv.error as any).message ?? rv.error)}`);
+      }
       if (r?.error) onErroRegra(String(r.error.message ?? r.error)); else ok++;
       gravarFila(lerFila().filter((o) => !(o.chave === op.chave && o.em === op.em)));
     }
