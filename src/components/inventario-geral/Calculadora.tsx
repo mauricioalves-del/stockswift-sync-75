@@ -74,6 +74,13 @@ export function CalculadoraFlutuante({ alvo, lotes = [], podeAplicar, onAplicar,
     window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
   }, [min, res]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // clicar/tocar fora da calculadora aberta fecha a calculadora (minimizada ela fica no canto até ser reaberta)
+  useEffect(() => {
+    if (min) return;
+    const fora = (e: PointerEvent) => { const c = caixa.current; if (c && e.target instanceof Node && !c.contains(e.target)) onFechar(); };
+    document.addEventListener("pointerdown", fora, true); return () => document.removeEventListener("pointerdown", fora, true);
+  }, [min, onFechar]);
+
   const inicio = (e: React.PointerEvent) => {
     const r = caixa.current?.getBoundingClientRect(); if (!r) return;
     arraste.current = { dx: e.clientX - r.left, dy: e.clientY - r.top };
