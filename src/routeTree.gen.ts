@@ -86,6 +86,7 @@ import { Route as AuthenticatedGestaoPlanoIntegracaoRouteImport } from './routes
 import { Route as AuthenticatedGestaoPreInventarioRouteImport } from './routes/_authenticated/gestao.pre-inventario'
 import { Route as AuthenticatedInventarioGeralIndexRouteImport } from './routes/_authenticated/inventario-geral.index'
 import { Route as AuthenticatedInventarioGeralIdRouteImport } from './routes/_authenticated/inventario-geral.$id'
+import { Route as AuthenticatedInventarioTrendIdRouteImport } from './routes/_authenticated/inventario-trend.$id'
 import { Route as AuthenticatedLogisticaIndexRouteImport } from './routes/_authenticated/logistica.index'
 import { Route as AuthenticatedLogisticaCadastrosRouteImport } from './routes/_authenticated/logistica.cadastros'
 import { Route as AuthenticatedLogisticaCotacoesRouteImport } from './routes/_authenticated/logistica.cotacoes'
@@ -580,6 +581,12 @@ const AuthenticatedInventarioGeralIdRoute =
     path: '/inventario-geral/$id',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedInventarioTrendIdRoute =
+  AuthenticatedInventarioTrendIdRouteImport.update({
+    id: '/inventario-trend/$id',
+    path: '/inventario-trend/$id',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedLogisticaIndexRoute =
   AuthenticatedLogisticaIndexRouteImport.update({
     id: '/logistica/',
@@ -977,6 +984,7 @@ export interface FileRoutesByFullPath {
   '/gestao/plano-integracao': typeof AuthenticatedGestaoPlanoIntegracaoRoute
   '/gestao/pre-inventario': typeof AuthenticatedGestaoPreInventarioRoute
   '/inventario-geral/$id': typeof AuthenticatedInventarioGeralIdRoute
+  '/inventario-trend/$id': typeof AuthenticatedInventarioTrendIdRoute
   '/logistica/cadastros': typeof AuthenticatedLogisticaCadastrosRoute
   '/logistica/cotacoes': typeof AuthenticatedLogisticaCotacoesRoute
   '/logistica/lotes': typeof AuthenticatedLogisticaLotesRoute
@@ -1109,6 +1117,7 @@ export interface FileRoutesByTo {
   '/gestao/plano-integracao': typeof AuthenticatedGestaoPlanoIntegracaoRoute
   '/gestao/pre-inventario': typeof AuthenticatedGestaoPreInventarioRoute
   '/inventario-geral/$id': typeof AuthenticatedInventarioGeralIdRoute
+  '/inventario-trend/$id': typeof AuthenticatedInventarioTrendIdRoute
   '/logistica/cadastros': typeof AuthenticatedLogisticaCadastrosRoute
   '/logistica/cotacoes': typeof AuthenticatedLogisticaCotacoesRoute
   '/logistica/lotes': typeof AuthenticatedLogisticaLotesRoute
@@ -1243,6 +1252,7 @@ export interface FileRoutesById {
   '/_authenticated/gestao/plano-integracao': typeof AuthenticatedGestaoPlanoIntegracaoRoute
   '/_authenticated/gestao/pre-inventario': typeof AuthenticatedGestaoPreInventarioRoute
   '/_authenticated/inventario-geral/$id': typeof AuthenticatedInventarioGeralIdRoute
+  '/_authenticated/inventario-trend/$id': typeof AuthenticatedInventarioTrendIdRoute
   '/_authenticated/logistica/cadastros': typeof AuthenticatedLogisticaCadastrosRoute
   '/_authenticated/logistica/cotacoes': typeof AuthenticatedLogisticaCotacoesRoute
   '/_authenticated/logistica/lotes': typeof AuthenticatedLogisticaLotesRoute
@@ -1377,6 +1387,7 @@ export interface FileRouteTypes {
     | '/gestao/plano-integracao'
     | '/gestao/pre-inventario'
     | '/inventario-geral/$id'
+    | '/inventario-trend/$id'
     | '/logistica/cadastros'
     | '/logistica/cotacoes'
     | '/logistica/lotes'
@@ -1509,6 +1520,7 @@ export interface FileRouteTypes {
     | '/gestao/plano-integracao'
     | '/gestao/pre-inventario'
     | '/inventario-geral/$id'
+    | '/inventario-trend/$id'
     | '/logistica/cadastros'
     | '/logistica/cotacoes'
     | '/logistica/lotes'
@@ -1642,6 +1654,7 @@ export interface FileRouteTypes {
     | '/_authenticated/gestao/plano-integracao'
     | '/_authenticated/gestao/pre-inventario'
     | '/_authenticated/inventario-geral/$id'
+    | '/_authenticated/inventario-trend/$id'
     | '/_authenticated/logistica/cadastros'
     | '/_authenticated/logistica/cotacoes'
     | '/_authenticated/logistica/lotes'
@@ -2262,6 +2275,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedInventarioGeralIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/inventario-trend/$id': {
+      id: '/_authenticated/inventario-trend/$id'
+      path: '/inventario-trend/$id'
+      fullPath: '/inventario-trend/$id'
+      preLoaderRoute: typeof AuthenticatedInventarioTrendIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/logistica/': {
       id: '/_authenticated/logistica/'
       path: '/logistica'
@@ -2727,6 +2747,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedGestaoPlanoIntegracaoRoute: typeof AuthenticatedGestaoPlanoIntegracaoRoute
   AuthenticatedGestaoPreInventarioRoute: typeof AuthenticatedGestaoPreInventarioRoute
   AuthenticatedInventarioGeralIdRoute: typeof AuthenticatedInventarioGeralIdRoute
+  AuthenticatedInventarioTrendIdRoute: typeof AuthenticatedInventarioTrendIdRoute
   AuthenticatedLogisticaCadastrosRoute: typeof AuthenticatedLogisticaCadastrosRoute
   AuthenticatedLogisticaCotacoesRoute: typeof AuthenticatedLogisticaCotacoesRoute
   AuthenticatedLogisticaLotesRoute: typeof AuthenticatedLogisticaLotesRoute
@@ -2869,6 +2890,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
     AuthenticatedGestaoPlanoIntegracaoRoute,
   AuthenticatedGestaoPreInventarioRoute: AuthenticatedGestaoPreInventarioRoute,
   AuthenticatedInventarioGeralIdRoute: AuthenticatedInventarioGeralIdRoute,
+  AuthenticatedInventarioTrendIdRoute: AuthenticatedInventarioTrendIdRoute,
   AuthenticatedLogisticaCadastrosRoute: AuthenticatedLogisticaCadastrosRoute,
   AuthenticatedLogisticaCotacoesRoute: AuthenticatedLogisticaCotacoesRoute,
   AuthenticatedLogisticaLotesRoute: AuthenticatedLogisticaLotesRoute,
