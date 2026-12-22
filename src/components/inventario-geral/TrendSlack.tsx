@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { enviarTrendInventario } from "@/lib/inventario-slack.functions";
+import { enviarTrendInventario, listarCanaisSlack } from "@/lib/inventario-slack.functions";
 import { brl, pct } from "@/lib/inventario-slack";
 import { dataHora, sb } from "./comum";
 
@@ -42,6 +42,9 @@ export function TrendSlackBotao({ inv }: { inv: { id: string; numero: number; ti
 function TrendSlackDialog({ inv, trends, onFechar }: { inv: { id: string; numero: number; titulo: string; status: string }; trends: TrendInv[]; onFechar: () => void }) {
   const qc = useQueryClient();
   const enviar = useServerFn(enviarTrendInventario);
+  const listar = useServerFn(listarCanaisSlack);
+  const canaisQ = useQuery({ queryKey: ["slack-canais"], staleTime: 5 * 60_000, retry: false, queryFn: async () => (await listar()).canais });
+  const [buscaCanal, setBuscaCanal] = useState("");
   const [canal, setCanal] = useState(""); const [obs, setObs] = useState(""); const [resp, setResp] = useState<string[]>([]); const [busca, setBusca] = useState("");
   const [enviando, setEnviando] = useState(false);
   const cad = useQuery({ queryKey: ["inv-trend-cadastro"], queryFn: async () => {
@@ -60,7 +63,8 @@ function TrendSlackDialog({ inv, trends, onFechar }: { inv: { id: string; numero
   const pendente = trends.find((t) => t.status === "PENDENTE" && !t.erro);
 
   async function confirmar() {
-    if (!canal.trim()) return toast.error("Informe o canal do Slack (ex.: #inventario ou o ID do canal).");
+    if (!canal.trim()) return toast.error("Escolha o canal do Slack.");
+    if (/^https?:\/\//i.test(canal.trim()) || canal.includes("hooks.slack.com")) return toast.error("Esse é um link de webhook: aqui vai o canal do Slack. Escolha o canal na lista.");
     if (!resp.length && !confirm("Nenhum responsável escolhido: qualquer pessoa da gestão poderá aprovar ou reprovar o ajuste. Continuar?")) return;
     if (pendente && !confirm(`A Trend #${pendente.numero} deste inventário ainda está aguardando aprovação. Criar uma nova Trend mesmo assim?`)) return;
     setEnviando(true);
@@ -81,10 +85,26 @@ function TrendSlackDialog({ inv, trends, onFechar }: { inv: { id: string; numero
           <DialogDescription>Cria uma thread com a visão executiva (acuracidade item a item, ponderada por quantidade e por valor, valor divergente), a lista de divergências por SKU e os botões para o responsável aprovar ou reprovar o ajuste.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <label className="block text-xs font-semibold text-muted-foreground">Canal do Slack
-            <Input className="mt-1" value={canal} onChange={(e) => setCanal(e.target.value)} placeholder="#inventario ou ID do canal (C0123…)" />
-            <span className="mt-1 block font-normal">O app do Slack precisa estar no canal. O último canal usado fica como padrão.</span>
-          </label>
+          <div>
+            <div className="text-xs font-semibold text-muted-foreground">Canal do Slack</div>
+            {canaisQ.data ? (() => {
+              const atual = canaisQ.data.find((c) => c.id === canal || c.nome === canal.replace(/^#/, ""));
+              const t = buscaCanal.trim().toLowerCase().replace(/^#/, "");
+              const lista = canaisQ.data.filter((c) => !t || c.nome.toLowerCase().includes(t)).slice(0, 80);
+              return <>
+                <div className="mt-1 rounded-md border bg-muted/40 px-3 py-2 text-sm">{atual ? <><b>#{atual.nome}</b>{atual.privado && " 🔒"}{!atual.membro && <span className="ml-2 text-xs font-semibold text-amber-600">o app não está neste canal: convide-o antes de enviar</span>}</> : canal ? <span>{canal} <span className="text-xs text-muted-foreground">(fora da lista)</span></span> : <span className="text-muted-foreground">Escolha um canal abaixo</span>}</div>
+                <div className="relative mt-1"><Search className="absolute left-2 top-2.5 size-4 text-muted-foreground" /><Input className="pl-8" placeholder="Buscar canal" value={buscaCanal} onChange={(e) => setBuscaCanal(e.target.value)} /></div>
+                <div className="mt-1 max-h-36 overflow-y-auto rounded-md border">{lista.length ? lista.map((c) => (
+                  <button key={c.id} type="button" onClick={() => setCanal(c.id)} className={`flex w-full items-center gap-2 border-b px-2 py-1.5 text-left text-sm last:border-b-0 hover:bg-muted/50 ${atual?.id === c.id ? "bg-primary/10 font-semibold" : ""}`}>
+                    <span>#{c.nome}{c.privado && " 🔒"}</span>{!c.membro && <span className="ml-auto text-[11px] text-muted-foreground">app fora do canal</span>}
+                  </button>)) : <p className="p-2 text-xs text-muted-foreground">Nenhum canal encontrado.</p>}</div>
+                <span className="mt-1 block text-[11px] text-muted-foreground">Canais em que o app já está aparecem primeiro. O último canal usado fica como padrão.</span>
+              </>;
+            })() : <>
+              <Input className="mt-1" value={canal} onChange={(e) => setCanal(e.target.value)} placeholder="Nome do canal (ex.: inventario) ou ID (C0123…)" />
+              <span className="mt-1 block text-[11px] text-muted-foreground">{canaisQ.isLoading ? "Carregando os canais do Slack…" : "Não foi possível listar os canais: digite o nome ou o ID do canal (não o link de webhook)."} O app do Slack precisa estar no canal.</span>
+            </>}
+          </div>
           <div>
             <div className="text-xs font-semibold text-muted-foreground">Responsável(is) pela aprovação do ajuste</div>
             {resp.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{resp.map((id) => <button key={id} type="button" className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold" onClick={() => setResp(resp.filter((x) => x !== id))} title="Remover">{nome(id)} ×</button>)}</div>}
@@ -119,7 +139,7 @@ function HistoricoTrends({ trends }: { trends: TrendInv[] }) {
       <div className="divide-y text-xs">{trends.map((t) => (
         <div key={t.id} className="flex flex-wrap items-center gap-2 px-2 py-1.5">
           {t.link ? <a className="font-semibold underline" href={t.link} target="_blank" rel="noreferrer">Trend #{t.numero}</a> : <b>Trend #{t.numero}</b>}
-          <span className="text-muted-foreground">{dataHora(t.created_at)} · {t.canal}</span>
+          <span className="text-muted-foreground">{dataHora(t.created_at)}{/^https?:/.test(t.canal) ? "" : ` · ${t.canal}`}</span>
           {t.erro ? <span className="rounded bg-red-100 px-1.5 py-0.5 font-semibold text-red-800" title={t.erro}>falhou no envio</span>
             : <span className={`rounded px-1.5 py-0.5 font-semibold ${COR_STATUS[t.status]}`}>{ROTULO_STATUS[t.status]}</span>}
           {t.resumo?.item != null && <span className="text-muted-foreground">item a item {pct(t.resumo.item)} · IAP {pct(t.resumo.iap)} · divergente {brl(Number(t.resumo.valorDivergente ?? 0))}</span>}
