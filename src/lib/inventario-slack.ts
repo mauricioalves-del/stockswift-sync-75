@@ -1,0 +1,119 @@
+// Trend do Slack com o resultado do inventário: cálculo da visão executiva e textos das mensagens.
+// Mesma regra do Painel da gestão: resultado por SKU (soma dos lotes), quantidade final = final oficial, senão 1ª contagem.
+// Acuracidade item a item = SKUs sem diferença ÷ SKUs avaliados.
+// IAQ (ponderada por quantidade) = 1 − Σ|final − sistema| ÷ Σ|sistema|.
+// IAP (ponderada por valor) = 1 − Σ|final − sistema| × custo ÷ Σ sistema × custo (só SKUs com custo).
+// Valor divergente = Σ|final − sistema| × custo; impacto líquido = sobras − faltas.
+
+export type ItemInv = {
+  codigo_produto: string; descricao: string | null; lote: string | null; qtd_sistema: number | null;
+  qtd_contagem: number | null; qtd_final: number | null; custo_unitario: number | null;
+};
+export type DivergenciaSku = { sku: string; descricao: string; sistema: number; final: number; dif: number; custo: number | null; valor: number | null; lotes: number };
+export type ResumoInventario = {
+  skus: number; skusAvaliados: number; skusPendentes: number; divergentes: number; lotes: number;
+  item: number | null; iaq: number | null; iap: number | null;
+  valorSistema: number; valorDivergente: number; falta: number; sobra: number; liquido: number; pctValor: number | null;
+  semCusto: number; divergencias: DivergenciaSku[];
+};
+
+const EPS = 1e-6;
+
+export function resumirInventario(itens: ItemInv[]): ResumoInventario {
+  const por = new Map<string, { descricao: string; sis: number; fin: number; custo: number | null; ok: boolean; lotes: number }>();
+  for (const i of itens) {
+    const a = por.get(i.codigo_produto) ?? { descricao: i.descricao ?? "", sis: 0, fin: 0, custo: null, ok: true, lotes: 0 };
+    a.sis += Number(i.qtd_sistema) || 0;
+    a.fin += Number(i.qtd_final ?? i.qtd_contagem ?? 0);
+    if (a.custo == null && i.custo_unitario != null && Number(i.custo_unitario) > 0) a.custo = Number(i.custo_unitario);
+    if (i.qtd_final == null && i.qtd_contagem == null) a.ok = false;
+    if (!a.descricao && i.descricao) a.descricao = i.descricao;
+    a.lotes++;
+    por.set(i.codigo_produto, a);
+  }
+  let qs = 0, qd = 0, vs = 0, vd = 0, falta = 0, sobra = 0, semCusto = 0, certos = 0, avaliados = 0;
+  const divergencias: DivergenciaSku[] = [];
+  for (const [sku, a] of por) {
+    if (!a.ok) continue;
+    avaliados++;
+    const d = a.fin - a.sis;
+    qs += Math.abs(a.sis); qd += Math.abs(d);
+    if (a.custo != null) { vs += Math.abs(a.sis) * a.custo; vd += Math.abs(d) * a.custo; if (d < 0) falta += -d * a.custo; else sobra += d * a.custo; }
+    else semCusto++;
+    if (Math.abs(d) < EPS) { certos++; continue; }
+    divergencias.push({ sku, descricao: a.descricao, sistema: a.sis, final: a.fin, dif: d, custo: a.custo, valor: a.custo == null ? null : d * a.custo, lotes: a.lotes });
+  }
+  divergencias.sort((x, y) => Math.abs(y.valor ?? 0) - Math.abs(x.valor ?? 0) || Math.abs(y.dif) - Math.abs(x.dif));
+  return {
+    skus: por.size, skusAvaliados: avaliados, skusPendentes: por.size - avaliados, divergentes: divergencias.length, lotes: itens.length,
+    item: avaliados ? certos / avaliados : null,
+    iaq: qs ? Math.max(0, 1 - qd / qs) : null,
+    iap: vs ? Math.max(0, 1 - vd / vs) : null,
+    valorSistema: vs, valorDivergente: vd, falta, sobra, liquido: sobra - falta, pctValor: vs ? vd / vs : null,
+    semCusto, divergencias,
+  };
+}
+
+export const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+export const pct = (v: number | null) => (v == null ? "—" : `${(Math.round(v * 1000) / 10).toLocaleString("pt-BR", { minimumFractionDigits: 1 })}%`);
+const qtd = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+const sinal = (v: number, f: (n: number) => string) => (v > 0 ? `+${f(v)}` : v < 0 ? `−${f(-v)}` : f(0));
+const farol = (v: number | null, meta = 0.98) => (v == null ? "⚪" : v >= meta ? "🟢" : v >= meta - 0.05 ? "🟡" : "🔴");
+
+export function tituloTrendInventario(numero: number, inv: { numero: number; titulo: string; almoxarifado: string }): string {
+  return `:clipboard: *Trend #${numero} · Resultado do Inventário #${inv.numero}* · ${inv.titulo} · ${inv.almoxarifado}`;
+}
+
+/** Visão executiva (1ª resposta da Trend). */
+export function textoExecutivo(r: ResumoInventario, opts: { status: string; mencoes: string[]; observacao?: string | null; enviadoPor: string }): string {
+  const l: string[] = [];
+  l.push("*Visão executiva*");
+  if (opts.observacao) l.push(`> ${opts.observacao.replace(/\n/g, "\n> ")}`);
+  l.push(`${farol(r.item)} *Acuracidade item a item:* ${pct(r.item)}  _(${r.skusAvaliados - r.divergentes} de ${r.skusAvaliados} SKUs sem divergência)_`);
+  l.push(`${farol(r.iaq)} *Acuracidade ponderada por quantidade (IAQ):* ${pct(r.iaq)}`);
+  l.push(`${farol(r.iap)} *Acuracidade ponderada por valor (IAP):* ${pct(r.iap)}`);
+  l.push(`:moneybag: *Valor divergente ponderado:* ${brl(r.valorDivergente)}  _(${pct(r.pctValor)} de ${brl(r.valorSistema)} em estoque)_`);
+  l.push(`:small_red_triangle_down: Faltas ${brl(r.falta)}  ·  :small_red_triangle: Sobras ${brl(r.sobra)}  ·  *Impacto líquido ${sinal(r.liquido, brl)}*`);
+  l.push(`SKUs avaliados: *${r.skusAvaliados}*  ·  divergentes: *${r.divergentes}*  ·  lotes na lista: ${r.lotes}`);
+  if (r.skusPendentes) l.push(`:warning: ${r.skusPendentes} SKU(s) ainda sem contagem completa ficaram fora dos indicadores.`);
+  if (r.semCusto) l.push(`_${r.semCusto} SKU(s) sem custo cadastrado: entram na acuracidade item a item e na IAQ, mas não nos valores._`);
+  l.push(`Status do inventário: *${opts.status}*  ·  enviado por ${opts.enviadoPor}`);
+  if (opts.mencoes.length) l.push(`*Aprovação do ajuste:* ${opts.mencoes.join(" ")}`);
+  return l.join("\n");
+}
+
+/** Divergências por SKU em blocos de até `tam` linhas (respostas seguintes da Trend). */
+export function textosDivergencias(r: ResumoInventario, tam = 35): string[] {
+  if (!r.divergencias.length) return [":white_check_mark: *Nenhuma divergência:* todos os SKUs avaliados bateram com o sistema."];
+  const linhas = r.divergencias.map((d, i) => {
+    const desc = (d.descricao || "").slice(0, 38);
+    return `${String(i + 1).padStart(3)}. ${d.sku.padEnd(13)} ${desc.padEnd(38)} sis ${qtd(d.sistema).padStart(9)} | final ${qtd(d.final).padStart(9)} | dif ${sinal(d.dif, qtd).padStart(9)} | ${d.valor == null ? "sem custo".padStart(13) : sinal(d.valor, brl).padStart(13)}`;
+  });
+  const partes: string[] = [];
+  for (let i = 0; i < linhas.length; i += tam) {
+    const cab = i === 0 ? `*Divergências por SKU (soma dos lotes)* · ${r.divergencias.length} SKU(s), ordenadas pelo valor\n` : `_Divergências — continuação ${i / tam + 1}/${Math.ceil(linhas.length / tam)}_\n`;
+    partes.push(cab + "```\n" + linhas.slice(i, i + tam).join("\n") + "\n```");
+  }
+  return partes;
+}
+
+/** Mensagem de aprovação com os botões (abrem o app para o responsável confirmar com o login dele). */
+export function blocosAprovacao(url: string, r: ResumoInventario, mencoes: string[]) {
+  const texto = `*Aprovação do ajuste* ${mencoes.join(" ")}\nAjuste de *${r.divergentes} SKU(s)* · valor divergente ${brl(r.valorDivergente)} · impacto líquido ${sinal(r.liquido, brl)}.\nEscolha abaixo: o app abre para você confirmar com o seu login e a decisão volta para esta Trend.`;
+  return {
+    text: `Aprovação do ajuste do inventário: ${url}`,
+    blocks: [
+      { type: "section", text: { type: "mrkdwn", text: texto } },
+      { type: "actions", elements: [
+        { type: "button", style: "primary", text: { type: "plain_text", text: "✅ Aprovar ajuste" }, url: `${url}?acao=aprovar`, action_id: "inv_aprovar" },
+        { type: "button", style: "danger", text: { type: "plain_text", text: "⛔ Reprovar ajuste" }, url: `${url}?acao=reprovar`, action_id: "inv_reprovar" },
+      ] },
+    ],
+  };
+}
+
+export function blocosDecisao(aprovado: boolean, quem: string, quando: Date, comentario: string | null) {
+  const data = quando.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const t = `${aprovado ? "✅ *Ajuste APROVADO*" : "⛔ *Ajuste REPROVADO*"} por ${quem} em ${data}${comentario ? `\n> ${comentario.replace(/\n/g, "\n> ")}` : ""}`;
+  return { text: t.replace(/\*/g, ""), blocks: [{ type: "section", text: { type: "mrkdwn", text: t } }] };
+}
