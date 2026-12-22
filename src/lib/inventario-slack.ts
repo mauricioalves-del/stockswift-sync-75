@@ -98,22 +98,33 @@ export function textosDivergencias(r: ResumoInventario, tam = 35): string[] {
 }
 
 /** Mensagem de aprovação com os botões (abrem o app para o responsável confirmar com o login dele). */
-export function blocosAprovacao(url: string, r: ResumoInventario, mencoes: string[]) {
-  const texto = `*Aprovação do ajuste* ${mencoes.join(" ")}\nAjuste de *${r.divergentes} SKU(s)* · valor divergente ${brl(r.valorDivergente)} · impacto líquido ${sinal(r.liquido, brl)}.\nEscolha abaixo: o app abre para você confirmar com o seu login e a decisão volta para esta Trend.`;
-  return {
-    text: `Aprovação do ajuste do inventário: ${url}`,
-    blocks: [
-      { type: "section", text: { type: "mrkdwn", text: texto } },
-      { type: "actions", elements: [
-        { type: "button", style: "primary", text: { type: "plain_text", text: "✅ Aprovar ajuste" }, url: `${url}?acao=aprovar`, action_id: "inv_aprovar" },
-        { type: "button", style: "danger", text: { type: "plain_text", text: "⛔ Reprovar ajuste" }, url: `${url}?acao=reprovar`, action_id: "inv_reprovar" },
-      ] },
-    ],
-  };
+export const PAPEL_FORMALIZACAO: Record<string, string> = {
+  Diretor_Operacoes: "Diretor de Operações", Coordenador_Financeiro: "Coordenador Financeiro",
+  Responsavel_Departamento: "Responsável pelo Departamento", Adicional: "Participante adicional",
+};
+export type LinhaFormalizacao = { papel: string; quem: string; decisao: "APROVADO" | "REPROVADO" | null; quando?: string | null };
+
+const ICONE = (d: LinhaFormalizacao["decisao"]) => (d === "APROVADO" ? "✅" : d === "REPROVADO" ? "⛔" : "⏳");
+
+/** Mensagem do fluxo de formalização: quem precisa aprovar, o status de cada um e os botões enquanto estiver aberto. */
+export function blocosFormalizacao(url: string, r: ResumoInventario, linhas: LinhaFormalizacao[], final: "APROVADO" | "REPROVADO" | null) {
+  const aprov = linhas.filter((l) => l.decisao === "APROVADO").length;
+  const cab = final === "APROVADO" ? "✅ *Ajuste APROVADO* — formalização concluída"
+    : final === "REPROVADO" ? "⛔ *Ajuste REPROVADO* — formalização encerrada"
+    : `*Formalização do ajuste* · ${aprov} de ${linhas.length} aprovação(ões)`;
+  const lista = linhas.map((l) => `${ICONE(l.decisao)} ${PAPEL_FORMALIZACAO[l.papel] ?? l.papel}: ${l.quem}${l.quando ? ` · ${l.quando}` : ""}`).join("\n");
+  const texto = `${cab}\nAjuste de *${r.divergentes} SKU(s)* · valor divergente ${brl(r.valorDivergente)} · impacto líquido ${sinal(r.liquido, brl)}.\n${lista}`
+    + (final ? "" : "\nCada responsável aprova ou reprova pelo botão: o app abre a tela de formalização e pede o login de quem decide.");
+  const blocks: any[] = [{ type: "section", text: { type: "mrkdwn", text: texto } }];
+  if (!final) blocks.push({ type: "actions", elements: [
+    { type: "button", style: "primary", text: { type: "plain_text", text: "✅ Aprovar ajuste" }, url: `${url}?acao=aprovar`, action_id: "inv_aprovar" },
+    { type: "button", style: "danger", text: { type: "plain_text", text: "⛔ Reprovar ajuste" }, url: `${url}?acao=reprovar`, action_id: "inv_reprovar" },
+  ] });
+  return { text: texto.replace(/\*/g, ""), blocks };
 }
 
-export function blocosDecisao(aprovado: boolean, quem: string, quando: Date, comentario: string | null) {
+/** Resposta na Trend para cada decisão individual. */
+export function textoDecisao(aprovado: boolean, quem: string, papel: string, quando: Date, comentario: string | null) {
   const data = quando.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-  const t = `${aprovado ? "✅ *Ajuste APROVADO*" : "⛔ *Ajuste REPROVADO*"} por ${quem} em ${data}${comentario ? `\n> ${comentario.replace(/\n/g, "\n> ")}` : ""}`;
-  return { text: t.replace(/\*/g, ""), blocks: [{ type: "section", text: { type: "mrkdwn", text: t } }] };
+  return `${aprovado ? "✅" : "⛔"} ${quem} (${PAPEL_FORMALIZACAO[papel] ?? papel}) ${aprovado ? "*aprovou*" : "*reprovou*"} o ajuste em ${data}${comentario ? `\n> ${comentario.replace(/\n/g, "\n> ")}` : ""}`;
 }
