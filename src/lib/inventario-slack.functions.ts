@@ -43,7 +43,7 @@ function origemSegura(o?: string | null): string {
 
 const schemaEnviar = z.object({
   inventarioId: z.string().uuid(),
-  canal: z.string().trim().min(1).max(120),
+  canal: z.string().trim().min(1).max(120).refine((c) => !/^https?:\/\//i.test(c) && !c.includes("hooks.slack.com"), "Informe o canal do Slack (nome ou ID), não o link de webhook."),
   responsaveis: z.array(z.string().uuid()).max(10),
   observacao: z.string().trim().max(500).optional(),
   origem: z.string().max(200).optional(),
@@ -112,6 +112,26 @@ export const enviarTrendInventario = createServerFn({ method: "POST" })
       await admin.from("inv_slack_trends").update({ erro: msg }).eq("id", reg.id);
       throw new Error(amigavel(msg));
     }
+  });
+
+/** Canais do Slack visíveis para o app (para escolher o destino da Trend). */
+export const listarCanaisSlack = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    const { data: gestor } = await supabase.rpc("is_gestor", { _user_id: userId });
+    if (!gestor) throw new Error("Apenas a gestão pode listar os canais do Slack.");
+    if (!conectado()) throw new Error("Slack não conectado ao projeto.");
+    const canais: { id: string; nome: string; privado: boolean; membro: boolean }[] = [];
+    let cursor = "";
+    for (let i = 0; i < 10; i++) {
+      const r = await slack(`conversations.list?types=public_channel,private_channel&exclude_archived=true&limit=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, {});
+      for (const c of r.channels ?? []) canais.push({ id: c.id, nome: c.name, privado: !!c.is_private, membro: !!c.is_member });
+      cursor = r.response_metadata?.next_cursor ?? "";
+      if (!cursor) break;
+    }
+    canais.sort((a, b) => Number(b.membro) - Number(a.membro) || a.nome.localeCompare(b.nome));
+    return { canais };
   });
 
 const schemaDecidir = z.object({
