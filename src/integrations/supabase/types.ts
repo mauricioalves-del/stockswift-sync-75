@@ -6359,11 +6359,15 @@ export type Database = {
           recontado_em: string | null
           recontado_por: string | null
           recontagem_liberada_em: string | null
+          tentativas_contagem: number
+          tentativas_recontagem: number
+          tentativas_terceira: number
           terceira_em: string | null
           terceira_liberada_em: string | null
           terceira_obs: string | null
           terceira_por: string | null
           unidade: string | null
+          validade: string | null
         }
         ComputedFields: never
         Insert: {
@@ -6399,11 +6403,15 @@ export type Database = {
           recontado_em?: string | null
           recontado_por?: string | null
           recontagem_liberada_em?: string | null
+          tentativas_contagem?: number
+          tentativas_recontagem?: number
+          tentativas_terceira?: number
           terceira_em?: string | null
           terceira_liberada_em?: string | null
           terceira_obs?: string | null
           terceira_por?: string | null
           unidade?: string | null
+          validade?: string | null
         }
         Update: {
           codigo_produto?: string
@@ -6438,11 +6446,15 @@ export type Database = {
           recontado_em?: string | null
           recontado_por?: string | null
           recontagem_liberada_em?: string | null
+          tentativas_contagem?: number
+          tentativas_recontagem?: number
+          tentativas_terceira?: number
           terceira_em?: string | null
           terceira_liberada_em?: string | null
           terceira_obs?: string | null
           terceira_por?: string | null
           unidade?: string | null
+          validade?: string | null
         }
         Relationships: [
           {
@@ -11991,6 +12003,10 @@ export type Database = {
         Args: { p_item: string; p_local: string }
         Returns: undefined
       }
+      inv_definir_validade: {
+        Args: { p_item: string; p_validade: string }
+        Returns: undefined
+      }
       inv_excluir: { Args: { p_inv: string; p_motivo?: string }; Returns: Json }
       inv_final_item: {
         Args: {
@@ -12011,6 +12027,14 @@ export type Database = {
         Returns: number
       }
       inv_gerar_lista: { Args: { p_inv: string }; Returns: number }
+      inv_info_lotes: {
+        Args: { p_fase: string; p_inv: string }
+        Returns: {
+          id: string
+          tentativas: number
+          validade: string
+        }[]
+      }
       inv_locais: {
         Args: { p_inv: string }
         Returns: {
@@ -12036,6 +12060,16 @@ export type Database = {
           registrado_em: string
           sistema: number
           unidade: string
+        }[]
+      }
+      inv_progresso: {
+        Args: { p_invs: string[] }
+        Returns: {
+          inventario_id: string
+          lotes: number
+          lotes_contados: number
+          skus: number
+          skus_contados: number
         }[]
       }
       inv_redistribuir: { Args: { p_inv: string }; Returns: number }
