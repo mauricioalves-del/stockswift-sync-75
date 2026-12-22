@@ -10,6 +10,7 @@ import { AcoesPosInventario } from "@/components/inventario-geral/AcoesPosInvent
 import { TerceiraContagem } from "@/components/inventario-geral/TerceiraContagem";
 import { EtapaBadge, FinalizarDialog, FluxoAuditado } from "@/components/inventario-geral/FluxoAuditado";
 import { RelatorioAuditoriaButton } from "@/components/inventario-geral/RelatorioAuditoria";
+import { TrendSlackBotao } from "@/components/inventario-geral/TrendSlack";
 import { somarTransitoMissao, type NotaTransitoMissao, type TransitoMissao } from "@/lib/missao-transito";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -72,6 +73,7 @@ function Pagina() {
           {inv.fechamento_id ? <Link to="/atlas/assinatura-fechamento/$id" params={{ id: String(inv.fechamento_id) }}><Button size="sm" variant="secondary">Fechamento oficial #{inv.fechamento_id}</Button></Link>
             : isAdmin && inv.status === "finalizado" && !ciclica && <Button size="sm" variant="secondary" disabled={gerando} onClick={gerarFechamento}>{gerando ? "Gerando…" : "Gerar fechamento oficial"}</Button>}
           {gestor && inv.status !== "planejado" && <RelatorioAuditoriaButton inv={inv} />}
+          {gestor && !["planejado", "lista_gerada", "cancelado"].includes(inv.status) && <TrendSlackBotao inv={inv} />}
           {gestor && inv.status === "planejado" && <Button size="sm" variant="secondary" onClick={() => acao("inv_gerar_lista", { p_inv: id }, "Lista gerada.")}>Gerar lista agora</Button>}
           {gestor && ["lista_gerada", "em_contagem", "em_recontagem"].includes(inv.status) && <Button size="sm" variant="outline" title="Preenche o local de cada item sem local com o endereço do WMS (código × lote × almox)" onClick={async () => { const res = await sb.rpc("wms_preencher_inventario", { p_inv: id }); if (res.error) return toast.error(res.error.message); toast.success(`${res.data ?? 0} item(ns) com endereço do WMS.`); qc.invalidateQueries({ queryKey: ["inv-locais", id] }); }}><MapPin className="mr-1 size-4" />Endereços do WMS</Button>}
           {gestor && ["lista_gerada", "em_contagem"].includes(inv.status) && <Button size="sm" variant="secondary" onClick={() => confirm(auditado ? "Encerrar a 1ª contagem? Lotes não contados contam como zero e o SKU vai para a recontagem independente. A finalização continua com o Administrador." : "Encerrar a 1ª contagem e apurar as divergências? Itens não contados contam como divergência.") && acao("inv_apurar", { p_inv: id }, "1ª contagem encerrada; divergências na fila de recontagem.")}>Encerrar 1ª contagem</Button>}
