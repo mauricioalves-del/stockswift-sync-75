@@ -15,17 +15,22 @@ import { dataHora, sb } from "./comum";
 
 export type TrendInv = {
   id: string; numero: number; canal: string; link: string | null; status: "PENDENTE" | "APROVADO" | "REPROVADO"; erro: string | null;
-  resumo: any; responsaveis: string[]; decidido_por: string | null; decidido_em: string | null; comentario: string | null; created_at: string; observacao: string | null;
+  resumo: any; responsaveis: string[]; inv_slack_trend_assinaturas?: { decisao: string | null }[]; decidido_por: string | null; decidido_em: string | null; comentario: string | null; created_at: string; observacao: string | null;
 };
 export const COR_STATUS: Record<string, string> = {
   PENDENTE: "bg-amber-100 text-amber-800", APROVADO: "bg-emerald-100 text-emerald-800", REPROVADO: "bg-red-100 text-red-800",
 };
+export const PAPEIS_FLUXO: Record<string, string> = {
+  Diretor_Operacoes: "Diretor de Operações", Coordenador_Financeiro: "Coordenador Financeiro",
+  Responsavel_Departamento: "Responsável pelo Departamento", Adicional: "Participante adicional",
+};
+type Assinante = { userId: string; papel: string; origem: string | null };
 export const ROTULO_STATUS: Record<string, string> = { PENDENTE: "Aguardando aprovação", APROVADO: "Ajuste aprovado", REPROVADO: "Ajuste reprovado" };
 
 export function TrendSlackBotao({ inv }: { inv: { id: string; numero: number; titulo: string; status: string } }) {
   const [aberto, setAberto] = useState(false);
   const trends = useQuery({ queryKey: ["inv-trends", inv.id], queryFn: async () => {
-    const r = await sb.from("inv_slack_trends").select("*").eq("inventario_id", inv.id).order("created_at", { ascending: false });
+    const r = await sb.from("inv_slack_trends").select("*, inv_slack_trend_assinaturas(decisao)").eq("inventario_id", inv.id).order("created_at", { ascending: false });
     if (r.error) throw r.error; return (r.data ?? []) as TrendInv[]; } });
   const ultima = trends.data?.find((t) => !t.erro);
   return (
@@ -45,7 +50,7 @@ function TrendSlackDialog({ inv, trends, onFechar }: { inv: { id: string; numero
   const listar = useServerFn(listarCanaisSlack);
   const canaisQ = useQuery({ queryKey: ["slack-canais"], staleTime: 5 * 60_000, retry: false, queryFn: async () => (await listar()).canais });
   const [buscaCanal, setBuscaCanal] = useState("");
-  const [canal, setCanal] = useState(""); const [obs, setObs] = useState(""); const [resp, setResp] = useState<string[]>([]); const [busca, setBusca] = useState("");
+  const [canal, setCanal] = useState(""); const [obs, setObs] = useState(""); const [fluxo, setFluxo] = useState<Assinante[]>([]); const [fluxoIni, setFluxoIni] = useState(false); const [busca, setBusca] = useState("");
   const [enviando, setEnviando] = useState(false);
   const cad = useQuery({ queryKey: ["inv-trend-cadastro"], queryFn: async () => {
     const [u, c1, c2] = await Promise.all([
@@ -58,6 +63,12 @@ function TrendSlackDialog({ inv, trends, onFechar }: { inv: { id: string; numero
     return { usuarios: (u.data ?? []) as { id: string; nome: string | null; email: string | null }[], canal: v(c1) || v(c2) };
   } });
   useEffect(() => { if (cad.data && !canal) setCanal(cad.data.canal); }, [cad.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // responsáveis pelas assinaturas do almoxarifado (mesma regra dos fechamentos do Atlas)
+  const padraoQ = useQuery({ queryKey: ["inv-formalizacao-padrao", inv.id], queryFn: async () => {
+    const r = await sb.rpc("inv_responsaveis_formalizacao", { p_inv: inv.id }); if (r.error) throw r.error;
+    return (r.data ?? []) as { papel: string; papel_nome: string; user_id: string | null; nome: string | null; origem: string | null }[]; } });
+  useEffect(() => { if (padraoQ.data && !fluxoIni) { setFluxo(padraoQ.data.filter((x) => x.user_id).map((x) => ({ userId: x.user_id!, papel: x.papel, origem: x.origem }))); setFluxoIni(true); } }, [padraoQ.data, fluxoIni]);
+  const papeisSemResp = (padraoQ.data ?? []).filter((x) => !x.user_id).map((x) => x.papel_nome);
   const nome = (id: string) => { const u = cad.data?.usuarios.find((x) => x.id === id); return u?.nome || u?.email || "usuário"; };
   const lista = useMemo(() => { const t = busca.trim().toLowerCase(); return (cad.data?.usuarios ?? []).filter((u) => !t || `${u.nome ?? ""} ${u.email ?? ""}`.toLowerCase().includes(t)).slice(0, 60); }, [cad.data, busca]);
   const pendente = trends.find((t) => t.status === "PENDENTE" && !t.erro);
@@ -65,11 +76,12 @@ function TrendSlackDialog({ inv, trends, onFechar }: { inv: { id: string; numero
   async function confirmar() {
     if (!canal.trim()) return toast.error("Escolha o canal do Slack.");
     if (/^https?:\/\//i.test(canal.trim()) || canal.includes("hooks.slack.com")) return toast.error("Esse é um link de webhook: aqui vai o canal do Slack. Escolha o canal na lista.");
-    if (!resp.length && !confirm("Nenhum responsável escolhido: qualquer pessoa da gestão poderá aprovar ou reprovar o ajuste. Continuar?")) return;
+    if (!fluxo.length) return toast.error("Inclua ao menos um responsável no fluxo de formalização.");
+    if (papeisSemResp.some((p) => !fluxo.some((f) => PAPEIS_FLUXO[f.papel] === p)) && !confirm(`Sem responsável cadastrado para: ${papeisSemResp.join(", ")}. Enviar mesmo assim?`)) return;
     if (pendente && !confirm(`A Trend #${pendente.numero} deste inventário ainda está aguardando aprovação. Criar uma nova Trend mesmo assim?`)) return;
     setEnviando(true);
     try {
-      const r = await enviar({ data: { inventarioId: inv.id, canal: canal.trim(), responsaveis: resp, observacao: obs.trim() || undefined, origem: window.location.origin } });
+      const r = await enviar({ data: { inventarioId: inv.id, canal: canal.trim(), assinantes: fluxo.map((f) => ({ userId: f.userId, papel: f.papel as any, origem: f.origem ?? undefined })), observacao: obs.trim() || undefined, origem: window.location.origin } });
       toast.success(`Trend #${r.numero} criada no Slack · ${r.divergentes} SKU(s) divergente(s).`, r.link ? { action: { label: "Abrir no Slack", onClick: () => window.open(r.link!, "_blank") } } : undefined);
       qc.invalidateQueries({ queryKey: ["inv-trends", inv.id] }); onFechar();
     } catch (e) {
@@ -106,17 +118,26 @@ function TrendSlackDialog({ inv, trends, onFechar }: { inv: { id: string; numero
             </>}
           </div>
           <div>
-            <div className="text-xs font-semibold text-muted-foreground">Responsável(is) pela aprovação do ajuste</div>
-            {resp.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{resp.map((id) => <button key={id} type="button" className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold" onClick={() => setResp(resp.filter((x) => x !== id))} title="Remover">{nome(id)} ×</button>)}</div>}
-            <div className="relative mt-1"><Search className="absolute left-2 top-2.5 size-4 text-muted-foreground" /><Input className="pl-8" placeholder="Buscar usuário" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
-            <div className="mt-1 max-h-40 overflow-y-auto rounded-md border">
-              {cad.isLoading ? <p className="p-2 text-xs text-muted-foreground">Carregando…</p> : lista.map((u) => (
-                <label key={u.id} className="flex cursor-pointer items-center gap-2 border-b px-2 py-1.5 text-sm last:border-b-0 hover:bg-muted/50">
-                  <input type="checkbox" checked={resp.includes(u.id)} disabled={!resp.includes(u.id) && resp.length >= 10} onChange={(e) => setResp(e.target.checked ? [...resp, u.id] : resp.filter((x) => x !== u.id))} />
-                  <span className="font-medium">{u.nome || u.email}</span>{u.nome && u.email && <span className="text-xs text-muted-foreground">{u.email}</span>}
-                </label>))}
+            <div className="text-xs font-semibold text-muted-foreground">Fluxo de formalização (quem aprova o ajuste)</div>
+            <div className="mt-1 divide-y rounded-md border">
+              {padraoQ.isLoading ? <p className="p-2 text-xs text-muted-foreground">Carregando os responsáveis pelas assinaturas…</p>
+                : fluxo.length ? fluxo.map((f, i) => (
+                  <div key={`${f.userId}|${f.papel}`} className="flex items-center gap-2 px-2 py-1.5 text-sm">
+                    <span className="min-w-0 flex-1"><b>{nome(f.userId)}</b> <span className="text-xs text-muted-foreground">· {PAPEIS_FLUXO[f.papel]}{f.origem ? ` · ${f.origem}` : ""}</span></span>
+                    <button type="button" className="text-xs text-red-600 hover:underline" onClick={() => setFluxo(fluxo.filter((_, j) => j !== i))}>remover</button>
+                  </div>)) : <p className="p-2 text-xs text-muted-foreground">Ninguém no fluxo ainda.</p>}
             </div>
-            <p className="mt-1 text-[11px] text-muted-foreground">São mencionados na Trend pelo e-mail do cadastro e só eles podem aprovar ou reprovar. Sem responsável, qualquer pessoa da gestão decide.</p>
+            {papeisSemResp.length > 0 && <p className="mt-1 text-[11px] font-semibold text-amber-600">Sem responsável cadastrado para {papeisSemResp.join(", ")} neste almoxarifado (cadastro em Atlas › Responsáveis pelas assinaturas). Inclua alguém abaixo se precisar.</p>}
+            <div className="mt-2 text-[11px] font-semibold text-muted-foreground">Adicionar pessoa ao fluxo</div>
+            <div className="relative mt-1"><Search className="absolute left-2 top-2.5 size-4 text-muted-foreground" /><Input className="pl-8" placeholder="Buscar usuário" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
+            {busca.trim() && <div className="mt-1 max-h-36 overflow-y-auto rounded-md border">
+              {lista.filter((u) => !fluxo.some((f) => f.userId === u.id && f.papel === "Adicional")).map((u) => (
+                <button key={u.id} type="button" disabled={fluxo.length >= 15} className="flex w-full items-center gap-2 border-b px-2 py-1.5 text-left text-sm last:border-b-0 hover:bg-muted/50"
+                  onClick={() => { setFluxo([...fluxo, { userId: u.id, papel: "Adicional", origem: "Incluído no fluxo" }]); setBusca(""); }}>
+                  <span className="font-medium">+ {u.nome || u.email}</span>{u.nome && u.email && <span className="text-xs text-muted-foreground">{u.email}</span>}
+                </button>))}
+            </div>}
+            <p className="mt-1 text-[11px] text-muted-foreground">Os responsáveis vêm do cadastro de assinaturas (almoxarifado → todos os almoxarifados → perfil). Cada pessoa é mencionada na Trend, recebe uma tarefa no sino e aprova ou reprova; o ajuste fica aprovado quando todos aprovam e reprovado na primeira reprovação.</p>
           </div>
           <label className="block text-xs font-semibold text-muted-foreground">Observação (opcional)
             <Textarea className="mt-1" rows={2} maxLength={500} value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Contexto para quem vai aprovar" />
@@ -141,7 +162,7 @@ function HistoricoTrends({ trends }: { trends: TrendInv[] }) {
           {t.link ? <a className="font-semibold underline" href={t.link} target="_blank" rel="noreferrer">Trend #{t.numero}</a> : <b>Trend #{t.numero}</b>}
           <span className="text-muted-foreground">{dataHora(t.created_at)}{/^https?:/.test(t.canal) ? "" : ` · ${t.canal}`}</span>
           {t.erro ? <span className="rounded bg-red-100 px-1.5 py-0.5 font-semibold text-red-800" title={t.erro}>falhou no envio</span>
-            : <span className={`rounded px-1.5 py-0.5 font-semibold ${COR_STATUS[t.status]}`}>{ROTULO_STATUS[t.status]}</span>}
+            : <span className={`rounded px-1.5 py-0.5 font-semibold ${COR_STATUS[t.status]}`}>{ROTULO_STATUS[t.status]}{t.inv_slack_trend_assinaturas?.length ? ` · ${t.inv_slack_trend_assinaturas.filter((a) => a.decisao === "APROVADO").length}/${t.inv_slack_trend_assinaturas.length}` : ""}</span>}
           {t.resumo?.item != null && <span className="text-muted-foreground">item a item {pct(t.resumo.item)} · IAP {pct(t.resumo.iap)} · divergente {brl(Number(t.resumo.valorDivergente ?? 0))}</span>}
           {t.comentario && <span className="w-full text-muted-foreground">“{t.comentario}”</span>}
         </div>))}</div>
