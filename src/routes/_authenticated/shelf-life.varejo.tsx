@@ -19,7 +19,7 @@ export const Route = createFileRoute("/_authenticated/shelf-life/varejo")({
   head: () => ({
     meta: [
       { title: "Controle Shelf Varejo | Shelf Life" },
-      { name: "description", content: "Produtos acabados que atendem a parceria de varejo (shelf mínimo) e os que não têm estoque apto suficiente." },
+      { name: "description", content: "Produtos acabados que atendem a parceria de varejo (shelf mínimo) e os que não têm estoque elegível suficiente." },
     ],
   }),
 });
@@ -154,8 +154,8 @@ function Executiva({ itens, p, irPara }: { itens: ItemVarejo[]; p: ParamVarejo; 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <CardKpi t="SKUs com previsão" v={nf(comPrev.length)} sub={`de ${nf(itens.length)} produtos acabados no CD/previsão`} />
         <CardKpi t="Atendem a parceria" v={comPrev.length ? pct((atende + atencao) / comPrev.length) : "—"} sub={`${atende} atendem · ${atencao} em atenção`} borda="border-l-emerald-500" tom="text-emerald-700" />
-        <CardKpi t="Não atendem / insuficientes" v={nf(semApto + insuf)} sub={`${semApto} sem lote apto · ${insuf} abaixo do mínimo`} borda="border-l-red-500" tom="text-red-700" />
-        <CardKpi t={`Estoque apto (≥ ${p.shelfMin} d)`} v={pct(saldo ? apto / saldo : null)} sub={`${nf(apto)} de ${nf(saldo)} un · ${brl(valorApto, 0)} de ${brl(valorTotal, 0)}`} borda="border-l-sky-500" />
+        <CardKpi t="Não atendem / insuficientes" v={nf(semApto + insuf)} sub={`${semApto} sem lote elegível · ${insuf} abaixo do mínimo`} borda="border-l-red-500" tom="text-red-700" />
+        <CardKpi t={`Estoque elegível (≥ ${p.shelfMin} d)`} v={pct(saldo ? apto / saldo : null)} sub={`${nf(apto)} de ${nf(saldo)} un · ${brl(valorApto, 0)} de ${brl(valorTotal, 0)}`} borda="border-l-sky-500" />
         <CardKpi t="Necessidade até o ideal" v={`${nf(nec)} un`} sub={`${brl(valorNec, 0)} a custo · repor/produzir`} borda="border-l-orange-500" tom="text-orange-700" />
         <CardKpi t="Perde elegibilidade" v={`${nf(perde30)} un`} sub={`em até 30 dias · ${nf(perdeTot)} un não vendem a tempo pela previsão`} borda="border-l-amber-500" tom="text-amber-700" />
       </div>
@@ -178,7 +178,7 @@ function Executiva({ itens, p, irPara }: { itens: ItemVarejo[]; p: ParamVarejo; 
             </ResponsiveContainer>
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
-            {comApto} SKUs têm lote apto no CD; {skuAptoSemPrev} deles ainda <strong>sem previsão</strong> do parceiro (oportunidade de oferta). Clique numa barra para ver a lista.
+            {comApto} SKUs têm lote elegível no CD; {skuAptoSemPrev} deles ainda <strong>sem previsão</strong> do parceiro (oportunidade de oferta). Clique numa barra para ver a lista.
           </p>
         </div>
         <div className="rounded-xl border bg-card p-4 lg:col-span-3">
@@ -188,14 +188,14 @@ function Executiva({ itens, p, irPara }: { itens: ItemVarejo[]; p: ParamVarejo; 
       </div>
 
       <div className="rounded-xl border bg-card p-4">
-        <div className="mb-2 flex items-center justify-between"><span className="text-sm font-semibold text-emerald-700">Atendem a parceria (maior cobertura apta)</span><Button size="sm" variant="ghost" onClick={() => irPara("atende")}>Ver todos</Button></div>
+        <div className="mb-2 flex items-center justify-between"><span className="text-sm font-semibold text-emerald-700">Atendem a parceria (maior cobertura elegível)</span><Button size="sm" variant="ghost" onClick={() => irPara("atende")}>Ver todos</Button></div>
         <TabelaResumo linhas={atendem} vazio="Nenhum produto com previsão atende ainda: cadastre o volume previsto na aba Previsão do parceiro." />
       </div>
 
       <div className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
-        <strong>Como é calculado.</strong> Apto = lote do CD com {p.shelfMin} dias ou mais até a validade, descontado o que já está reservado por pedidos de loja em aberto (reserva sai dos lotes mais curtos, FEFO).
+        <strong>Como é calculado.</strong> Estoque elegível = lote do CD com {p.shelfMin} dias ou mais até a validade, descontado o que já está reservado por pedidos de loja em aberto (reserva sai dos lotes mais curtos, FEFO).
         Demanda/dia = volume mensal previsto ÷ 30. Mínimo = {p.diasMin} dias, ideal = {p.diasIdeal} dias{p.diasSeguranca ? ` + ${p.diasSeguranca} de segurança` : ""}, máximo = {p.diasMax} dias de demanda.
-        A <strong>cobertura efetiva</strong> considera que cada lote deixa de ser aceito pelo parceiro quando chega a {p.shelfMin} dias da validade: o que não dá tempo de vender não conta.
+        A <strong>cobertura efetiva</strong> (do estoque elegível) considera que cada lote deixa de ser aceito pelo parceiro quando chega a {p.shelfMin} dias da validade: o que não dá tempo de vender não conta.
         Abaixo do mínimo, a necessidade repõe até o ideal em caixa fechada.
       </div>
     </div>
@@ -209,8 +209,8 @@ function TabelaResumo({ linhas, vazio, mostrarNec }: { linhas: ItemVarejo[]; vaz
       <table className="w-full text-xs">
         <thead className="text-left text-muted-foreground"><tr className="border-b">
           <th className="py-1 pr-2">SKU</th><th className="pr-2">Produto</th><th className="pr-2">Situação</th>
-          <th className="pr-2 text-right">Prev./mês</th><th className="pr-2 text-right">Apto</th><th className="pr-2 text-right">Cobertura</th>
-          {mostrarNec ? <><th className="pr-2 text-right">Necessidade</th><th className="text-right">Valor</th></> : <><th className="pr-2 text-right">Próx. perde em</th><th className="text-right">Valor apto</th></>}
+          <th className="pr-2 text-right">Prev./mês</th><th className="pr-2 text-right">Elegível</th><th className="pr-2 text-right">Cobertura</th>
+          {mostrarNec ? <><th className="pr-2 text-right">Necessidade</th><th className="text-right">Valor</th></> : <><th className="pr-2 text-right">Próx. perde em</th><th className="text-right">Valor elegível</th></>}
         </tr></thead>
         <tbody>{linhas.map((i) => (
           <tr key={i.sku} className="border-b last:border-0">
@@ -241,12 +241,12 @@ function Produtos({ itens, p, inicial }: { itens: ItemVarejo[]; p: ParamVarejo; 
     const rows = linhas.map((i) => ({
       SKU: i.sku, Produto: i.descricao, "Família": i.familia, "Situação": STATUS_VAREJO[i.status].rotulo,
       "Previsão parceiro (un/mês)": i.volumeMes, "Demanda/dia": Math.round(i.demandaDia * 100) / 100,
-      "Saldo CD": i.saldoCD, "Reservado lojas": i.reservado, [`Apto (≥ ${p.shelfMin} d)`]: i.apto, "Não apto": i.naoApto, "Sem validade": i.semValidade,
-      "% apto": i.pctApto == null ? null : Math.round(i.pctApto * 1000) / 10, "Cobertura efetiva (dias)": i.coberturaEfetiva == null ? null : Math.round(i.coberturaEfetiva),
-      "Mínimo": i.minQ, Ideal: i.idealQ, "Máximo": i.maxQ, "Perde elegibilidade (un)": i.perdeElegibilidade, "Próximo lote apto até": i.proximoAptoAte,
-      Caixa: i.caixa, "Necessidade (un)": i.necessidade, "Necessidade (cx)": i.necessidadeCaixas, "Custo unit.": i.custo, "Valor apto": Math.round(i.valorApto * 100) / 100, "Valor necessidade": Math.round(i.valorNecessidade * 100) / 100,
+      "Saldo CD": i.saldoCD, "Reservado lojas": i.reservado, [`Estoque elegível (≥ ${p.shelfMin} d)`]: i.apto, "Não elegível": i.naoApto, "Sem validade": i.semValidade,
+      "% elegível": i.pctApto == null ? null : Math.round(i.pctApto * 1000) / 10, "Cobertura efetiva (dias)": i.coberturaEfetiva == null ? null : Math.round(i.coberturaEfetiva),
+      "Mínimo": i.minQ, Ideal: i.idealQ, "Máximo": i.maxQ, "Perde elegibilidade (un)": i.perdeElegibilidade, "Próximo lote elegível até": i.proximoAptoAte,
+      Caixa: i.caixa, "Necessidade (un)": i.necessidade, "Necessidade (cx)": i.necessidadeCaixas, "Custo unit.": i.custo, "Valor elegível": Math.round(i.valorApto * 100) / 100, "Valor necessidade": Math.round(i.valorNecessidade * 100) / 100,
     }));
-    const lotes = linhas.flatMap((i) => i.lotes.map((l) => ({ SKU: i.sku, Produto: i.descricao, Lote: l.lote, Validade: l.validade, "Dias até a validade": l.diasRestantes, Apto: l.apto ? "Sim" : "Não", "Aceito até": l.aptoAte, Quantidade: l.quantidade, "Reservado lojas": l.reservado, Livre: l.livre, "Vende a tempo (prev.)": Math.round(l.usado), "Perde elegibilidade": Math.round(l.perde) })));
+    const lotes = linhas.flatMap((i) => i.lotes.map((l) => ({ SKU: i.sku, Produto: i.descricao, Lote: l.lote, Validade: l.validade, "Dias até a validade": l.diasRestantes, "Elegível": l.apto ? "Sim" : "Não", "Elegível até": l.aptoAte, Quantidade: l.quantidade, "Reservado lojas": l.reservado, Livre: l.livre, "Vende a tempo (prev.)": Math.round(l.usado), "Perde elegibilidade": Math.round(l.perde) })));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "Produtos");
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(lotes), "Lotes");
@@ -276,8 +276,8 @@ function Produtos({ itens, p, inicial }: { itens: ItemVarejo[]; p: ParamVarejo; 
           <thead className="bg-muted/50 text-left text-muted-foreground"><tr>
             <th className="w-6" /><th className="px-2 py-2">SKU</th><th className="px-2">Produto</th><th className="px-2">Situação</th>
             <th className="px-2 text-right">Prev./mês</th><th className="px-2 text-right">Saldo CD</th><th className="px-2 text-right">Reserv.</th>
-            <th className="px-2 text-right">Apto</th><th className="px-2 text-right">% apto</th><th className="px-2 text-right">Cobertura</th>
-            <th className="px-2 text-right">Mín / Ideal</th><th className="px-2 text-right">Perde eleg.</th><th className="px-2 text-right">Próx. aceito até</th><th className="px-2 text-right">Necessidade</th>
+            <th className="px-2 text-right">Elegível</th><th className="px-2 text-right">% elegível</th><th className="px-2 text-right">Cobertura</th>
+            <th className="px-2 text-right">Mín / Ideal</th><th className="px-2 text-right">Perde eleg.</th><th className="px-2 text-right">Próx. elegível até</th><th className="px-2 text-right">Necessidade</th>
           </tr></thead>
           <tbody>
             {linhas.map((i) => {
@@ -309,7 +309,7 @@ function Produtos({ itens, p, inicial }: { itens: ItemVarejo[]; p: ParamVarejo; 
                             <tr key={ix} className="border-t">
                               <td className="font-mono">{l.lote}</td><td>{l.validade ? dataBR(l.validade) : "sem validade"}</td>
                               <td className="text-right tabular-nums">{l.diasRestantes ?? "—"}</td>
-                              <td className="pl-3">{l.validade === null ? <span className="text-amber-700">Sem validade no sistema</span> : l.apto ? <span className="text-emerald-700">Aceito até {dataBR(l.aptoAte)}</span> : <span className="text-red-700">Abaixo de {p.shelfMin} dias</span>}</td>
+                              <td className="pl-3">{l.validade === null ? <span className="text-amber-700">Sem validade no sistema</span> : l.apto ? <span className="text-emerald-700">Elegível até {dataBR(l.aptoAte)}</span> : <span className="text-red-700">Abaixo de {p.shelfMin} dias</span>}</td>
                               <td className="text-right tabular-nums">{nf(l.quantidade)}</td><td className="text-right tabular-nums">{l.reservado ? nf(l.reservado) : "—"}</td>
                               <td className="text-right tabular-nums">{l.apto && i.demandaDia > 0 ? nf(l.usado) : "—"}</td><td className="text-right tabular-nums">{l.perde ? nf(l.perde) : "—"}</td>
                             </tr>))}</tbody>
@@ -421,7 +421,7 @@ function Previsao({ itens, gestor, acabado }: { itens: ItemVarejo[]; gestor: boo
       </div>
       <div className="overflow-x-auto rounded-xl border bg-card">
         <table className="w-full text-xs">
-          <thead className="bg-muted/50 text-left text-muted-foreground"><tr><th className="px-2 py-2">SKU</th><th className="px-2">Produto</th><th className="px-2 text-right">Apto no CD</th><th className="px-2 text-right">Volume mês (un)</th><th className="px-2">Situação</th></tr></thead>
+          <thead className="bg-muted/50 text-left text-muted-foreground"><tr><th className="px-2 py-2">SKU</th><th className="px-2">Produto</th><th className="px-2 text-right">Elegível no CD</th><th className="px-2 text-right">Volume mês (un)</th><th className="px-2">Situação</th></tr></thead>
           <tbody>{linhas.map((i) => (
             <tr key={i.sku} className="border-t">
               <td className="px-2 py-1 font-mono">{i.sku}</td><td className="max-w-[320px] truncate px-2" title={i.descricao}>{i.descricao}</td>
