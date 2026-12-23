@@ -6487,6 +6487,123 @@ export type Database = {
           },
         ]
       }
+      inv_slack_trend_assinaturas: {
+        Row: {
+          adicionado_por: string | null
+          comentario: string | null
+          created_at: string
+          decidido_em: string | null
+          decisao: string | null
+          id: number
+          origem: string | null
+          papel: string
+          trend_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          adicionado_por?: string | null
+          comentario?: string | null
+          created_at?: string
+          decidido_em?: string | null
+          decisao?: string | null
+          id?: number
+          origem?: string | null
+          papel: string
+          trend_id: string
+          user_id: string
+        }
+        Update: {
+          adicionado_por?: string | null
+          comentario?: string | null
+          created_at?: string
+          decidido_em?: string | null
+          decisao?: string | null
+          id?: number
+          origem?: string | null
+          papel?: string
+          trend_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inv_slack_trend_assinaturas_trend_id_fkey"
+            columns: ["trend_id"]
+            isOneToOne: false
+            referencedRelation: "inv_slack_trends"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      inv_slack_trends: {
+        Row: {
+          aprovacao_ts: string | null
+          canal: string
+          comentario: string | null
+          created_at: string
+          decidido_em: string | null
+          decidido_por: string | null
+          enviado_por: string | null
+          erro: string | null
+          id: string
+          inventario_id: string
+          link: string | null
+          numero: number
+          observacao: string | null
+          responsaveis: string[]
+          resumo: NonNullable<Json>
+          status: string
+          thread_ts: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          aprovacao_ts?: string | null
+          canal: string
+          comentario?: string | null
+          created_at?: string
+          decidido_em?: string | null
+          decidido_por?: string | null
+          enviado_por?: string | null
+          erro?: string | null
+          id?: string
+          inventario_id: string
+          link?: string | null
+          numero?: number
+          observacao?: string | null
+          responsaveis?: string[]
+          resumo?: NonNullable<Json>
+          status?: string
+          thread_ts?: string | null
+        }
+        Update: {
+          aprovacao_ts?: string | null
+          canal?: string
+          comentario?: string | null
+          created_at?: string
+          decidido_em?: string | null
+          decidido_por?: string | null
+          enviado_por?: string | null
+          erro?: string | null
+          id?: string
+          inventario_id?: string
+          link?: string | null
+          numero?: number
+          observacao?: string | null
+          responsaveis?: string[]
+          resumo?: NonNullable<Json>
+          status?: string
+          thread_ts?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inv_slack_trends_inventario_id_fkey"
+            columns: ["inventario_id"]
+            isOneToOne: false
+            referencedRelation: "inv_inventarios"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       inventario: {
         Row: {
           acuracidade: number | null
@@ -10592,6 +10709,56 @@ export type Database = {
           },
         ]
       }
+      shelf_varejo_config: {
+        Row: {
+          atualizado_em: string
+          chave: string
+          valor: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          atualizado_em?: string
+          chave: string
+          valor?: string | null
+        }
+        Update: {
+          atualizado_em?: string
+          chave?: string
+          valor?: string | null
+        }
+        Relationships: []
+      }
+      shelf_varejo_demanda: {
+        Row: {
+          atualizado_em: string
+          atualizado_por: string | null
+          atualizado_por_nome: string | null
+          descricao: string | null
+          id_produto: string
+          observacao: string | null
+          volume_mes: number
+        }
+        ComputedFields: never
+        Insert: {
+          atualizado_em?: string
+          atualizado_por?: string | null
+          atualizado_por_nome?: string | null
+          descricao?: string | null
+          id_produto: string
+          observacao?: string | null
+          volume_mes?: number
+        }
+        Update: {
+          atualizado_em?: string
+          atualizado_por?: string | null
+          atualizado_por_nome?: string | null
+          descricao?: string | null
+          id_produto?: string
+          observacao?: string | null
+          volume_mes?: number
+        }
+        Relationships: []
+      }
       solicitacoes_baixa: {
         Row: {
           created_at: string
@@ -11036,6 +11203,135 @@ export type Database = {
             referencedColumns: ["codigo_origem"]
           },
         ]
+      }
+      wms_conferencia_itens: {
+        Row: {
+          codigo_produto: string | null
+          conferencia_id: string
+          conferido_em: string | null
+          conferido_por: string | null
+          corrigido_em: string | null
+          corrigido_por: string | null
+          descricao: string | null
+          endereco_encontrado_id: string | null
+          endereco_id: string
+          id: number
+          listado: boolean
+          lote: string
+          observacao: string | null
+          qtd_encontrada: number | null
+          qtd_sistema: number | null
+          resultado: string | null
+          unidade: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          codigo_produto?: string | null
+          conferencia_id: string
+          conferido_em?: string | null
+          conferido_por?: string | null
+          corrigido_em?: string | null
+          corrigido_por?: string | null
+          descricao?: string | null
+          endereco_encontrado_id?: string | null
+          endereco_id: string
+          id?: number
+          listado?: boolean
+          lote?: string
+          observacao?: string | null
+          qtd_encontrada?: number | null
+          qtd_sistema?: number | null
+          resultado?: string | null
+          unidade?: string | null
+        }
+        Update: {
+          codigo_produto?: string | null
+          conferencia_id?: string
+          conferido_em?: string | null
+          conferido_por?: string | null
+          corrigido_em?: string | null
+          corrigido_por?: string | null
+          descricao?: string | null
+          endereco_encontrado_id?: string | null
+          endereco_id?: string
+          id?: number
+          listado?: boolean
+          lote?: string
+          observacao?: string | null
+          qtd_encontrada?: number | null
+          qtd_sistema?: number | null
+          resultado?: string | null
+          unidade?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "wms_conferencia_itens_conferencia_id_fkey"
+            columns: ["conferencia_id"]
+            isOneToOne: false
+            referencedRelation: "wms_conferencias"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "wms_conferencia_itens_endereco_encontrado_id_fkey"
+            columns: ["endereco_encontrado_id"]
+            isOneToOne: false
+            referencedRelation: "wms_enderecos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "wms_conferencia_itens_endereco_id_fkey"
+            columns: ["endereco_id"]
+            isOneToOne: false
+            referencedRelation: "wms_enderecos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      wms_conferencias: {
+        Row: {
+          almoxarifado: string
+          as_cegas: boolean
+          concluido_em: string | null
+          concluido_por: string | null
+          criado_em: string
+          criado_por: string | null
+          filtro: NonNullable<Json>
+          id: string
+          numero: number
+          observacao: string | null
+          status: string
+          titulo: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          almoxarifado: string
+          as_cegas?: boolean
+          concluido_em?: string | null
+          concluido_por?: string | null
+          criado_em?: string
+          criado_por?: string | null
+          filtro?: NonNullable<Json>
+          id?: string
+          numero?: number
+          observacao?: string | null
+          status?: string
+          titulo?: string | null
+        }
+        Update: {
+          almoxarifado?: string
+          as_cegas?: boolean
+          concluido_em?: string | null
+          concluido_por?: string | null
+          criado_em?: string
+          criado_por?: string | null
+          filtro?: NonNullable<Json>
+          id?: string
+          numero?: number
+          observacao?: string | null
+          status?: string
+          titulo?: string | null
+        }
+        Relationships: []
       }
       wms_de_para: {
         Row: {
@@ -11994,6 +12290,7 @@ export type Database = {
         }
         Returns: string
       }
+      inv_almox_atlas: { Args: { p_alm: string }; Returns: string }
       inv_apurar: { Args: { p_inv: string }; Returns: number }
       inv_concluir: {
         Args: { p_fase: string; p_inv: string }
@@ -12088,6 +12385,17 @@ export type Database = {
         Returns: number
       }
       inv_remover_manual: { Args: { p_item: string }; Returns: undefined }
+      inv_responsaveis_formalizacao: {
+        Args: { p_inv: string }
+        Returns: {
+          email: string
+          nome: string
+          origem: string
+          papel: string
+          papel_nome: string
+          user_id: string
+        }[]
+      }
       inv_resumo_fluxo: { Args: { p_inv: string }; Returns: Json }
       inv_sinalizacao_lotes: {
         Args: { p_fase: string; p_inv: string }
