@@ -16,11 +16,11 @@ export const PARAM_VAREJO_PADRAO: ParamVarejo = { shelfMin: 150, diasMin: 15, di
 
 export type StatusVarejo = "atende" | "atencao" | "insuficiente" | "sem_apto" | "sem_demanda" | "sem_estoque";
 export const STATUS_VAREJO: Record<StatusVarejo, { rotulo: string; ordem: number; cor: string; classe: string; dica: string }> = {
-  sem_apto: { rotulo: "Não atende", ordem: 0, cor: "#B42318", classe: "bg-destructive/10 text-destructive border-destructive/30", dica: "Há demanda prevista e nenhum lote do CD com shelf acima do mínimo" },
-  insuficiente: { rotulo: "Insuficiente", ordem: 1, cor: "#F1704B", classe: "bg-orange-500/10 text-orange-700 border-orange-500/30", dica: "O estoque apto cobre menos que o mínimo (ponto de pedido): precisa repor" },
+  sem_apto: { rotulo: "Não atende", ordem: 0, cor: "#B42318", classe: "bg-destructive/10 text-destructive border-destructive/30", dica: "Há demanda prevista e nenhum lote do CD elegível (shelf acima do mínimo)" },
+  insuficiente: { rotulo: "Insuficiente", ordem: 1, cor: "#F1704B", classe: "bg-orange-500/10 text-orange-700 border-orange-500/30", dica: "O estoque elegível cobre menos que o mínimo (ponto de pedido): precisa repor" },
   atencao: { rotulo: "Atenção", ordem: 2, cor: "#F2C14E", classe: "bg-warning/10 text-warning border-warning/30", dica: "Acima do mínimo, mas abaixo do ideal" },
-  atende: { rotulo: "Atende", ordem: 3, cor: "#2CA58D", classe: "bg-success/10 text-success border-success/30", dica: "O estoque apto cobre o ideal" },
-  sem_demanda: { rotulo: "Sem previsão", ordem: 4, cor: "#8A94A6", classe: "bg-muted text-muted-foreground border-border", dica: "Sem volume previsto do parceiro: aparece só o estoque apto" },
+  atende: { rotulo: "Atende", ordem: 3, cor: "#2CA58D", classe: "bg-success/10 text-success border-success/30", dica: "O estoque elegível cobre o ideal" },
+  sem_demanda: { rotulo: "Sem previsão", ordem: 4, cor: "#8A94A6", classe: "bg-muted text-muted-foreground border-border", dica: "Sem volume previsto do parceiro: aparece só o estoque elegível" },
   sem_estoque: { rotulo: "Sem estoque", ordem: 5, cor: "#C7CDD6", classe: "bg-muted text-muted-foreground border-border", dica: "Sem previsão e sem saldo no CD" },
 };
 
