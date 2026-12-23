@@ -10,7 +10,7 @@ import {
   PackageCheck, Hourglass, Gem, SearchCheck, Store, FileSpreadsheet,
  TrendingDown,
  ReceiptText,
- SlidersHorizontal, UserPlus, Orbit, Scale, ListChecks, Gauge, Upload, ClipboardCheck, MapPin, PartyPopper, Wrench, BrainCircuit } from "lucide-react";
+ SlidersHorizontal, UserPlus, Orbit, Scale, ListChecks, Gauge, Upload, ClipboardCheck, MapPin, PartyPopper, Wrench, BrainCircuit, ShieldCheck } from "lucide-react";
 import oncaIcono from "@/assets/onca-icono.png";
 import { supabase } from "@/integrations/supabase/client";
 import { useRole } from "@/hooks/useRole";
@@ -119,6 +119,7 @@ const NAV: (NavItem | NavGroup)[] = [
       { to: "/shelf-life/doi", label: "Cadastro de DOI", icon: Hourglass, role: "gestor" },
       { to: "/shelf-life/acoes", label: "Ações de Lote", icon: Target, role: "gestor" },
       { to: "/shelf-life/farol", label: "Farol de Shelf", icon: BarChart3, role: "gestor" },
+      { to: "/shelf-life/varejo", label: "Controle Shelf Varejo", icon: ShieldCheck, role: "gestor" },
       { to: "/shelf-life/dashboard", label: "Dashboard Shelf Life", icon: BarChart3, role: "gestor" },
     ],
   },
