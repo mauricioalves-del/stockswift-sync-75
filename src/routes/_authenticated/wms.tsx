@@ -9,6 +9,7 @@ import { Secao } from "@/components/abast-dash/comum";
 import { Button } from "@/components/ui/button";
 import { CardKpi, Hero, inputCls, nf, sb } from "@/components/logistica/ui";
 import { useRole } from "@/hooks/useRole";
+import { ConferenciaEnderecos } from "@/components/wms/ConferenciaEnderecos";
 
 export const Route = createFileRoute("/_authenticated/wms")({ component: Wms, head: () => ({ meta: [{ title: "Endereçamento WMS — Suprimentos" }] }) });
 
@@ -93,6 +94,7 @@ function Wms() {
 
         <Mapa ends={ends} porEnd={porEnd} sel={sel} setSel={setSel} onMovimentar={(s) => setMov({ ...mov, tipo: "TRANSFERENCIA", sku: s.codigo_produto, lote: s.lote, origem: s.endereco_id, qtd: String(s.quantidade) })} />
         <OndeEsta saldos={q.data!.saldos} endPorId={endPorId} onSel={(e) => { setAlmox(e.almoxarifado); setSel(e.id); }} />
+        <ConferenciaEnderecos almox={almox} ends={ends} saldos={saldos} sel={sel} gestao={gestao} onFim={recarregar} />
         {!isConsulta && <Movimentar almox={almox} ends={ends} saldos={saldos} itens={q.data!.itens} mov={mov} setMov={setMov} onFim={recarregar} />}
         <Rastreabilidade movs={q.data!.movs} endPorId={endPorId} />
         {gestao && <Padronizar pendentes={pendentes} ends={ends} almox={almox} onFim={recarregar} />}
@@ -112,7 +114,7 @@ function Mapa({ ends, porEnd, sel, setSel, onMovimentar }: { ends: Endereco[]; p
   const atual = ends.find((e) => e.id === sel); const conteudo = atual ? porEnd.get(atual.id) ?? [] : [];
   return (
     <Secao letra="A" titulo="Mapa de endereços">
-      {!ends.length ? <p className="py-6 text-center text-sm text-muted-foreground">Nenhum endereço neste almoxarifado. Use "Sincronizar locais do inventário" ou cadastre em F.</p> : <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
+      {!ends.length ? <p className="py-6 text-center text-sm text-muted-foreground">Nenhum endereço neste almoxarifado. Use "Sincronizar locais do inventário" ou cadastre em G.</p> : <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
         <div className="overflow-x-auto">
           {ruas.length > 0 && <table className="border-separate border-spacing-1 text-center text-xs">
             <thead><tr><th className="px-1 text-[10px] font-semibold text-muted-foreground">nível \ rua</th>{ruas.map((r) => <th key={r} className="w-12 text-sm font-bold">{r}</th>)}</tr></thead>
@@ -164,7 +166,7 @@ function Movimentar({ almox, ends, saldos, itens, mov, setMov, onFim }: { almox:
     toast.success("Movimento registrado."); setMov({ ...mov, qtd: "", ref: "", obs: "" }); onFim();
   }
   return (
-    <Secao letra="C" titulo={`Movimentar · ${ALMOX_ROT(almox)}`}>
+    <Secao letra="D" titulo={`Movimentar · ${ALMOX_ROT(almox)}`}>
       <div className="grid gap-2 md:grid-cols-4">
         <label className="text-xs font-semibold text-muted-foreground">Tipo<select className={inputCls} value={mov.tipo} onChange={(e) => setMov({ ...mov, tipo: e.target.value })}>{Object.entries(TIPOS_MOV).filter(([k]) => k !== "INVENTARIO").map(([k, v]) => <option key={k} value={k}>{v.rot}</option>)}</select></label>
         <label className="text-xs font-semibold text-muted-foreground">SKU<input className={inputCls} list="wms-produtos" value={mov.sku} onChange={(e) => setMov({ ...mov, sku: e.target.value, origem: "" })} placeholder="código do produto" /><datalist id="wms-produtos">{[...produtos].map(([c, v]) => <option key={c} value={c}>{v.d}</option>)}</datalist><span className="mt-0.5 block truncate text-[11px] font-normal">{produtos.get(mov.sku.trim())?.d}</span></label>
@@ -186,7 +188,7 @@ function Rastreabilidade({ movs, endPorId }: { movs: Mov[]; endPorId: Map<string
   const termo = t.trim().toLowerCase();
   const lista = movs.filter((m) => (!tipo || m.tipo === tipo) && (!termo || `${m.codigo_produto} ${m.descricao ?? ""} ${m.lote} ${endPorId.get(m.origem_id ?? "")?.codigo ?? ""} ${endPorId.get(m.destino_id ?? "")?.codigo ?? ""} ${m.referencia ?? ""} ${m.usuario_nome ?? ""}`.toLowerCase().includes(termo))).slice(0, 300);
   return (
-    <Secao letra="D" titulo="Rastreabilidade (histórico de movimentos)">
+    <Secao letra="E" titulo="Rastreabilidade (histórico de movimentos)">
       <div className="mb-2 flex flex-wrap gap-2"><div className="relative min-w-[240px] flex-1"><Search className="pointer-events-none absolute left-2 top-2.5 size-4 text-muted-foreground" /><input className="h-9 w-full rounded-md border bg-background pl-8 pr-2 text-sm" placeholder="SKU, lote, endereço, referência ou usuário" value={t} onChange={(e) => setT(e.target.value)} /></div>
         <select className="h-9 rounded-md border bg-background px-2 text-sm" value={tipo} onChange={(e) => setTipo(e.target.value)}><option value="">Todos os tipos</option>{Object.entries(TIPOS_MOV).map(([k, v]) => <option key={k} value={k}>{v.rot}</option>)}</select></div>
       {!lista.length ? <p className="py-4 text-center text-sm text-muted-foreground">Nenhum movimento.</p> : <div className="max-h-[480px] overflow-auto"><table className="w-full text-xs"><thead className="sticky top-0 bg-card text-left text-muted-foreground"><tr><th className="py-1">Data</th><th>Tipo</th><th>SKU / produto</th><th>Lote</th><th className="text-right">Qtd</th><th>De → Para</th><th>Usuário</th><th>Referência / obs.</th></tr></thead>
@@ -206,7 +208,7 @@ function Padronizar({ pendentes, ends, almox, onFim }: { pendentes: any[]; ends:
     if (r.error) return toast.error(r.error.message); await mapear(texto, r.data.id);
   }
   return (
-    <Secao letra="E" titulo={`Padronizar locais digitados nas contagens (${pendentes.length})`}>
+    <Secao letra="F" titulo={`Padronizar locais digitados nas contagens (${pendentes.length})`}>
       {!pendentes.length ? <p className="text-sm text-muted-foreground">Todos os locais deste almoxarifado já apontam para um endereço.</p> : <>
         <p className="mb-2 text-xs text-muted-foreground">Escolha o endereço correspondente a cada texto livre (ou crie um). Depois, use "Carregar saldo de um inventário" para levar esses itens ao mapa.</p>
         <table className="w-full text-sm"><thead className="text-left text-xs text-muted-foreground"><tr><th>Texto na contagem</th><th>Endereço</th><th /></tr></thead>
@@ -239,7 +241,7 @@ function Cadastro({ ends, porEnd, almox, onFim }: { ends: Endereco[]; porEnd: Ma
     const r = await sb.from("wms_enderecos").update({ [campo]: v || null }).eq("id", e.id); if (r.error) return toast.error(r.error.message); onFim();
   }
   return (
-    <Secao letra="F" titulo={`Cadastro de endereços · ${ALMOX_ROT(almox)}`}>
+    <Secao letra="G" titulo={`Cadastro de endereços · ${ALMOX_ROT(almox)}`}>
       <div className="mb-3 flex flex-wrap items-end gap-2 rounded-lg border p-2">
         <label className="text-xs font-semibold text-muted-foreground">Código<input className={inputCls + " w-32"} value={novo.codigo} onChange={(e) => setNovo({ ...novo, codigo: e.target.value })} placeholder="B2, DOCA-1" /></label>
         <label className="text-xs font-semibold text-muted-foreground">Tipo<select className={inputCls} value={novo.tipo} onChange={(e) => setNovo({ ...novo, tipo: e.target.value })}>{Object.entries(TIPOS_END).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
