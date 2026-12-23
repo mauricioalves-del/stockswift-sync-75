@@ -113,6 +113,7 @@ import { Route as AuthenticatedShelfLifeFarolRouteImport } from './routes/_authe
 import { Route as AuthenticatedShelfLifePrecosRouteImport } from './routes/_authenticated/shelf-life.precos'
 import { Route as AuthenticatedShelfLifePremiumRouteImport } from './routes/_authenticated/shelf-life.premium'
 import { Route as AuthenticatedShelfLifeRiscoRouteImport } from './routes/_authenticated/shelf-life.risco'
+import { Route as AuthenticatedShelfLifeVarejoRouteImport } from './routes/_authenticated/shelf-life.varejo'
 import { Route as AuthenticatedSuprimentosDashboardRouteImport } from './routes/_authenticated/suprimentos.dashboard'
 import { Route as AuthenticatedSuprimentosEstoqueRouteImport } from './routes/_authenticated/suprimentos.estoque'
 import { Route as AuthenticatedSuprimentosFarolRecebimentoRouteImport } from './routes/_authenticated/suprimentos.farol-recebimento'
@@ -742,6 +743,12 @@ const AuthenticatedShelfLifeRiscoRoute =
     path: '/shelf-life/risco',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedShelfLifeVarejoRoute =
+  AuthenticatedShelfLifeVarejoRouteImport.update({
+    id: '/shelf-life/varejo',
+    path: '/shelf-life/varejo',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedSuprimentosDashboardRoute =
   AuthenticatedSuprimentosDashboardRouteImport.update({
     id: '/suprimentos/dashboard',
@@ -1009,6 +1016,7 @@ export interface FileRoutesByFullPath {
   '/shelf-life/precos': typeof AuthenticatedShelfLifePrecosRoute
   '/shelf-life/premium': typeof AuthenticatedShelfLifePremiumRoute
   '/shelf-life/risco': typeof AuthenticatedShelfLifeRiscoRoute
+  '/shelf-life/varejo': typeof AuthenticatedShelfLifeVarejoRoute
   '/suprimentos/dashboard': typeof AuthenticatedSuprimentosDashboardRoute
   '/suprimentos/estoque': typeof AuthenticatedSuprimentosEstoqueRoute
   '/suprimentos/farol-recebimento': typeof AuthenticatedSuprimentosFarolRecebimentoRoute
@@ -1142,6 +1150,7 @@ export interface FileRoutesByTo {
   '/shelf-life/precos': typeof AuthenticatedShelfLifePrecosRoute
   '/shelf-life/premium': typeof AuthenticatedShelfLifePremiumRoute
   '/shelf-life/risco': typeof AuthenticatedShelfLifeRiscoRoute
+  '/shelf-life/varejo': typeof AuthenticatedShelfLifeVarejoRoute
   '/suprimentos/dashboard': typeof AuthenticatedSuprimentosDashboardRoute
   '/suprimentos/estoque': typeof AuthenticatedSuprimentosEstoqueRoute
   '/suprimentos/farol-recebimento': typeof AuthenticatedSuprimentosFarolRecebimentoRoute
@@ -1277,6 +1286,7 @@ export interface FileRoutesById {
   '/_authenticated/shelf-life/precos': typeof AuthenticatedShelfLifePrecosRoute
   '/_authenticated/shelf-life/premium': typeof AuthenticatedShelfLifePremiumRoute
   '/_authenticated/shelf-life/risco': typeof AuthenticatedShelfLifeRiscoRoute
+  '/_authenticated/shelf-life/varejo': typeof AuthenticatedShelfLifeVarejoRoute
   '/_authenticated/suprimentos/dashboard': typeof AuthenticatedSuprimentosDashboardRoute
   '/_authenticated/suprimentos/estoque': typeof AuthenticatedSuprimentosEstoqueRoute
   '/_authenticated/suprimentos/farol-recebimento': typeof AuthenticatedSuprimentosFarolRecebimentoRoute
@@ -1412,6 +1422,7 @@ export interface FileRouteTypes {
     | '/shelf-life/precos'
     | '/shelf-life/premium'
     | '/shelf-life/risco'
+    | '/shelf-life/varejo'
     | '/suprimentos/dashboard'
     | '/suprimentos/estoque'
     | '/suprimentos/farol-recebimento'
@@ -1545,6 +1556,7 @@ export interface FileRouteTypes {
     | '/shelf-life/precos'
     | '/shelf-life/premium'
     | '/shelf-life/risco'
+    | '/shelf-life/varejo'
     | '/suprimentos/dashboard'
     | '/suprimentos/estoque'
     | '/suprimentos/farol-recebimento'
@@ -1679,6 +1691,7 @@ export interface FileRouteTypes {
     | '/_authenticated/shelf-life/precos'
     | '/_authenticated/shelf-life/premium'
     | '/_authenticated/shelf-life/risco'
+    | '/_authenticated/shelf-life/varejo'
     | '/_authenticated/suprimentos/dashboard'
     | '/_authenticated/suprimentos/estoque'
     | '/_authenticated/suprimentos/farol-recebimento'
@@ -2464,6 +2477,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShelfLifeRiscoRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/shelf-life/varejo': {
+      id: '/_authenticated/shelf-life/varejo'
+      path: '/shelf-life/varejo'
+      fullPath: '/shelf-life/varejo'
+      preLoaderRoute: typeof AuthenticatedShelfLifeVarejoRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/suprimentos/dashboard': {
       id: '/_authenticated/suprimentos/dashboard'
       path: '/suprimentos/dashboard'
@@ -2772,6 +2792,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedShelfLifePrecosRoute: typeof AuthenticatedShelfLifePrecosRoute
   AuthenticatedShelfLifePremiumRoute: typeof AuthenticatedShelfLifePremiumRoute
   AuthenticatedShelfLifeRiscoRoute: typeof AuthenticatedShelfLifeRiscoRoute
+  AuthenticatedShelfLifeVarejoRoute: typeof AuthenticatedShelfLifeVarejoRoute
   AuthenticatedSuprimentosDashboardRoute: typeof AuthenticatedSuprimentosDashboardRoute
   AuthenticatedSuprimentosEstoqueRoute: typeof AuthenticatedSuprimentosEstoqueRoute
   AuthenticatedSuprimentosFarolRecebimentoRoute: typeof AuthenticatedSuprimentosFarolRecebimentoRoute
@@ -2919,6 +2940,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedShelfLifePrecosRoute: AuthenticatedShelfLifePrecosRoute,
   AuthenticatedShelfLifePremiumRoute: AuthenticatedShelfLifePremiumRoute,
   AuthenticatedShelfLifeRiscoRoute: AuthenticatedShelfLifeRiscoRoute,
+  AuthenticatedShelfLifeVarejoRoute: AuthenticatedShelfLifeVarejoRoute,
   AuthenticatedSuprimentosDashboardRoute:
     AuthenticatedSuprimentosDashboardRoute,
   AuthenticatedSuprimentosEstoqueRoute: AuthenticatedSuprimentosEstoqueRoute,
