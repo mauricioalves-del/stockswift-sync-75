@@ -67,6 +67,9 @@ function Wms() {
   }, [ends, porEnd, saldos, q.data]);
 
   const [sel, setSel] = useState<string | null>(null);
+  const [aba, setAba] = useState<"mapa" | "onde" | "conferencia" | "movimentar" | "historico" | "padronizar" | "cadastro">("mapa");
+  const abas = ([["mapa", "Mapa", 0], ["onde", "Onde está?", 0], ["conferencia", "Conferência", 0], ...(!isConsulta ? [["movimentar", "Movimentar", 0]] : []), ["historico", "Rastreabilidade", 0],
+    ...(gestao ? [["padronizar", "Padronizar locais", pendentes.length], ["cadastro", "Cadastro de endereços", 0]] : [])] as [typeof aba, string, number][]);
   const [mov, setMov] = useState<{ tipo: string; sku: string; lote: string; qtd: string; origem: string; destino: string; ref: string; obs: string }>({ tipo: "TRANSFERENCIA", sku: "", lote: "", qtd: "", origem: "", destino: "", ref: "", obs: "" });
 
   async function sincronizar() {
@@ -92,13 +95,16 @@ function Wms() {
           <CardKpi t="Último inventário" v={(() => { const i = (q.data?.inv ?? []).find((x) => x.almoxarifado === almox); return i ? `#${i.numero}` : "—"; })()} sub="contagens atualizam o WMS na hora" borda="border-l-slate-300" />
         </div>
 
-        <Mapa ends={ends} porEnd={porEnd} sel={sel} setSel={setSel} onMovimentar={(s) => setMov({ ...mov, tipo: "TRANSFERENCIA", sku: s.codigo_produto, lote: s.lote, origem: s.endereco_id, qtd: String(s.quantidade) })} />
-        <OndeEsta saldos={q.data!.saldos} endPorId={endPorId} onSel={(e) => { setAlmox(e.almoxarifado); setSel(e.id); }} />
-        <ConferenciaEnderecos almox={almox} ends={ends} saldos={saldos} sel={sel} gestao={gestao} onFim={recarregar} />
-        {!isConsulta && <Movimentar almox={almox} ends={ends} saldos={saldos} itens={q.data!.itens} mov={mov} setMov={setMov} onFim={recarregar} />}
-        <Rastreabilidade movs={q.data!.movs} endPorId={endPorId} />
-        {gestao && <Padronizar pendentes={pendentes} ends={ends} almox={almox} onFim={recarregar} />}
-        {gestao && <Cadastro ends={ends} porEnd={porEnd} almox={almox} onFim={recarregar} />}
+        <div className="flex flex-wrap gap-1 rounded-lg bg-muted p-1 text-sm">
+          {abas.map(([k, l, n]) => <button key={k} type="button" onClick={() => setAba(k)} className={`rounded-md px-3 py-1.5 font-semibold ${aba === k ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{l}{n ? <span className="ml-1 rounded-full bg-amber-500 px-1.5 text-[10px] text-white">{n}</span> : null}</button>)}
+        </div>
+        {aba === "mapa" && <Mapa ends={ends} porEnd={porEnd} sel={sel} setSel={setSel} onMovimentar={(s) => { setMov({ ...mov, tipo: "TRANSFERENCIA", sku: s.codigo_produto, lote: s.lote, origem: s.endereco_id, qtd: String(s.quantidade) }); if (!isConsulta) setAba("movimentar"); }} />}
+        {aba === "onde" && <OndeEsta saldos={q.data!.saldos} endPorId={endPorId} onSel={(e) => { setAlmox(e.almoxarifado); setSel(e.id); setAba("mapa"); }} />}
+        {aba === "conferencia" && <ConferenciaEnderecos almox={almox} ends={ends} saldos={saldos} sel={sel} gestao={gestao} onFim={recarregar} />}
+        {aba === "movimentar" && !isConsulta && <Movimentar almox={almox} ends={ends} saldos={saldos} itens={q.data!.itens} mov={mov} setMov={setMov} onFim={recarregar} />}
+        {aba === "historico" && <Rastreabilidade movs={q.data!.movs} endPorId={endPorId} />}
+        {aba === "padronizar" && gestao && <Padronizar pendentes={pendentes} ends={ends} almox={almox} onFim={recarregar} />}
+        {aba === "cadastro" && gestao && <Cadastro ends={ends} porEnd={porEnd} almox={almox} onFim={recarregar} />}
       </>}
     </div>
   );
@@ -113,8 +119,8 @@ function Mapa({ ends, porEnd, sel, setSel, onMovimentar }: { ends: Endereco[]; p
   const cor = (n: number) => n === 0 ? "bg-muted text-muted-foreground" : n / max > 0.66 ? "bg-emerald-700 text-white" : n / max > 0.33 ? "bg-emerald-500 text-white" : "bg-emerald-200 text-emerald-900";
   const atual = ends.find((e) => e.id === sel); const conteudo = atual ? porEnd.get(atual.id) ?? [] : [];
   return (
-    <Secao letra="A" titulo="Mapa de endereços">
-      {!ends.length ? <p className="py-6 text-center text-sm text-muted-foreground">Nenhum endereço neste almoxarifado. Use "Sincronizar locais do inventário" ou cadastre em G.</p> : <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
+    <Secao letra="•" titulo="Mapa de endereços">
+      {!ends.length ? <p className="py-6 text-center text-sm text-muted-foreground">Nenhum endereço neste almoxarifado. Use "Sincronizar locais do inventário" ou cadastre na aba Cadastro de endereços.</p> : <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
         <div className="overflow-x-auto">
           {ruas.length > 0 && <table className="border-separate border-spacing-1 text-center text-xs">
             <thead><tr><th className="px-1 text-[10px] font-semibold text-muted-foreground">nível \ rua</th>{ruas.map((r) => <th key={r} className="w-12 text-sm font-bold">{r}</th>)}</tr></thead>
@@ -141,7 +147,7 @@ function OndeEsta({ saldos, endPorId, onSel }: { saldos: Saldo[]; endPorId: Map<
   const termo = t.trim().toLowerCase();
   const res = termo.length < 2 ? [] : saldos.filter((s) => `${s.codigo_produto} ${s.descricao ?? ""} ${s.lote}`.toLowerCase().includes(termo)).slice(0, 200);
   return (
-    <Secao letra="B" titulo="Onde está?">
+    <Secao letra="•" titulo="Onde está?">
       <div className="relative max-w-xl"><Search className="pointer-events-none absolute left-2 top-2.5 size-4 text-muted-foreground" /><input className="h-9 w-full rounded-md border bg-background pl-8 pr-2 text-sm" placeholder="SKU, produto ou lote (todos os almoxarifados)" value={t} onChange={(e) => setT(e.target.value)} /></div>
       {termo.length >= 2 && (!res.length ? <p className="mt-3 text-sm text-muted-foreground">Nada endereçado com esse termo.</p> : <table className="mt-3 w-full text-sm"><thead className="text-left text-xs text-muted-foreground"><tr><th>Almox.</th><th>Endereço</th><th>SKU / produto</th><th>Lote</th><th className="text-right">Qtd</th><th className="text-right">Atualizado</th></tr></thead>
         <tbody>{res.map((s) => { const e = endPorId.get(s.endereco_id)!; return <tr key={s.id} className="border-t"><td className="py-1 text-xs">{ALMOX_ROT(e.almoxarifado)}</td><td><button type="button" className="rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-900 hover:bg-emerald-200" onClick={() => onSel(e)}>{e.codigo}</button></td><td><span className="font-mono text-xs">{s.codigo_produto}</span> {s.descricao}</td><td className="font-mono text-xs">{s.lote || "—"}</td><td className="text-right tabular-nums">{nf(s.quantidade, 3)} {s.unidade ?? ""}</td><td className="text-right text-xs text-muted-foreground">{dh(s.atualizado_em)}</td></tr>; })}</tbody></table>)}
@@ -166,7 +172,7 @@ function Movimentar({ almox, ends, saldos, itens, mov, setMov, onFim }: { almox:
     toast.success("Movimento registrado."); setMov({ ...mov, qtd: "", ref: "", obs: "" }); onFim();
   }
   return (
-    <Secao letra="D" titulo={`Movimentar · ${ALMOX_ROT(almox)}`}>
+    <Secao letra="•" titulo={`Movimentar · ${ALMOX_ROT(almox)}`}>
       <div className="grid gap-2 md:grid-cols-4">
         <label className="text-xs font-semibold text-muted-foreground">Tipo<select className={inputCls} value={mov.tipo} onChange={(e) => setMov({ ...mov, tipo: e.target.value })}>{Object.entries(TIPOS_MOV).filter(([k]) => k !== "INVENTARIO").map(([k, v]) => <option key={k} value={k}>{v.rot}</option>)}</select></label>
         <label className="text-xs font-semibold text-muted-foreground">SKU<input className={inputCls} list="wms-produtos" value={mov.sku} onChange={(e) => setMov({ ...mov, sku: e.target.value, origem: "" })} placeholder="código do produto" /><datalist id="wms-produtos">{[...produtos].map(([c, v]) => <option key={c} value={c}>{v.d}</option>)}</datalist><span className="mt-0.5 block truncate text-[11px] font-normal">{produtos.get(mov.sku.trim())?.d}</span></label>
@@ -188,7 +194,7 @@ function Rastreabilidade({ movs, endPorId }: { movs: Mov[]; endPorId: Map<string
   const termo = t.trim().toLowerCase();
   const lista = movs.filter((m) => (!tipo || m.tipo === tipo) && (!termo || `${m.codigo_produto} ${m.descricao ?? ""} ${m.lote} ${endPorId.get(m.origem_id ?? "")?.codigo ?? ""} ${endPorId.get(m.destino_id ?? "")?.codigo ?? ""} ${m.referencia ?? ""} ${m.usuario_nome ?? ""}`.toLowerCase().includes(termo))).slice(0, 300);
   return (
-    <Secao letra="E" titulo="Rastreabilidade (histórico de movimentos)">
+    <Secao letra="•" titulo="Rastreabilidade (histórico de movimentos)">
       <div className="mb-2 flex flex-wrap gap-2"><div className="relative min-w-[240px] flex-1"><Search className="pointer-events-none absolute left-2 top-2.5 size-4 text-muted-foreground" /><input className="h-9 w-full rounded-md border bg-background pl-8 pr-2 text-sm" placeholder="SKU, lote, endereço, referência ou usuário" value={t} onChange={(e) => setT(e.target.value)} /></div>
         <select className="h-9 rounded-md border bg-background px-2 text-sm" value={tipo} onChange={(e) => setTipo(e.target.value)}><option value="">Todos os tipos</option>{Object.entries(TIPOS_MOV).map(([k, v]) => <option key={k} value={k}>{v.rot}</option>)}</select></div>
       {!lista.length ? <p className="py-4 text-center text-sm text-muted-foreground">Nenhum movimento.</p> : <div className="max-h-[480px] overflow-auto"><table className="w-full text-xs"><thead className="sticky top-0 bg-card text-left text-muted-foreground"><tr><th className="py-1">Data</th><th>Tipo</th><th>SKU / produto</th><th>Lote</th><th className="text-right">Qtd</th><th>De → Para</th><th>Usuário</th><th>Referência / obs.</th></tr></thead>
@@ -208,7 +214,7 @@ function Padronizar({ pendentes, ends, almox, onFim }: { pendentes: any[]; ends:
     if (r.error) return toast.error(r.error.message); await mapear(texto, r.data.id);
   }
   return (
-    <Secao letra="F" titulo={`Padronizar locais digitados nas contagens (${pendentes.length})`}>
+    <Secao letra="•" titulo={`Padronizar locais digitados nas contagens (${pendentes.length})`}>
       {!pendentes.length ? <p className="text-sm text-muted-foreground">Todos os locais deste almoxarifado já apontam para um endereço.</p> : <>
         <p className="mb-2 text-xs text-muted-foreground">Escolha o endereço correspondente a cada texto livre (ou crie um). Depois, use "Carregar saldo de um inventário" para levar esses itens ao mapa.</p>
         <table className="w-full text-sm"><thead className="text-left text-xs text-muted-foreground"><tr><th>Texto na contagem</th><th>Endereço</th><th /></tr></thead>
@@ -241,7 +247,7 @@ function Cadastro({ ends, porEnd, almox, onFim }: { ends: Endereco[]; porEnd: Ma
     const r = await sb.from("wms_enderecos").update({ [campo]: v || null }).eq("id", e.id); if (r.error) return toast.error(r.error.message); onFim();
   }
   return (
-    <Secao letra="G" titulo={`Cadastro de endereços · ${ALMOX_ROT(almox)}`}>
+    <Secao letra="•" titulo={`Cadastro de endereços · ${ALMOX_ROT(almox)}`}>
       <div className="mb-3 flex flex-wrap items-end gap-2 rounded-lg border p-2">
         <label className="text-xs font-semibold text-muted-foreground">Código<input className={inputCls + " w-32"} value={novo.codigo} onChange={(e) => setNovo({ ...novo, codigo: e.target.value })} placeholder="B2, DOCA-1" /></label>
         <label className="text-xs font-semibold text-muted-foreground">Tipo<select className={inputCls} value={novo.tipo} onChange={(e) => setNovo({ ...novo, tipo: e.target.value })}>{Object.entries(TIPOS_END).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
