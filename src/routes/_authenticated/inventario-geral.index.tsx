@@ -2,7 +2,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Trash2, Users } from "lucide-react";
+import { Copy, MessageCircle, Plus, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,7 +16,7 @@ import { dividirInventarios } from "@/lib/inventario-status";
 import { destinoRecontagem, participaRecontagem, validarPlanejamentoAuditado, type ModoRecontagem } from "@/lib/inventario-recontagem";
 import { dataHora, nomeUsuario, sb, StatusInv, type Usuario } from "@/components/inventario-geral/comum";
 
-export const Route = createFileRoute("/_authenticated/inventario-geral/")({ component: Pagina, head: () => ({ meta: [{ title: "Planejamento de Inventário · Inventário" }, { name: "description", content: "Planeje contagens de inventário e escolha a mesma dupla ou outra dupla para recontar." }, { property: "og:title", content: "Planejamento de Inventário · Inventário" }, { property: "og:description", content: "Inventários e planejamento de contagem e recontagem." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }) });
+export const Route = createFileRoute("/_authenticated/inventario-geral/")({ validateSearch: (search: Record<string, unknown>): { aba?: string } => typeof search["aba"] === "string" ? { aba: search["aba"] } : {}, component: Pagina, head: () => ({ meta: [{ title: "Contagem de Inventário · Inventário" }, { name: "description", content: "Inventários em aberto, finalizados e planejamento de contagem e recontagem." }, { property: "og:title", content: "Contagem de Inventário · Inventário" }, { property: "og:description", content: "Inventários e planejamento de contagem e recontagem." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }) });
 
 type DuplaForm = { key: string; id?: string; nome: string; membro1: string; membro2: string; conta: boolean; reconta: boolean; grupos: string[]; recontadaPor: string };
 const chave = () => Math.random().toString(36).slice(2);
@@ -28,7 +28,19 @@ function Pagina() {
     const [inv, du, me] = await Promise.all([sb.from("inv_inventarios").select("*").order("data_geracao", { ascending: false }).limit(200), sb.from("inv_duplas").select("id, inventario_id, nome, membro1, membro2"), sb.auth.getUser()]);
     return { inv: (inv.data ?? []) as any[], duplas: (du.data ?? []) as any[], uid: me.data.user?.id as string };
   } });
-  const [aba, setAba] = useState("aberto"); const [editando, setEditando] = useState<string | null>(null);
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const aba = ["aberto", "finalizado", "plano"].includes(search.aba ?? "") ? search.aba! : "aberto";
+  const setAba = (value: string) => { void navigate({ search: (prev) => ({ ...prev, aba: value }) }); };
+  const [editando, setEditando] = useState<string | null>(null);
+  const [copiarManual, setCopiarManual] = useState(false);
+  const nomeAba = aba === "finalizado" ? "Finalizados" : aba === "plano" ? "Planejamento" : "Em aberto";
+  const linkAba = `https://stockswift-sync-75.lovable.app/inventario-geral?aba=${aba}`;
+  const whatsapp = `https://wa.me/?text=${encodeURIComponent(`Contagem de Inventário · ${nomeAba}\n${linkAba}`)}`;
+  async function copiarLink() {
+    try { await navigator.clipboard.writeText(linkAba); toast.success(`Link da aba ${nomeAba} copiado.`); }
+    catch { setCopiarManual(true); }
+  }
   const visiveis = useMemo(() => {
     if (!q.data) return [] as any[];
     const { inv, duplas, uid } = q.data;
@@ -39,12 +51,20 @@ function Pagina() {
   const props = { duplas: q.data?.duplas ?? [], uid: q.data?.uid ?? "", gestor: !!gestor.data, carregando: q.isLoading, onEditar: (id: string) => { setEditando(id); setAba("plano"); } };
   return (
     <div className="space-y-4">
-      <div><h1 className="text-2xl font-bold sm:text-3xl">Contagem de Inventário</h1></div>
+      <div className="space-y-3"><h1 className="text-2xl font-bold sm:text-3xl">Contagem de Inventário</h1>
+        {(aba !== "plano" || gestor.data) && <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">Compartilhar: {nomeAba}</span>
+          <Button size="sm" variant="outline" onClick={copiarLink}><Copy className="mr-2 size-4" />Copiar link</Button>
+          <Button size="sm" variant="outline" asChild><a href={whatsapp} target="_blank" rel="noopener noreferrer"><MessageCircle className="mr-2 size-4" />WhatsApp</a></Button>
+        </div>}
+      </div>
+      <Dialog open={copiarManual} onOpenChange={setCopiarManual}><DialogContent><DialogHeader><DialogTitle>Link da aba {nomeAba}</DialogTitle><DialogDescription>Selecione e copie o endereço abaixo para compartilhar com a equipe.</DialogDescription></DialogHeader><Input aria-label="Link para compartilhar" readOnly value={linkAba} onFocus={(event) => event.target.select()} /></DialogContent></Dialog>
       <Tabs value={aba} onValueChange={setAba}>
         <TabsList className="h-auto w-full justify-start overflow-x-auto"><TabsTrigger className="shrink-0" value="aberto">{rotulo("Em aberto", abertos.length)}</TabsTrigger><TabsTrigger className="shrink-0" value="finalizado">{rotulo("Finalizados", finalizados.length)}</TabsTrigger>{gestor.data && <TabsTrigger className="shrink-0" value="plano" onClick={() => setEditando(null)}>{editando ? "Editar planejamento" : "Planejamento"}</TabsTrigger>}</TabsList>
         <TabsContent value="aberto"><Lista {...props} inv={abertos} vazio={gestor.data ? "Nenhum inventário em aberto. Crie o primeiro em Planejamento." : "Você não está escalado em nenhum inventário em aberto."} /></TabsContent>
         <TabsContent value="finalizado"><Lista {...props} inv={finalizados} vazio="Nenhum inventário finalizado ainda." /></TabsContent>
         {gestor.data && <TabsContent value="plano"><Planejamento key={editando ?? "novo"} invId={editando} onCriado={() => { setEditando(null); setAba("aberto"); }} /></TabsContent>}
+        {aba === "plano" && gestor.isSuccess && !gestor.data && <p className="rounded-lg border p-4 text-sm text-muted-foreground">A aba Planejamento está disponível apenas para quem possui permissão de gestão. Escolha Em aberto ou Finalizados para consultar seus inventários.</p>}
       </Tabs>
     </div>
   );
