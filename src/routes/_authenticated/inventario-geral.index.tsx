@@ -33,14 +33,6 @@ function Pagina() {
   const aba = ["aberto", "finalizado", "plano"].includes(search.aba ?? "") ? search.aba! : "aberto";
   const setAba = (value: string) => { void navigate({ search: (prev) => ({ ...prev, aba: value }) }); };
   const [editando, setEditando] = useState<string | null>(null);
-  const [copiarManual, setCopiarManual] = useState(false);
-  const nomeAba = aba === "finalizado" ? "Finalizados" : aba === "plano" ? "Planejamento" : "Em aberto";
-  const linkAba = `https://stockswift-sync-75.lovable.app/inventario-geral?aba=${aba}`;
-  const whatsapp = `https://wa.me/?text=${encodeURIComponent(`Contagem de Inventário · ${nomeAba}\n${linkAba}`)}`;
-  async function copiarLink() {
-    try { await navigator.clipboard.writeText(linkAba); toast.success(`Link da aba ${nomeAba} copiado.`); }
-    catch { setCopiarManual(true); }
-  }
   const visiveis = useMemo(() => {
     if (!q.data) return [] as any[];
     const { inv, duplas, uid } = q.data;
@@ -51,14 +43,7 @@ function Pagina() {
   const props = { duplas: q.data?.duplas ?? [], uid: q.data?.uid ?? "", gestor: !!gestor.data, carregando: q.isLoading, onEditar: (id: string) => { setEditando(id); setAba("plano"); } };
   return (
     <div className="space-y-4">
-      <div className="space-y-3"><h1 className="text-2xl font-bold sm:text-3xl">Contagem de Inventário</h1>
-        {(aba !== "plano" || gestor.data) && <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">Compartilhar: {nomeAba}</span>
-          <Button size="sm" variant="outline" onClick={copiarLink}><Copy className="mr-2 size-4" />Copiar link</Button>
-          <Button size="sm" variant="outline" asChild><a href={whatsapp} target="_blank" rel="noopener noreferrer"><MessageCircle className="mr-2 size-4" />WhatsApp</a></Button>
-        </div>}
-      </div>
-      <Dialog open={copiarManual} onOpenChange={setCopiarManual}><DialogContent><DialogHeader><DialogTitle>Link da aba {nomeAba}</DialogTitle><DialogDescription>Selecione e copie o endereço abaixo para compartilhar com a equipe.</DialogDescription></DialogHeader><Input aria-label="Link para compartilhar" readOnly value={linkAba} onFocus={(event) => event.target.select()} /></DialogContent></Dialog>
+      <h1 className="text-2xl font-bold sm:text-3xl">Contagem de Inventário</h1>
       <Tabs value={aba} onValueChange={setAba}>
         <TabsList className="h-auto w-full justify-start overflow-x-auto"><TabsTrigger className="shrink-0" value="aberto">{rotulo("Em aberto", abertos.length)}</TabsTrigger><TabsTrigger className="shrink-0" value="finalizado">{rotulo("Finalizados", finalizados.length)}</TabsTrigger>{gestor.data && <TabsTrigger className="shrink-0" value="plano" onClick={() => setEditando(null)}>{editando ? "Editar planejamento" : "Planejamento"}</TabsTrigger>}</TabsList>
         <TabsContent value="aberto"><Lista {...props} inv={abertos} vazio={gestor.data ? "Nenhum inventário em aberto. Crie o primeiro em Planejamento." : "Você não está escalado em nenhum inventário em aberto."} /></TabsContent>
@@ -108,16 +93,34 @@ function Lista({ inv, duplas, uid, gestor, onEditar, carregando, vazio }: { inv:
           <div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="text-xs font-semibold text-muted-foreground">Inventário #{i.numero}</div><Link to="/inventario-geral/$id" params={{ id: i.id }} className="mt-1 block break-words font-semibold leading-5 hover:underline">{i.titulo}</Link></div><StatusInv s={i.status} /></div>
           {minha && <p className="rounded-md bg-muted px-3 py-2 text-xs">Você está na <b>{minha.nome}</b></p>}
           <dl className="grid grid-cols-2 gap-3 text-xs"><div className="min-w-0"><dt className="text-muted-foreground">Almoxarifado</dt><dd className="mt-1 break-words font-medium">{i.almoxarifado}</dd></div><div><dt className="text-muted-foreground">Duplas</dt><dd className="mt-1 font-medium">{ds.length}</dd></div><div className="col-span-2"><dt className="text-muted-foreground">Geração da lista</dt><dd className="mt-1 font-medium">{dataHora(i.data_geracao)}</dd></div>{i.status === "em_contagem" && <div className="col-span-2"><dt className="text-muted-foreground">Conclusão da contagem</dt><dd className="mt-1"><Progresso i={i} /></dd></div>}</dl>
+          <CompartilharInventario inventario={i} />
           <div className="grid grid-cols-2 gap-2"><Link to="/inventario-geral/$id" params={{ id: i.id }} className={gestor && !["finalizado", "cancelado"].includes(i.status) ? "" : "col-span-2"}><Button className="w-full" variant="outline">Abrir inventário</Button></Link>{gestor && !["finalizado", "cancelado"].includes(i.status) && <Button variant="secondary" onClick={() => onEditar(i.id)}>Editar</Button>}{podeExcluir(i) && <Button className="col-span-2" variant="ghost" onClick={() => setAlvo(i)}><Trash2 className="mr-2 size-4" />{i.status === "planejado" ? "Excluir planejamento" : "Excluir inventário"}</Button>}</div>
         </article>); })}</div>
       <table className="hidden w-full text-sm md:table"><thead className="bg-muted text-xs"><tr>{["#", "Inventário", "Almoxarifado", "Geração da lista", "Duplas", "Status", "Conclusão", ""].map((h) => <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
         <tbody>{inv.map((i) => { const ds = duplas.filter((d) => d.inventario_id === i.id); const minha = ds.find((d) => [d.membro1, d.membro2].includes(uid)); return (
           <tr key={i.id} className="border-t hover:bg-muted/40"><td className="px-3 py-2">{i.numero}</td><td className="px-3 py-2 font-semibold"><Link to="/inventario-geral/$id" params={{ id: i.id }} className="hover:underline">{i.titulo}</Link>{minha && <div className="text-[11px] font-normal text-muted-foreground">você está na {minha.nome}</div>}</td>
             <td className="px-3 py-2">{i.almoxarifado}</td><td className="px-3 py-2">{dataHora(i.data_geracao)}</td><td className="px-3 py-2">{ds.length}</td><td className="px-3 py-2"><StatusInv s={i.status} /></td><td className="px-3 py-2"><Progresso i={i} /></td>
-            <td className="px-3 py-2 text-right"><Link to="/inventario-geral/$id" params={{ id: i.id }}><Button size="sm" variant="outline">Abrir</Button></Link>{gestor && !["finalizado", "cancelado"].includes(i.status) && <Button size="sm" variant="ghost" onClick={() => onEditar(i.id)}>Editar</Button>}{podeExcluir(i) && <Button size="sm" variant="ghost" title="Excluir inventário" aria-label="Excluir inventário" onClick={() => setAlvo(i)}><Trash2 className="size-4" /></Button>}</td></tr>); })}</tbody></table>
+            <td className="px-3 py-2 text-right"><CompartilharInventario inventario={i} /><Link to="/inventario-geral/$id" params={{ id: i.id }}><Button size="sm" variant="outline">Abrir</Button></Link>{gestor && !["finalizado", "cancelado"].includes(i.status) && <Button size="sm" variant="ghost" onClick={() => onEditar(i.id)}>Editar</Button>}{podeExcluir(i) && <Button size="sm" variant="ghost" title="Excluir inventário" aria-label="Excluir inventário" onClick={() => setAlvo(i)}><Trash2 className="size-4" /></Button>}</td></tr>); })}</tbody></table>
       {!inv.length && <p className="py-10 text-center text-sm text-muted-foreground">{carregando ? "Carregando…" : vazio}</p>}
     </CardContent></Card>
   );
+}
+
+function CompartilharInventario({ inventario }: { inventario: { id: string; numero: number; titulo: string; almoxarifado: string; data_geracao: string } }) {
+  const [copiarManual, setCopiarManual] = useState(false);
+  const link = `https://stockswift-sync-75.lovable.app/inventario-geral/${encodeURIComponent(inventario.id)}`;
+  const mensagem = `Inventário #${inventario.numero} · ${inventario.titulo}\nAlmoxarifado: ${inventario.almoxarifado}\nData planejada: ${dataHora(inventario.data_geracao)}\nAcesse com sua conta do sistema:\n${link}`;
+  async function copiar() {
+    try { await navigator.clipboard.writeText(link); toast.success(`Link do inventário #${inventario.numero} copiado.`); }
+    catch { setCopiarManual(true); }
+  }
+  return <>
+    <div className="mb-2 flex flex-wrap gap-2 md:justify-end">
+      <Button size="sm" variant="outline" aria-label={`Copiar link do inventário #${inventario.numero}`} onClick={copiar}><Copy className="mr-2 size-4" />Copiar link</Button>
+      <Button size="sm" variant="outline" asChild><a aria-label={`Compartilhar inventário #${inventario.numero} no WhatsApp`} href={`https://wa.me/?text=${encodeURIComponent(mensagem)}`} target="_blank" rel="noopener noreferrer"><MessageCircle className="mr-2 size-4" />WhatsApp</a></Button>
+    </div>
+    <Dialog open={copiarManual} onOpenChange={setCopiarManual}><DialogContent><DialogHeader><DialogTitle>Link do inventário #{inventario.numero}</DialogTitle><DialogDescription>Selecione e copie o endereço abaixo para compartilhar este inventário com a equipe.</DialogDescription></DialogHeader><Input aria-label="Link para compartilhar" readOnly value={link} onFocus={(event) => event.target.select()} /></DialogContent></Dialog>
+  </>;
 }
 
 function Planejamento({ onCriado, invId }: { onCriado: () => void; invId?: string | null }) {
