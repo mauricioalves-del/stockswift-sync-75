@@ -3,7 +3,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, MapPin, RefreshCw, Search, Upload } from "lucide-react";
+import { ArrowRight, Layers, MapPin, Plus, RefreshCw, Search, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Secao } from "@/components/abast-dash/comum";
 import { Button } from "@/components/ui/button";
@@ -36,18 +36,20 @@ function Wms() {
   const q = useQuery({
     queryKey: ["wms", almox],
     queryFn: async () => {
-      const [e, s, m, dp, inv] = await Promise.all([
+      const [e, s, m, dp, inv, mp] = await Promise.all([
         sb.from("wms_enderecos").select("*").order("codigo"),
         sb.from("wms_saldos").select("*").limit(20000),
         sb.from("wms_movimentos").select("*").eq("almoxarifado", almox).order("criado_em", { ascending: false }).limit(800),
         sb.from("wms_de_para").select("*").order("texto"),
         sb.from("inv_inventarios").select("id, numero, titulo, almoxarifado, status, finalizado_em").order("numero", { ascending: false }),
+        sb.from("wms_lotes_multiposicao").select("almoxarifado, codigo_produto, lote, marcado_por, marcado_em"),
       ]);
       for (const r of [e, s, m, dp, inv]) if (r.error) throw r.error;
       const invAlmox = (inv.data as any[]).filter((x) => x.almoxarifado === almox);
       const ult = invAlmox[0];
       const itens = ult ? ((await sb.from("inv_itens").select("codigo_produto, descricao, unidade, lote").eq("inventario_id", ult.id).limit(5000)).data ?? []) as any[] : [];
-      return { end: e.data as Endereco[], saldos: (s.data as any[]).map((x) => ({ ...x, quantidade: +x.quantidade })) as Saldo[], movs: (m.data as any[]).map((x) => ({ ...x, quantidade: +x.quantidade })) as Mov[], dp: dp.data as any[], inv: inv.data as any[], itens };
+      const multi = new Set<string>(((mp.error ? [] : mp.data) as any[]).map((x) => `${x.almoxarifado}|${x.codigo_produto}|${x.lote ?? ""}`));
+      return { multi, end: e.data as Endereco[], saldos: (s.data as any[]).map((x) => ({ ...x, quantidade: +x.quantidade })) as Saldo[], movs: (m.data as any[]).map((x) => ({ ...x, quantidade: +x.quantidade })) as Mov[], dp: dp.data as any[], inv: inv.data as any[], itens };
     },
   });
   const recarregar = () => qc.invalidateQueries({ queryKey: ["wms"] });
@@ -98,10 +100,13 @@ function Wms() {
         <div className="flex flex-wrap gap-1 rounded-lg bg-muted p-1 text-sm">
           {abas.map(([k, l, n]) => <button key={k} type="button" onClick={() => setAba(k)} className={`rounded-md px-3 py-1.5 font-semibold ${aba === k ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{l}{n ? <span className="ml-1 rounded-full bg-amber-500 px-1.5 text-[10px] text-white">{n}</span> : null}</button>)}
         </div>
-        {aba === "mapa" && <Mapa ends={ends} porEnd={porEnd} sel={sel} setSel={setSel} onMovimentar={(s) => { setMov({ ...mov, tipo: "TRANSFERENCIA", sku: s.codigo_produto, lote: s.lote, origem: s.endereco_id, qtd: String(s.quantidade) }); if (!isConsulta) setAba("movimentar"); }} />}
-        {aba === "onde" && <OndeEsta saldos={q.data!.saldos} endPorId={endPorId} onSel={(e) => { setAlmox(e.almoxarifado); setSel(e.id); setAba("mapa"); }} />}
+        {aba === "mapa" && <Mapa multi={q.data!.multi} almox={almox} ends={ends} porEnd={porEnd} sel={sel} setSel={setSel} onMovimentar={(s) => { setMov({ ...mov, tipo: "TRANSFERENCIA", sku: s.codigo_produto, lote: s.lote, origem: s.endereco_id, qtd: String(s.quantidade) }); if (!isConsulta) setAba("movimentar"); }} />}
+        {aba === "onde" && <OndeEsta multi={q.data!.multi} saldos={q.data!.saldos} endPorId={endPorId} onSel={(e) => { setAlmox(e.almoxarifado); setSel(e.id); setAba("mapa"); }} />}
         {aba === "conferencia" && <ConferenciaEnderecos almox={almox} ends={ends} saldos={saldos} sel={sel} gestao={gestao} onFim={recarregar} />}
-        {aba === "movimentar" && !isConsulta && <Movimentar almox={almox} ends={ends} saldos={saldos} itens={q.data!.itens} mov={mov} setMov={setMov} onFim={recarregar} />}
+        {aba === "movimentar" && !isConsulta && <>
+          <Movimentar almox={almox} ends={ends} saldos={saldos} itens={q.data!.itens} mov={mov} setMov={setMov} onFim={recarregar} multi={q.data!.multi} />
+          <PosicoesLote almox={almox} ends={ends} saldos={saldos} itens={q.data!.itens} multi={q.data!.multi} onFim={recarregar} />
+        </>}
         {aba === "historico" && <Rastreabilidade movs={q.data!.movs} endPorId={endPorId} />}
         {aba === "padronizar" && gestao && <Padronizar pendentes={pendentes} ends={ends} almox={almox} onFim={recarregar} />}
         {aba === "cadastro" && gestao && <Cadastro ends={ends} porEnd={porEnd} almox={almox} onFim={recarregar} />}
@@ -110,7 +115,7 @@ function Wms() {
   );
 }
 
-function Mapa({ ends, porEnd, sel, setSel, onMovimentar }: { ends: Endereco[]; porEnd: Map<string, Saldo[]>; sel: string | null; setSel: (id: string | null) => void; onMovimentar: (s: Saldo) => void }) {
+function Mapa({ multi, almox, ends, porEnd, sel, setSel, onMovimentar }: { multi: Set<string>; almox: string; ends: Endereco[]; porEnd: Map<string, Saldo[]>; sel: string | null; setSel: (id: string | null) => void; onMovimentar: (s: Saldo) => void }) {
   const grade = ends.filter((e) => e.rua && e.nivel && e.ativo);
   const ruas = [...new Set(grade.map((e) => e.rua!))].sort();
   const niveis = [...new Set(grade.map((e) => e.nivel!))].sort((a, b) => Number(b) - Number(a));
@@ -134,7 +139,7 @@ function Mapa({ ends, porEnd, sel, setSel, onMovimentar }: { ends: Endereco[]; p
           {!atual ? <p className="text-sm text-muted-foreground">Selecione um endereço no mapa.</p> : <>
             <div className="mb-2 flex items-baseline justify-between"><b className="text-lg">{atual.codigo}</b><span className="text-xs text-muted-foreground">{TIPOS_END[atual.tipo]}{atual.descricao ? ` · ${atual.descricao}` : ""}</span></div>
             {!conteudo.length ? <p className="text-sm text-muted-foreground">Endereço vazio.</p> : <div className="max-h-[420px] overflow-y-auto"><table className="w-full text-xs"><thead className="sticky top-0 bg-card text-left text-muted-foreground"><tr><th className="py-1">SKU / produto</th><th>Lote</th><th className="text-right">Qtd</th><th /></tr></thead>
-              <tbody>{conteudo.sort((a, b) => a.codigo_produto.localeCompare(b.codigo_produto)).map((s) => <tr key={s.id} className="border-t"><td className="py-1"><div className="font-mono">{s.codigo_produto}</div><div className="text-muted-foreground">{s.descricao}</div></td><td className="font-mono">{s.lote || "—"}</td><td className="text-right tabular-nums">{nf(s.quantidade, 3)} {s.unidade ?? ""}</td><td className="pl-1"><button type="button" title="Movimentar" onClick={() => onMovimentar(s)} className="text-sky-700 hover:text-sky-900"><ArrowRight className="size-4" /></button></td></tr>)}</tbody></table></div>}
+              <tbody>{conteudo.sort((a, b) => a.codigo_produto.localeCompare(b.codigo_produto)).map((s) => <tr key={s.id} className="border-t"><td className="py-1"><div className="font-mono">{s.codigo_produto}</div><div className="text-muted-foreground">{s.descricao}</div></td><td className="font-mono">{s.lote || "—"}{multi.has(`${almox}|${s.codigo_produto}|${s.lote}`) && <BadgeMulti />}</td><td className="text-right tabular-nums">{nf(s.quantidade, 3)} {s.unidade ?? ""}</td><td className="pl-1"><button type="button" title="Movimentar" onClick={() => onMovimentar(s)} className="text-sky-700 hover:text-sky-900"><ArrowRight className="size-4" /></button></td></tr>)}</tbody></table></div>}
           </>}
         </div>
       </div>}
@@ -142,7 +147,7 @@ function Mapa({ ends, porEnd, sel, setSel, onMovimentar }: { ends: Endereco[]; p
   );
 }
 
-function OndeEsta({ saldos, endPorId, onSel }: { saldos: Saldo[]; endPorId: Map<string, Endereco>; onSel: (e: Endereco) => void }) {
+function OndeEsta({ multi, saldos, endPorId, onSel }: { multi: Set<string>; saldos: Saldo[]; endPorId: Map<string, Endereco>; onSel: (e: Endereco) => void }) {
   const [t, setT] = useState("");
   const termo = t.trim().toLowerCase();
   const res = termo.length < 2 ? [] : saldos.filter((s) => `${s.codigo_produto} ${s.descricao ?? ""} ${s.lote}`.toLowerCase().includes(termo)).slice(0, 200);
@@ -150,18 +155,23 @@ function OndeEsta({ saldos, endPorId, onSel }: { saldos: Saldo[]; endPorId: Map<
     <Secao letra="•" titulo="Onde está?">
       <div className="relative max-w-xl"><Search className="pointer-events-none absolute left-2 top-2.5 size-4 text-muted-foreground" /><input className="h-9 w-full rounded-md border bg-background pl-8 pr-2 text-sm" placeholder="SKU, produto ou lote (todos os almoxarifados)" value={t} onChange={(e) => setT(e.target.value)} /></div>
       {termo.length >= 2 && (!res.length ? <p className="mt-3 text-sm text-muted-foreground">Nada endereçado com esse termo.</p> : <table className="mt-3 w-full text-sm"><thead className="text-left text-xs text-muted-foreground"><tr><th>Almox.</th><th>Endereço</th><th>SKU / produto</th><th>Lote</th><th className="text-right">Qtd</th><th className="text-right">Atualizado</th></tr></thead>
-        <tbody>{res.map((s) => { const e = endPorId.get(s.endereco_id)!; return <tr key={s.id} className="border-t"><td className="py-1 text-xs">{ALMOX_ROT(e.almoxarifado)}</td><td><button type="button" className="rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-900 hover:bg-emerald-200" onClick={() => onSel(e)}>{e.codigo}</button></td><td><span className="font-mono text-xs">{s.codigo_produto}</span> {s.descricao}</td><td className="font-mono text-xs">{s.lote || "—"}</td><td className="text-right tabular-nums">{nf(s.quantidade, 3)} {s.unidade ?? ""}</td><td className="text-right text-xs text-muted-foreground">{dh(s.atualizado_em)}</td></tr>; })}</tbody></table>)}
+        <tbody>{res.map((s) => { const e = endPorId.get(s.endereco_id)!; return <tr key={s.id} className="border-t"><td className="py-1 text-xs">{ALMOX_ROT(e.almoxarifado)}</td><td><button type="button" className="rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-900 hover:bg-emerald-200" onClick={() => onSel(e)}>{e.codigo}</button></td><td><span className="font-mono text-xs">{s.codigo_produto}</span> {s.descricao}</td><td className="font-mono text-xs">{s.lote || "—"}{multi.has(`${e.almoxarifado}|${s.codigo_produto}|${s.lote}`) && <BadgeMulti />}</td><td className="text-right tabular-nums">{nf(s.quantidade, 3)} {s.unidade ?? ""}</td><td className="text-right text-xs text-muted-foreground">{dh(s.atualizado_em)}</td></tr>; })}</tbody></table>)}
     </Secao>
   );
 }
 
-function Movimentar({ almox, ends, saldos, itens, mov, setMov, onFim }: { almox: string; ends: Endereco[]; saldos: Saldo[]; itens: any[]; mov: any; setMov: (m: any) => void; onFim: () => void }) {
+function Movimentar({ almox, ends, saldos, itens, mov, setMov, onFim, multi }: { almox: string; ends: Endereco[]; saldos: Saldo[]; itens: any[]; mov: any; setMov: (m: any) => void; onFim: () => void; multi: Set<string> }) {
   const [salvando, setSalvando] = useState(false);
+  const [manterMulti, setManterMulti] = useState(false);
   const t = TIPOS_MOV[mov.tipo];
   const produtos = useMemo(() => { const m = new Map<string, { d: string; u: string | null }>(); for (const s of saldos) m.set(s.codigo_produto, { d: s.descricao ?? "", u: s.unidade }); for (const i of itens) if (!m.has(i.codigo_produto)) m.set(i.codigo_produto, { d: i.descricao ?? "", u: i.unidade }); return m; }, [saldos, itens]);
   const origens = saldos.filter((s) => s.codigo_produto === mov.sku.trim() && (!mov.lote || s.lote === mov.lote.trim()));
   const lotes = [...new Set([...saldos.filter((s) => s.codigo_produto === mov.sku.trim()).map((s) => s.lote), ...itens.filter((i) => i.codigo_produto === mov.sku.trim()).map((i) => i.lote ?? "")])].filter(Boolean);
   const ativos = ends.filter((e) => e.ativo);
+  const saldoOrigem = origens.find((s) => s.endereco_id === mov.origem)?.quantidade ?? 0;
+  const qtdNum = Number(String(mov.qtd).replace(",", "."));
+  const parcial = mov.tipo === "TRANSFERENCIA" && !!mov.origem && qtdNum > 0 && qtdNum < saldoOrigem;
+  const jaMulti = multi.has(`${almox}|${mov.sku.trim()}|${mov.lote.trim()}`);
   async function salvar() {
     const qtd = Number(String(mov.qtd).replace(",", "."));
     setSalvando(true);
@@ -169,7 +179,11 @@ function Movimentar({ almox, ends, saldos, itens, mov, setMov, onFim }: { almox:
     const r = await sb.rpc("wms_movimentar", { p_tipo: mov.tipo, p_produto: mov.sku.trim(), p_lote: mov.lote.trim(), p_qtd: qtd, p_origem: t.origem ? mov.origem || null : null, p_destino: t.destino ? mov.destino || null : null, p_descricao: p?.d ?? null, p_unidade: p?.u ?? null, p_referencia: mov.ref || null, p_obs: mov.obs || null });
     setSalvando(false);
     if (r.error) return toast.error(r.error.message);
-    toast.success("Movimento registrado."); setMov({ ...mov, qtd: "", ref: "", obs: "" }); onFim();
+    if (parcial && manterMulti && !jaMulti) {
+      const m = await sb.rpc("wms_marcar_multiposicao", { p_almox: almox, p_codigo: mov.sku.trim(), p_lote: mov.lote.trim(), p_ativo: true });
+      if (m.error) toast.error(`Movimento registrado, mas não marquei o lote como multiposição: ${m.error.message}`);
+    }
+    toast.success(parcial && (manterMulti || jaMulti) ? "Movimento registrado. O lote fica nas duas posições." : "Movimento registrado."); setMov({ ...mov, qtd: "", ref: "", obs: "" }); setManterMulti(false); onFim();
   }
   return (
     <Secao letra="•" titulo={`Movimentar · ${ALMOX_ROT(almox)}`}>
@@ -184,7 +198,76 @@ function Movimentar({ almox, ends, saldos, itens, mov, setMov, onFim }: { almox:
         <label className="text-xs font-semibold text-muted-foreground md:col-span-2">Observação<input className={inputCls} value={mov.obs} onChange={(e) => setMov({ ...mov, obs: e.target.value })} /></label>
         <div className="flex items-end"><Button className="w-full" disabled={salvando || !mov.sku || !mov.qtd} onClick={salvar}>{salvando ? "Registrando…" : "Registrar movimento"}</Button></div>
       </div>
+      {parcial && (jaMulti
+        ? <p className="mt-2 rounded-md border border-sky-200 bg-sky-50 p-2 text-xs text-sky-900">Este lote já está marcado em mais de uma posição: o restante ({nf(saldoOrigem - qtdNum, 3)}) continua na origem.</p>
+        : <label className="mt-2 flex items-start gap-2 rounded-md border border-sky-200 bg-sky-50 p-2 text-xs text-sky-900"><input type="checkbox" className="mt-0.5" checked={manterMulti} onChange={(e) => setManterMulti(e.target.checked)} /><span><b>Opcional:</b> manter o lote em mais de uma posição (o restante, {nf(saldoOrigem - qtdNum, 3)}, continua na origem e as próximas conferências de endereço não juntam o lote num lugar só). Sem marcar, vale a regra padrão: a próxima contagem deixa o lote numa única posição.</span></label>)}
       <p className="mt-2 text-[11px] text-muted-foreground">O saldo por endereço é a camada física do WMS: não altera o saldo do ERP. Transferência entre almoxarifados continua no ERP; aqui só entre endereços do mesmo almoxarifado.</p>
+    </Secao>
+  );
+}
+
+function BadgeMulti() {
+  return <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-sky-100 px-1 py-px align-middle font-sans text-[9px] font-semibold text-sky-800" title="Lote em mais de uma posição (opcional)"><Layers className="size-2.5" />várias posições</span>;
+}
+
+/** Opcional: distribuir um lote em mais de um endereço. Sem isso, cada lote tem uma posição só (padrão). */
+function PosicoesLote({ almox, ends, saldos, itens, multi, onFim }: { almox: string; ends: Endereco[]; saldos: Saldo[]; itens: any[]; multi: Set<string>; onFim: () => void }) {
+  const [sku, setSku] = useState(""); const [lote, setLote] = useState("");
+  const [linhas, setLinhas] = useState<{ end: string; qtd: string }[] | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const ativos = ends.filter((e) => e.ativo);
+  const codEnd = (id: string) => ends.find((e) => e.id === id)?.codigo ?? "?";
+  const produtos = useMemo(() => { const m = new Map<string, string>(); for (const s of saldos) m.set(s.codigo_produto, s.descricao ?? ""); for (const i of itens) if (!m.has(i.codigo_produto)) m.set(i.codigo_produto, i.descricao ?? ""); return m; }, [saldos, itens]);
+  const lotes = [...new Set([...saldos.filter((s) => s.codigo_produto === sku.trim()).map((s) => s.lote), ...itens.filter((i) => i.codigo_produto === sku.trim()).map((i) => i.lote ?? "")])];
+  const atuais = saldos.filter((s) => s.codigo_produto === sku.trim() && s.lote === lote.trim());
+  const ehMulti = multi.has(`${almox}|${sku.trim()}|${lote.trim()}`);
+  const total = atuais.reduce((a, s) => a + s.quantidade, 0);
+  const novoTotal = (linhas ?? []).reduce((a, l) => a + (Number(l.qtd.replace(",", ".")) || 0), 0);
+  const editar = () => setLinhas(atuais.length ? atuais.map((s) => ({ end: codEnd(s.endereco_id), qtd: String(s.quantidade).replace(".", ",") })).concat(atuais.length === 1 ? [{ end: "", qtd: "" }] : []) : [{ end: "", qtd: "" }, { end: "", qtd: "" }]);
+  async function salvar() {
+    const lista = (linhas ?? []).filter((l) => l.end.trim() || l.qtd.trim()).map((l) => ({ endereco: l.end.trim(), qtd: Number(l.qtd.replace(",", ".")) }));
+    if (!lista.length || lista.some((l) => !l.endereco || !(l.qtd > 0))) return toast.error("Cada posição precisa de endereço e quantidade maior que zero.");
+    if (new Set(lista.map((l) => l.endereco.toUpperCase())).size !== lista.length) return toast.error("Há endereço repetido: some as quantidades numa linha só.");
+    if (total > 0 && Math.abs(novoTotal - total) > 1e-9 && !confirm(`O total das posições (${nf(novoTotal, 3)}) é diferente do saldo endereçado hoje (${nf(total, 3)}). A diferença vira ajuste no WMS (não mexe no ERP). Continuar?`)) return;
+    setSalvando(true);
+    const r = await sb.rpc("wms_definir_posicoes_lote", { p_almox: almox, p_codigo: sku.trim(), p_lote: lote.trim(), p_posicoes: lista, p_descricao: produtos.get(sku.trim()) || null, p_referencia: null });
+    setSalvando(false);
+    if (r.error) return toast.error(r.error.message);
+    toast.success(lista.length > 1 ? `Lote distribuído em ${lista.length} posições.` : "Lote com uma única posição (padrão).");
+    setLinhas(null); onFim();
+  }
+  async function desmarcar() {
+    if (!confirm("Voltar à regra padrão (uma posição por lote)? As posições atuais ficam como estão até a próxima contagem, que junta o lote no endereço contado.")) return;
+    const r = await sb.rpc("wms_marcar_multiposicao", { p_almox: almox, p_codigo: sku.trim(), p_lote: lote.trim(), p_ativo: false });
+    if (r.error) return toast.error(r.error.message); toast.success("Lote voltou à regra de posição única."); onFim();
+  }
+  return (
+    <Secao letra="•" titulo="Lote em mais de uma posição (opcional)">
+      <p className="mb-2 text-xs text-muted-foreground">A regra padrão continua: cada lote fica num endereço só. Use esta opção apenas quando parte de um lote estiver guardada em outro endereço. O lote distribuído aparece com a etiqueta <BadgeMulti />, e as conferências de endereço passam a corrigir só o endereço conferido, sem juntar o lote.</p>
+      <div className="grid gap-2 md:grid-cols-4">
+        <label className="text-xs font-semibold text-muted-foreground">SKU<input className={inputCls} list="wms-pos-produtos" value={sku} onChange={(e) => { setSku(e.target.value); setLinhas(null); }} placeholder="código do produto" /><datalist id="wms-pos-produtos">{[...produtos].map(([c, d]) => <option key={c} value={c}>{d}</option>)}</datalist><span className="mt-0.5 block truncate text-[11px] font-normal">{produtos.get(sku.trim())}</span></label>
+        <label className="text-xs font-semibold text-muted-foreground">Lote<input className={inputCls} list="wms-pos-lotes" value={lote} onChange={(e) => { setLote(e.target.value); setLinhas(null); }} /><datalist id="wms-pos-lotes">{lotes.map((l) => <option key={l} value={l} />)}</datalist></label>
+        <div className="text-xs md:col-span-2">
+          <div className="font-semibold text-muted-foreground">Posições atuais {ehMulti && <BadgeMulti />}</div>
+          {!sku.trim() ? <p className="mt-1 text-muted-foreground">Escolha o SKU e o lote.</p> : !atuais.length ? <p className="mt-1 text-muted-foreground">Lote sem saldo endereçado neste almoxarifado.</p>
+            : <div className="mt-1 flex flex-wrap gap-1">{atuais.map((s) => <span key={s.id} className="rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-900">{codEnd(s.endereco_id)} · {nf(s.quantidade, 3)}</span>)}<span className="px-1 text-muted-foreground">total {nf(total, 3)}</span></div>}
+        </div>
+      </div>
+      {sku.trim() && !linhas && <div className="mt-2 flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={editar}><Layers className="mr-1 size-4" />Distribuir em posições</Button>{ehMulti && <Button size="sm" variant="ghost" onClick={desmarcar}>Voltar à posição única</Button>}</div>}
+      {linhas && <div className="mt-3 space-y-1.5 rounded-lg border border-sky-200 bg-sky-50/50 p-3">
+        {linhas.map((l, i) => <div key={i} className="flex items-center gap-2">
+          <select className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm" value={l.end} onChange={(e) => setLinhas(linhas.map((x, j) => j === i ? { ...x, end: e.target.value } : x))}><option value="">— endereço —</option>{ativos.map((e) => <option key={e.id} value={e.codigo}>{e.codigo}{e.descricao ? ` · ${e.descricao}` : ""}</option>)}</select>
+          <input className="h-9 w-28 rounded-md border bg-background px-2 text-right text-sm" inputMode="decimal" placeholder="Qtd" value={l.qtd} onChange={(e) => setLinhas(linhas.map((x, j) => j === i ? { ...x, qtd: e.target.value } : x))} />
+          <button type="button" className="grid size-8 place-items-center text-muted-foreground hover:text-foreground" onClick={() => setLinhas(linhas.filter((_, j) => j !== i))} aria-label="Remover posição"><X className="size-4" /></button>
+        </div>)}
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <Button size="sm" variant="outline" onClick={() => setLinhas([...linhas, { end: "", qtd: "" }])}><Plus className="mr-1 size-4" />Posição</Button>
+          <Button size="sm" disabled={salvando} onClick={salvar}>{salvando ? "Salvando…" : "Salvar posições"}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setLinhas(null)}>Cancelar</Button>
+          <span className="ml-auto text-xs text-muted-foreground">Total: <b className={total > 0 && Math.abs(novoTotal - total) > 1e-9 ? "text-amber-700" : ""}>{nf(novoTotal, 3)}</b>{total > 0 && <> · endereçado hoje {nf(total, 3)}</>}</span>
+        </div>
+        <p className="text-[11px] text-muted-foreground">Com uma linha só, o lote volta a ter posição única. Fica registrado na rastreabilidade (camada física do WMS; não altera o ERP).</p>
+      </div>}
     </Secao>
   );
 }
