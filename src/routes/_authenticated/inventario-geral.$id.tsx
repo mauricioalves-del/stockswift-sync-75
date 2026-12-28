@@ -3,7 +3,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Calculator, Check, Pencil, Download, FileSpreadsheet, MapPin, PackagePlus, Plus, Search, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, Calculator, Check, Pencil, Download, FileSpreadsheet, MapPin, PackagePlus, Plus, Search, Trash2, Upload, X } from "lucide-react";
 import { sounds } from "@/lib/audio";
 import { gerarFechamentoOficial } from "@/lib/inventario-geral-fechamento";
 import { AcoesPosInventario } from "@/components/inventario-geral/AcoesPosInventario";
@@ -194,6 +194,22 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
   const locaisQ = useQuery({ queryKey: ["inv-locais", inv.id], queryFn: async () => { const r = await sb.rpc("inv_locais", { p_inv: inv.id }); if (r.error) throw r.error; return new Map<string, string>((r.data ?? []).map((x: any) => [x.id, x.local_fisico])); } });
   const enderecosQ = useQuery({ queryKey: ["wms-enderecos-almox", inv.almoxarifado], queryFn: async () => { const r = await sb.from("wms_enderecos").select("codigo, descricao").eq("almoxarifado", inv.almoxarifado).eq("ativo", true).order("codigo"); return (r.data ?? []) as { codigo: string; descricao: string | null }[]; }, staleTime: 300_000 });
   const [loc, setLoc] = useState<Record<string, string>>({});
+  /** Lote em mais de uma posição (opcional): posições adicionais além do local principal. */
+  const posQ = useQuery({ queryKey: ["inv-posicoes-extra", inv.id], queryFn: async () => { const r = await sb.rpc("inv_posicoes_extra", { p_inv: inv.id }); if (r.error) throw r.error; return new Map<string, { local: string; qtd: number }[]>((r.data ?? []).map((x: any) => [x.id, (x.posicoes_extra ?? []).map((p: any) => ({ local: String(p.local ?? ""), qtd: Number(p.qtd) || 0 }))])); } });
+  const [posEdit, setPosEdit] = useState<Record<string, { local: string; qtd: string }[] | undefined>>({});
+  async function salvarPosicoes(l: Linha) {
+    const linhasPos = (posEdit[l.id] ?? []).filter((p) => p.local.trim() || p.qtd.trim());
+    const lista = linhasPos.map((p) => ({ local: p.local.trim(), qtd: Number(p.qtd.replace(",", ".")) }));
+    if (lista.some((p) => !p.local || !(p.qtd > 0))) { feedback("erro"); return toast.error("Cada posição adicional precisa de local e quantidade maior que zero."); }
+    const contado = val[l.id] != null && val[l.id] !== "" ? Number(String(val[l.id]).replace(",", ".")) : l.qtd != null ? Number(l.qtd) : null;
+    const soma = lista.reduce((a, p) => a + p.qtd, 0);
+    if (contado != null && soma > contado) { feedback("erro"); return toast.error(`As posições adicionais somam ${num(soma)}, mais que o contado do lote (${num(contado)}).`); }
+    if (!navigator.onLine) return toast.error("Sem sinal: as posições adicionais precisam de internet para salvar.");
+    const r = await sb.rpc("inv_definir_posicoes", { p_item: l.id, p_posicoes: lista });
+    if (r.error) { feedback("erro"); return toast.error(r.error.message); }
+    feedback("salvo"); toast.success(lista.length ? `Lote em ${lista.length + 1} posições.` : "Lote volta a ter uma única posição.");
+    setPosEdit((s) => ({ ...s, [l.id]: undefined })); await qc.invalidateQueries({ queryKey: ["inv-posicoes-extra", inv.id] });
+  }
   /** Lançamentos de quantidade já feitos em cada lote nesta etapa (máx. LIMITE_TENTATIVAS) e validade dos lotes manuais. */
   const infoQ = useQuery({ queryKey: ["inv-info-lotes", inv.id, fase, q.dataUpdatedAt], enabled: !!q.data && online, queryFn: async () => {
     const r = await sb.rpc("inv_info_lotes", { p_inv: inv.id, p_fase: fase }); if (r.error) throw r.error;
@@ -276,6 +292,35 @@ function Conferencia({ inv, fase, aberta, visaoAdministrativa, uid }: { inv: any
           <label className="min-w-0 text-[10px] font-semibold uppercase text-muted-foreground">Quantidade<Input disabled={!aberta || bloqueado(l)} title={bloqueado(l) ? `Bloqueado: ${LIMITE_TENTATIVAS} lançamentos já feitos neste lote` : undefined} inputMode="decimal" className="mt-1 h-11 w-full text-base sm:h-9 sm:w-32 sm:text-sm" placeholder="Qtd" value={val[l.id] ?? (l.qtd != null ? String(l.qtd) : "")} onFocus={() => selecionarLote(l)} onChange={(e) => setVal({ ...val, [l.id]: e.target.value })} onBlur={() => salvarLinha(l, true)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} /></label>
           <label className="min-w-0 flex-1 text-[10px] font-semibold uppercase text-muted-foreground">Local no estoque<Input disabled={visaoAdministrativa} className="mt-1 h-11 w-full text-base sm:h-9 sm:text-sm" list="wms-enderecos" placeholder={enderecosQ.data?.length ? "Endereço WMS (ex.: B2)" : "Ex.: Rua A, prateleira 2"} title="Onde o produto está — use o endereço cadastrado no WMS (rua + nível)" value={loc[l.id] ?? locaisQ.data?.get(l.id) ?? ""} onChange={(e) => setLoc({ ...loc, [l.id]: e.target.value })} onBlur={() => salvarLocal(l)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} /></label><datalist id="wms-enderecos">{(enderecosQ.data ?? []).map((e) => <option key={e.codigo} value={e.codigo}>{e.descricao ?? ""}</option>)}</datalist>
         </div>
+        {(() => {
+          const salvos = posQ.data?.get(l.id) ?? []; const ed = posEdit[l.id];
+          const contado = val[l.id] != null && val[l.id] !== "" ? Number(String(val[l.id]).replace(",", ".")) : l.qtd != null ? Number(l.qtd) : null;
+          const somaExtra = (ed ? ed.map((p) => Number(p.qtd.replace(",", ".")) || 0) : salvos.map((p) => p.qtd)).reduce((s, v) => s + v, 0);
+          const principal = contado != null ? contado - somaExtra : null;
+          const localPrincipal = loc[l.id] ?? locaisQ.data?.get(l.id) ?? "";
+          if (!ed && !salvos.length) return visaoAdministrativa ? null : <button type="button" className="mt-1 text-[11px] font-semibold text-sky-700 hover:underline" onClick={() => setPosEdit({ ...posEdit, [l.id]: [{ local: "", qtd: "" }] })} title="Opcional: use quando parte do lote estiver guardada em outro endereço">+ Parte do lote em outra posição (opcional)</button>;
+          if (!ed) return <div className="mt-2 rounded-md border border-dashed border-sky-300 bg-sky-50/60 p-2 text-[11px]">
+            <div className="font-semibold text-sky-900">Lote em {salvos.length + 1} posições</div>
+            <div className="text-muted-foreground">{localPrincipal || "local principal"}: <b>{principal != null ? num(Math.max(0, principal)) : "—"}</b>{salvos.map((p, i) => <span key={i}> · {p.local}: <b>{num(p.qtd)}</b></span>)}</div>
+            {principal != null && principal < 0 && <div className="font-semibold text-red-600">As posições adicionais passam do contado: ajuste.</div>}
+            {!visaoAdministrativa && <button type="button" className="mt-1 font-semibold text-sky-700 hover:underline" onClick={() => setPosEdit({ ...posEdit, [l.id]: salvos.map((p) => ({ local: p.local, qtd: String(p.qtd).replace(".", ",") })) })}>Editar posições</button>}
+          </div>;
+          return <div className="mt-2 space-y-1.5 rounded-md border border-sky-300 bg-sky-50/60 p-2">
+            <div className="text-[10px] font-semibold uppercase text-sky-900">Posições adicionais deste lote</div>
+            {ed.map((p, i) => <div key={i} className="flex items-center gap-1.5">
+              <Input className="h-9 min-w-0 flex-1 text-sm" list="wms-enderecos" placeholder="Endereço (ex.: B3)" value={p.local} onChange={(e) => setPosEdit({ ...posEdit, [l.id]: ed.map((x, j) => j === i ? { ...x, local: e.target.value } : x) })} />
+              <Input className="h-9 w-24 text-sm" inputMode="decimal" placeholder="Qtd" value={p.qtd} onChange={(e) => setPosEdit({ ...posEdit, [l.id]: ed.map((x, j) => j === i ? { ...x, qtd: e.target.value } : x) })} />
+              <button type="button" className="grid size-8 shrink-0 place-items-center text-muted-foreground hover:text-foreground" onClick={() => setPosEdit({ ...posEdit, [l.id]: ed.filter((_, j) => j !== i) })} aria-label="Remover posição"><X className="size-4" /></button>
+            </div>)}
+            <div className="text-[11px] text-muted-foreground">No local principal ({localPrincipal || "informe acima"}) fica: <b className={principal != null && principal < 0 ? "text-red-600" : ""}>{principal != null ? num(principal) : "o restante do contado"}</b></div>
+            <div className="flex flex-wrap gap-1.5">
+              <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => setPosEdit({ ...posEdit, [l.id]: [...ed, { local: "", qtd: "" }] })}><Plus className="mr-1 size-3.5" />Posição</Button>
+              <Button type="button" size="sm" className="h-8" onClick={() => salvarPosicoes(l)}>Salvar posições</Button>
+              <Button type="button" size="sm" variant="ghost" className="h-8" onClick={() => setPosEdit({ ...posEdit, [l.id]: undefined })}>Cancelar</Button>
+            </div>
+            <p className="text-[10px] text-muted-foreground">Opcional. Sem posições adicionais, o lote fica só no local principal (padrão). Para voltar a uma única posição, remova as linhas e salve.</p>
+          </div>;
+        })()}
         {l.sistema != null && <div className="mt-2 text-[11px] text-muted-foreground">Saldo Sistema: <b>{num(l.sistema)}</b></div>}
         {tentativas(l) > 0 && <div className={`mt-1 text-[11px] ${bloqueado(l) ? "font-semibold text-red-600" : tentativas(l) >= LIMITE_TENTATIVAS - 1 ? "font-semibold text-amber-600" : "text-muted-foreground"}`}>{bloqueado(l) ? `Campo bloqueado: ${LIMITE_TENTATIVAS} de ${LIMITE_TENTATIVAS} lançamentos feitos` : `Lançamentos: ${tentativas(l)} de ${LIMITE_TENTATIVAS}`}</div>}
         {infoQ.data?.get(l.id)?.validade && <div className="mt-1 text-[11px] text-muted-foreground">Validade: <b>{dataValidade(infoQ.data.get(l.id)!.validade!)}</b></div>}
