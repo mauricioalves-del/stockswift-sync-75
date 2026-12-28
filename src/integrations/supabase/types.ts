@@ -6350,6 +6350,7 @@ export type Database = {
           origem_c2: string | null
           origem_c3: string | null
           origem_item: string
+          posicoes_extra: Json | null
           qtd_contagem: number | null
           qtd_faturada: number
           qtd_final: number | null
@@ -6394,6 +6395,7 @@ export type Database = {
           origem_c2?: string | null
           origem_c3?: string | null
           origem_item?: string
+          posicoes_extra?: Json | null
           qtd_contagem?: number | null
           qtd_faturada?: number
           qtd_final?: number | null
@@ -6437,6 +6439,7 @@ export type Database = {
           origem_c2?: string | null
           origem_c3?: string | null
           origem_item?: string
+          posicoes_extra?: Json | null
           qtd_contagem?: number | null
           qtd_faturada?: number
           qtd_final?: number | null
@@ -11406,6 +11409,31 @@ export type Database = {
         }
         Relationships: []
       }
+      wms_lotes_multiposicao: {
+        Row: {
+          almoxarifado: string
+          codigo_produto: string
+          lote: string
+          marcado_em: string
+          marcado_por: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          almoxarifado: string
+          codigo_produto: string
+          lote?: string
+          marcado_em?: string
+          marcado_por?: string | null
+        }
+        Update: {
+          almoxarifado?: string
+          codigo_produto?: string
+          lote?: string
+          marcado_em?: string
+          marcado_por?: string | null
+        }
+        Relationships: []
+      }
       wms_movimentos: {
         Row: {
           almoxarifado: string
@@ -11778,6 +11806,20 @@ export type Database = {
     }
     Functions: {
       _erp_almox_atlas: { Args: { p: string }; Returns: string }
+      _inv_aplicar_item_wms: {
+        Args: {
+          p_almox: string
+          p_codigo: string
+          p_descricao: string
+          p_extras: Json
+          p_local: string
+          p_lote: string
+          p_qtd: number
+          p_referencia: string
+          p_usuario: string
+        }
+        Returns: string
+      }
       _inv_avaliar_sku: {
         Args: { p_codigo: string; p_encerrar?: boolean; p_inv: string }
         Returns: string
@@ -11795,6 +11837,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      _inv_lista_posicoes: {
+        Args: { p_extras: Json; p_local: string; p_qtd: number }
+        Returns: Json
+      }
       _inv_rebalancear: { Args: { p_inv: string }; Returns: number }
       _wms_baixar_lote: {
         Args: {
@@ -11809,6 +11855,18 @@ export type Database = {
       }
       _wms_codigo_local: {
         Args: { p_almox: string; p_texto: string }
+        Returns: string
+      }
+      _wms_definir_posicoes: {
+        Args: {
+          p_almox: string
+          p_codigo: string
+          p_descricao: string
+          p_lote: string
+          p_posicoes: Json
+          p_referencia: string
+          p_usuario: string
+        }
         Returns: string
       }
       _wms_fixar_posicao: {
@@ -12300,6 +12358,10 @@ export type Database = {
         Args: { p_item: string; p_local: string }
         Returns: undefined
       }
+      inv_definir_posicoes: {
+        Args: { p_item: string; p_posicoes: Json }
+        Returns: undefined
+      }
       inv_definir_validade: {
         Args: { p_item: string; p_validade: string }
         Returns: undefined
@@ -12357,6 +12419,13 @@ export type Database = {
           registrado_em: string
           sistema: number
           unidade: string
+        }[]
+      }
+      inv_posicoes_extra: {
+        Args: { p_inv: string }
+        Returns: {
+          id: string
+          posicoes_extra: Json
         }[]
       }
       inv_progresso: {
@@ -12569,9 +12638,29 @@ export type Database = {
         Returns: Json
       }
       wms_carregar_inventario: { Args: { p_inv: string }; Returns: Json }
+      wms_definir_posicoes_lote: {
+        Args: {
+          p_almox: string
+          p_codigo: string
+          p_descricao?: string
+          p_lote: string
+          p_posicoes: Json
+          p_referencia?: string
+        }
+        Returns: Json
+      }
       wms_endereco_sugerido: {
         Args: { p_almox: string; p_codigo: string; p_lote: string }
         Returns: string
+      }
+      wms_marcar_multiposicao: {
+        Args: {
+          p_almox: string
+          p_ativo: boolean
+          p_codigo: string
+          p_lote: string
+        }
+        Returns: undefined
       }
       wms_movimentar: {
         Args: {
