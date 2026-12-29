@@ -91,18 +91,27 @@ export function textoExecutivo(r: ResumoInventario, opts: { status: string; menc
 }
 
 /** Divergências por SKU em blocos de até `tam` linhas (respostas seguintes da Trend). */
-export function textosDivergencias(r: ResumoInventario, tam = 35): string[] {
+export function textosDivergencias(r: ResumoInventario, maxChars = 3200): string[] {
   if (!r.divergencias.length) return [":white_check_mark: *Nenhuma divergência:* todos os SKUs avaliados bateram com o sistema."];
-  const linhas = r.divergencias.map((d, i) => {
-    const desc = (d.descricao || "").slice(0, 38);
-    return `${String(i + 1).padStart(3)}. ${d.sku.padEnd(13)} ${desc.padEnd(38)} sis ${qtd(d.sistema).padStart(9)} | final ${qtd(d.final).padStart(9)} | dif ${sinal(d.dif, qtd).padStart(9)} | ${d.valor == null ? "sem custo".padStart(13) : sinal(d.valor, brl).padStart(13)}`;
-  });
-  const partes: string[] = [];
-  for (let i = 0; i < linhas.length; i += tam) {
-    const cab = i === 0 ? `*Divergências por SKU (soma dos lotes)* · ${r.divergencias.length} SKU(s), ordenadas pelo valor\n` : `_Divergências — continuação ${i / tam + 1}/${Math.ceil(linhas.length / tam)}_\n`;
-    partes.push(cab + "```\n" + linhas.slice(i, i + tam).join("\n") + "\n```");
+  // Tabela em bloco de código (fonte fixa). Cada mensagem fica abaixo do limite do Slack (~4.000 caracteres):
+  // acima disso o Slack quebra o texto e o bloco ``` deixa de ser reconhecido, saindo sem formatação.
+  const cel = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s.padEnd(n));
+  const cab = `${"#".padStart(3)}  ${cel("SKU", 12)} ${cel("Produto", 34)} ${"Sistema".padStart(9)} ${"Final".padStart(9)} ${"Dif.".padStart(8)} ${"Valor".padStart(12)}`;
+  const sep = "─".repeat(cab.length);
+  const linhas = r.divergencias.map((d, i) =>
+    `${String(i + 1).padStart(3)}  ${cel(d.sku, 12)} ${cel((d.descricao || "").replace(/\s+/g, " ").trim(), 34)} ${qtd(d.sistema).padStart(9)} ${qtd(d.final).padStart(9)} ${sinal(d.dif, qtd).padStart(8)} ${(d.valor == null ? "sem custo" : sinal(d.valor, brl)).padStart(12)}`);
+  const grupos: string[][] = []; let atual: string[] = [], tam = 0;
+  for (const l of linhas) {
+    if (atual.length && tam + l.length + 1 > maxChars) { grupos.push(atual); atual = []; tam = 0; }
+    atual.push(l); tam += l.length + 1;
   }
-  return partes;
+  if (atual.length) grupos.push(atual);
+  return grupos.map((g, i) => {
+    const titulo = i === 0
+      ? `*Divergências por SKU (soma dos lotes)* · ${r.divergencias.length} SKU(s), ordenadas pelo valor${grupos.length > 1 ? ` · parte 1/${grupos.length}` : ""}`
+      : `_Divergências — continuação ${i + 1}/${grupos.length}_`;
+    return `${titulo}\n\`\`\`\n${cab}\n${sep}\n${g.join("\n")}\n\`\`\``;
+  });
 }
 
 /** Mensagem de aprovação com os botões (abrem o app para o responsável confirmar com o login dele). */
