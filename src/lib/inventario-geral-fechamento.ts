@@ -42,7 +42,7 @@ export async function gerarFechamentoOficial(invId: string, progresso?: (t: stri
   progresso?.("lendo a contagem final…");
   const itens: any[] = [];
   for (let de = 0; ; de += 1000) {
-    const r = await sb.from("inv_itens").select("codigo_produto, descricao, grupo, unidade, lote, qtd_sistema, qtd_contagem, qtd_final, divergente, qtd_recontagem, identificado_recontagem, origem_item, observacao, dupla_recontagem_id").eq("inventario_id", invId).order("codigo_produto").range(de, de + 999);
+    const r = await sb.from("inv_itens").select("codigo_produto, descricao, grupo, unidade, lote, qtd_sistema, qtd_contagem, qtd_final, divergente, qtd_recontagem, identificado_recontagem, origem_item, observacao, dupla_recontagem_id, custo_unitario").eq("inventario_id", invId).order("codigo_produto").range(de, de + 999);
     if (r.error) throw r.error; itens.push(...(r.data ?? [])); if (!r.data || r.data.length < 1000) break;
   }
   if (!itens.length) throw new Error("O inventário não tem itens.");
@@ -52,7 +52,10 @@ export async function gerarFechamentoOficial(invId: string, progresso?: (t: stri
   const linhas = linhasDoInventario(itens.map((i) => ({ ...i, dupla_recontagem: nome.get(i.dupla_recontagem_id) ?? null })), inv.almoxarifado, dataInv);
   const planilha: Planilha = { abas: [ABA_FECHAMENTO], ler: () => linhas };
   const ctx = await carregarContexto();
-  const res = await importarFechamento(planilha, `Contagem de Inventário #${inv.numero} · ${inv.titulo}`, ABA_FECHAMENTO, ctx, progresso);
+  // sem custo contábil nem de cadastro: usa o custo da lista do inventário (origem INVENTARIO), em vez de zerar o valor
+  const reserva = new Map<string, number>();
+  for (const i of itens) { const k = String(i.codigo_produto ?? "").trim().replace(/^0+/, ""); const c = Number(i.custo_unitario); if (c > 0 && !reserva.has(k)) reserva.set(k, c); }
+  const res = await importarFechamento(planilha, `Contagem de Inventário #${inv.numero} · ${inv.titulo}`, ABA_FECHAMENTO, ctx, progresso, reserva);
   const vinc = await sb.from("inv_inventarios").update({ fechamento_id: res.fechamentoId, fechamento_gerado_em: new Date().toISOString() }).eq("id", invId);
   if (vinc.error) throw vinc.error;
   return res;
