@@ -15,11 +15,17 @@ export type ResumoInventario = {
   item: number | null; iaq: number | null; iap: number | null;
   valorSistema: number; valorDivergente: number; falta: number; sobra: number; liquido: number; pctValor: number | null;
   semCusto: number; divergencias: DivergenciaSku[];
+  /** De onde vieram os custos: fechamento oficial (quando existe) ou custo da lista do inventário. */
+  fonteValores: string | null;
 };
 
 const EPS = 1e-6;
 
-export function resumirInventario(itens: ItemInv[]): ResumoInventario {
+const nkSku = (s: string) => String(s ?? "").trim().replace(/^0+/, "");
+/** Custo por SKU do fechamento oficial (base única de valores). */
+export type CustosOficiais = { fechamentoId: number; custos: Map<string, number | null> };
+
+export function resumirInventario(itens: ItemInv[], oficial?: CustosOficiais | null): ResumoInventario {
   const por = new Map<string, { descricao: string; sis: number; fin: number; custo: number | null; ok: boolean; lotes: number }>();
   for (const i of itens) {
     const a = por.get(i.codigo_produto) ?? { descricao: i.descricao ?? "", sis: 0, fin: 0, custo: null, ok: true, lotes: 0 };
@@ -33,6 +39,7 @@ export function resumirInventario(itens: ItemInv[]): ResumoInventario {
   }
   let qs = 0, qd = 0, vs = 0, vd = 0, falta = 0, sobra = 0, semCusto = 0, certos = 0, avaliados = 0;
   const divergencias: DivergenciaSku[] = [];
+  if (oficial) for (const [sku, a] of por) { if (!oficial.custos.has(nkSku(sku))) continue; const c = oficial.custos.get(nkSku(sku)); a.custo = c != null && c > 0 ? c : null; }
   for (const [sku, a] of por) {
     if (!a.ok) continue;
     avaliados++;
@@ -50,7 +57,7 @@ export function resumirInventario(itens: ItemInv[]): ResumoInventario {
     iaq: qs ? Math.max(0, 1 - qd / qs) : null,
     iap: vs ? Math.max(0, 1 - vd / vs) : null,
     valorSistema: vs, valorDivergente: vd, falta, sobra, liquido: sobra - falta, pctValor: vs ? vd / vs : null,
-    semCusto, divergencias,
+    semCusto, divergencias, fonteValores: oficial ? `fechamento oficial #${oficial.fechamentoId}` : null,
   };
 }
 
@@ -73,6 +80,7 @@ export function textoExecutivo(r: ResumoInventario, opts: { status: string; menc
   l.push(`${farol(r.iaq)} *Acuracidade ponderada por quantidade (IAQ):* ${pct(r.iaq)}`);
   l.push(`${farol(r.iap)} *Acuracidade ponderada por valor (IAP):* ${pct(r.iap)}`);
   l.push(`:moneybag: *Valor divergente ponderado:* ${brl(r.valorDivergente)}  _(${pct(r.pctValor)} de ${brl(r.valorSistema)} em estoque)_`);
+  if (r.fonteValores) l.push(`_Valores pelo custo do ${r.fonteValores}._`);
   l.push(`:small_red_triangle_down: Faltas ${brl(r.falta)}  ·  :small_red_triangle: Sobras ${brl(r.sobra)}  ·  *Impacto líquido ${sinal(r.liquido, brl)}*`);
   l.push(`SKUs avaliados: *${r.skusAvaliados}*  ·  divergentes: *${r.divergentes}*  ·  lotes na lista: ${r.lotes}`);
   if (r.skusPendentes) l.push(`:warning: ${r.skusPendentes} SKU(s) ainda sem contagem completa ficaram fora dos indicadores.`);
