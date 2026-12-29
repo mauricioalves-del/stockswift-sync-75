@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { blocosFormalizacao, PAPEL_FORMALIZACAO, resumirInventario, textoDecisao, textoExecutivo, textosDivergencias, tituloTrendInventario, type ItemInv, type LinhaFormalizacao } from "./inventario-slack";
+import { blocosFormalizacao, PAPEL_FORMALIZACAO, resumirInventario, type CustosOficiais, textoDecisao, textoExecutivo, textosDivergencias, tituloTrendInventario, type ItemInv, type LinhaFormalizacao } from "./inventario-slack";
 
 const GATEWAY = "https://connector-gateway.lovable.dev/slack/api";
 const APP_PADRAO = "https://stockswift-sync-75.lovable.app";
@@ -95,7 +95,7 @@ export const enviarTrendInventario = createServerFn({ method: "POST" })
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const admin = supabaseAdmin as any;
-    const { data: inv, error: eInv } = await admin.from("inv_inventarios").select("id, numero, titulo, almoxarifado, status").eq("id", data.inventarioId).maybeSingle();
+    const { data: inv, error: eInv } = await admin.from("inv_inventarios").select("id, numero, titulo, almoxarifado, status, fechamento_id").eq("id", data.inventarioId).maybeSingle();
     if (eInv) throw new Error(eInv.message);
     if (!inv) throw new Error("Inventário não encontrado.");
     if (inv.status === "planejado") throw new Error("O inventário ainda não tem lista gerada.");
@@ -110,7 +110,19 @@ export const enviarTrendInventario = createServerFn({ method: "POST" })
       if (!rows || rows.length < 1000) break;
     }
     if (!itens.length) throw new Error("O inventário não tem itens.");
-    const resumo = resumirInventario(itens);
+    // Base única de valores: o fechamento oficial do inventário (custo contábil), quando já foi gerado.
+    let oficial: CustosOficiais | null = null;
+    {
+      const base = admin.from("atlas_fechamentos_inventario").select("id");
+      const { data: fs } = await (inv.fechamento_id ? base.eq("id", inv.fechamento_id) : base.like("arquivo_origem", `Contagem de Inventário #${inv.numero} ·%`)).order("id", { ascending: false }).limit(1);
+      const fid = fs?.[0]?.id as number | undefined;
+      if (fid) {
+        const { data: fi, error: eFi } = await admin.from("atlas_itens_fechamento").select("sku, custo_unitario_usado").eq("fechamento_id", fid);
+        if (eFi) throw new Error(eFi.message);
+        oficial = { fechamentoId: fid, custos: new Map((fi ?? []).map((x: any) => [String(x.sku ?? "").trim().replace(/^0+/, ""), x.custo_unitario_usado == null ? null : Number(x.custo_unitario_usado)])) };
+      }
+    }
+    const resumo = resumirInventario(itens, oficial);
     if (!resumo.skusAvaliados) throw new Error("Nenhum SKU com contagem completa ainda: não há resultado para enviar.");
 
     const vistos = new Set<string>();
