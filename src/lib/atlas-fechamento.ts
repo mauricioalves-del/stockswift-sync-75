@@ -35,7 +35,8 @@ async function inserirRetornandoIds(tabela: string, linhas: Record<string, unkno
 // ---------- importação ----------
 export type ResultadoFechamento = { fechamentoId: number; almoxarifado: string | null; data: string | null; total: number; divergentes: number; valor: number; acoesCriadas: number; acoesFechadas: number; investigadas: number; erros: string[] };
 
-export async function importarFechamento(p: Planilha, arquivo: string, aba: string, ctx: Contexto, progresso?: (t: string) => void): Promise<ResultadoFechamento> {
+/** custoReserva: custo por SKU usado quando não há custo contábil nem custo de cadastro (ex.: custo da lista do inventário). */
+export async function importarFechamento(p: Planilha, arquivo: string, aba: string, ctx: Contexto, progresso?: (t: string) => void, custoReserva?: Map<string, number>): Promise<ResultadoFechamento> {
   if (!p.abas.includes(aba)) throw new Error(`Aba '${aba}' não encontrada. Abas: ${p.abas.join(", ")}`);
   const objs = comoObjetos(p.ler(aba));
   const cab = Object.keys(objs[0] ?? {});
@@ -70,7 +71,11 @@ export async function importarFechamento(p: Planilha, arquivo: string, aba: stri
   for (const l of linhas) {
     const c = contabil.get(skuNorm(l.sku));
     if (c != null) { custoUsado.set(l, { custo: c, origem: "CONTABIL_LOTE" }); if (l.divergente) l.valor = r2(Math.abs(l.div) * c) * (l.valor < 0 ? -1 : 1); }
-    else custoUsado.set(l, { custo: ctx.produtos.get(l.sku)?.custo ?? null, origem: l.divergente && l.valor ? "PLANILHA" : "CADASTRO" });
+    else {
+      const cad = ctx.produtos.get(l.sku)?.custo ?? null; const res = custoReserva?.get(skuNorm(l.sku));
+      if (!(Number(cad) > 0) && !l.valor && res != null && res > 0) { custoUsado.set(l, { custo: res, origem: "INVENTARIO" }); if (l.divergente) l.valor = r2(Math.abs(l.div) * res); }
+      else custoUsado.set(l, { custo: cad, origem: l.divergente && l.valor ? "PLANILHA" : "CADASTRO" });
+    }
   }
 
   progresso?.("criando o fechamento…");
