@@ -9,7 +9,7 @@ export const ETAPAS: Record<Etapa, { nome: string; curto: string; descricao: str
   DIVERGENCIA_CONFIRMADA: { nome: "Divergência real", curto: "1ª=2ª", descricao: "1ª = 2ª contagem: diferença real de estoque, sem necessidade de 3ª contagem.", classe: "bg-red-100 text-red-700", barra: "bg-red-500" },
   AGUARDANDO_TERCEIRA: { nome: "Fila da 3ª", curto: "3ª", descricao: "1ª ≠ 2ª: aguardando a 3ª contagem do responsável do planejamento.", classe: "bg-violet-100 text-violet-800", barra: "bg-violet-400" },
   RESOLVIDO_TERCEIRA: { nome: "Resolvido na 3ª", curto: "3ª ✓", descricao: "1ª ≠ 2ª: a 3ª contagem definiu o final.", classe: "bg-indigo-100 text-indigo-800", barra: "bg-indigo-500" },
-  FINAL_FORCADO: { nome: "Final forçado", curto: "forçado", descricao: "Finalizado pelo Administrador com pendência, mediante justificativa.", classe: "bg-orange-100 text-orange-800", barra: "bg-orange-500" },
+  FINAL_FORCADO: { nome: "Final forçado", curto: "forçado", descricao: "Final definido pelo Administrador mediante justificativa: inventário finalizado com pendência ou 2ª contagem encerrada (vale a última contagem de cada lote).", classe: "bg-orange-100 text-orange-800", barra: "bg-orange-500" },
 };
 export const ETAPAS_RESOLVIDAS: Etapa[] = ["CONFORME", "DIVERGENCIA_CONFIRMADA", "RESOLVIDO_TERCEIRA", "FINAL_FORCADO"];
 
@@ -18,7 +18,7 @@ export const ROTULO_EVENTO: Record<string, string> = {
   CONTAGEM_CORRIGIDA: "1ª corrigida", RECONTAGEM: "2ª contagem", RECONTAGEM_CORRIGIDA: "2ª corrigida", DIVERGENCIA_CONFIRMADA: "Divergência confirmada (1ª = 2ª)",
   LIBERADO_TERCEIRA: "1ª ≠ 2ª → fila da 3ª", TERCEIRA: "3ª contagem", TERCEIRA_DESFEITA: "3ª desfeita", TERCEIRA_POR_DECISAO_ADMIN: "3ª aberta pelo Administrador",
   LOTE_MANUAL: "Lote incluído", LOTE_MANUAL_REMOVIDO: "Lote removido", DUPLA_CONCLUIU_CONTAGEM: "Dupla concluiu a 1ª", CONTAGEM_ENCERRADA: "1ª contagem encerrada",
-  FINAL_FORCADO: "Final forçado", FINALIZADO: "Inventário finalizado", PADRONIZACAO_HISTORICA: "Padronização histórica",
+  FINAL_FORCADO: "Final forçado", RECONTAGEM_ENCERRADA: "2ª encerrada pelo Administrador", RECONTAGEM_REABERTA: "2ª reaberta pelo Administrador", SALDO_SISTEMA_ATUALIZADO: "Saldo do sistema atualizado", FINALIZADO: "Inventário finalizado", PADRONIZACAO_HISTORICA: "Padronização histórica",
 };
 
 type ItemMin = { codigo_produto: string; etapa_auditoria?: string | null };
