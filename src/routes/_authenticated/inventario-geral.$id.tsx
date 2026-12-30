@@ -8,7 +8,7 @@ import { sounds } from "@/lib/audio";
 import { gerarFechamentoOficial } from "@/lib/inventario-geral-fechamento";
 import { AcoesPosInventario } from "@/components/inventario-geral/AcoesPosInventario";
 import { TerceiraContagem } from "@/components/inventario-geral/TerceiraContagem";
-import { EtapaBadge, FinalizarDialog, FluxoAuditado } from "@/components/inventario-geral/FluxoAuditado";
+import { EncerrarRecontagemDialog, EtapaBadge, FinalizarDialog, FluxoAuditado } from "@/components/inventario-geral/FluxoAuditado";
 import { RelatorioAuditoriaButton } from "@/components/inventario-geral/RelatorioAuditoria";
 import { TrendSlackBotao } from "@/components/inventario-geral/TrendSlack";
 import { somarTransitoMissao, type NotaTransitoMissao, type TransitoMissao } from "@/lib/missao-transito";
@@ -41,7 +41,7 @@ function Pagina() {
     return { inv: inv.data as any, duplas: (du.data ?? []) as any[], gestor: g.data === true, uid: me.data.user?.id as string };
   } });
   const { isAdmin } = useRole();
-  const [tentou, setTentou] = useState(false); const [gerando, setGerando] = useState(false); const [finalizando, setFinalizando] = useState(false);
+  const [tentou, setTentou] = useState(false); const [gerando, setGerando] = useState(false); const [finalizando, setFinalizando] = useState(false); const [encerrando2, setEncerrando2] = useState(false);
   useEffect(() => { // gera a lista sozinho quando chega a data/hora planejada
     const v = q.data?.inv; if (!v || tentou || v.status !== "planejado" || Date.parse(v.data_geracao) > Date.now()) return;
     setTentou(true); sb.rpc("inv_gerar_lista", { p_inv: id }).then((r: any) => { if (!r.error) { toast.success(`Lista gerada: ${r.data} item(ns).`); qc.invalidateQueries({ queryKey: ["inv", id] }); } });
@@ -77,6 +77,7 @@ function Pagina() {
           {gestor && inv.status === "planejado" && <Button size="sm" variant="secondary" onClick={() => acao("inv_gerar_lista", { p_inv: id }, "Lista gerada.")}>Gerar lista agora</Button>}
           {gestor && ["lista_gerada", "em_contagem", "em_recontagem"].includes(inv.status) && <Button size="sm" variant="outline" title="Preenche o local de cada item sem local com o endereço do WMS (código × lote × almox)" onClick={async () => { const res = await sb.rpc("wms_preencher_inventario", { p_inv: id }); if (res.error) return toast.error(res.error.message); toast.success(`${res.data ?? 0} item(ns) com endereço do WMS.`); qc.invalidateQueries({ queryKey: ["inv-locais", id] }); }}><MapPin className="mr-1 size-4" />Endereços do WMS</Button>}
           {gestor && ["lista_gerada", "em_contagem"].includes(inv.status) && <Button size="sm" variant="secondary" onClick={() => confirm(auditado ? "Encerrar a 1ª contagem? Lotes não contados contam como zero e o SKU vai para a recontagem independente. A finalização continua com o Administrador." : "Encerrar a 1ª contagem e apurar as divergências? Itens não contados contam como divergência.") && acao("inv_apurar", { p_inv: id }, "1ª contagem encerrada; divergências na fila de recontagem.")}>Encerrar 1ª contagem</Button>}
+          {isAdmin && aberto && auditado && inv.status !== "lista_gerada" && <Button size="sm" variant="secondary" title="Encerra a recontagem dos SKUs que não serão recontados (vale a última contagem de cada lote)" onClick={() => setEncerrando2(true)}>Encerrar 2ª contagem</Button>}
           {isAdmin && aberto && <Button size="sm" variant="secondary" onClick={() => setFinalizando(true)}>{ciclica ? "Finalizar contagem cíclica" : "Finalizar inventário"}</Button>}
         </div>
       </div>
@@ -92,6 +93,7 @@ function Pagina() {
         {isAdmin && inv.status === "finalizado" && <TabsContent value="acoes"><AcoesPosInventario inv={inv} /></TabsContent>}
       </Tabs>
       {!minhas.length && !gestor && <p className="text-sm text-muted-foreground">Você não está escalado neste inventário.</p>}
+      {isAdmin && auditado && <EncerrarRecontagemDialog inv={inv} aberto={encerrando2} onFechar={() => setEncerrando2(false)} onOk={r} />}
       {isAdmin && <FinalizarDialog inv={inv} aberto={finalizando} onFechar={() => setFinalizando(false)} onFinalizado={() => { setFinalizando(false); r(); qc.invalidateQueries({ queryKey: ["inv-painel", id] }); if (!ciclica) gerarFechamento(); }} />}
     </div>
   );
